@@ -52,6 +52,18 @@ export interface ConversationHistory {
 }
 
 /** One session slice of a conversation's history, with a cursor to the previous session. */
+export interface SuggestedTimeSlot {
+  start: string;
+  end: string;
+  label: string;
+}
+
+export interface SuggestedTimes {
+  slots: SuggestedTimeSlot[];
+  timeZone: string;
+  text: string;
+}
+
 export interface ConversationSessionHistory {
   messages: ConversationMessage[];
   sessionId: string | null;
@@ -105,6 +117,15 @@ export const createConversationService = (api: ReturnType<typeof import('../lib/
   sendAnswers: async (intentId: string, answers: { questionId: string; text: string }[]): Promise<ConversationMessage[]> => {
     const response = await api.post<{ messages: ConversationMessage[] }>('/conversations/agent/answers', { intentId, answers });
     return response.messages;
+  },
+
+  /**
+   * Read the caller's connected calendar MCP on demand and return suggested
+   * slots for the next 7 days. Nothing is stored; share a time by sending a
+   * normal chat message.
+   */
+  suggestTimes: async (conversationId: string): Promise<SuggestedTimes> => {
+    return api.post<SuggestedTimes>(`/conversations/${conversationId}/suggest-times`, {});
   },
 
   /** Get or create a DM conversation with a peer user. */

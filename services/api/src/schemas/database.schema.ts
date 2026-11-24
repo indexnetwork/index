@@ -726,6 +726,34 @@ export const agents = pgTable('agents', {
     .where(sql`${table.type} = 'external' AND ${table.handleNegotiations} = true AND ${table.deletedAt} IS NULL`),
 }));
 
+export const availabilityConnectionKind = ['readable_calendar', 'booking_link'] as const;
+export type AvailabilityConnectionKind = (typeof availabilityConnectionKind)[number];
+export const availabilityConnectionProvider = ['google', 'ics', 'caldav', 'calendly', 'cal.com', 'mcp', 'other'] as const;
+export type AvailabilityConnectionProvider = (typeof availabilityConnectionProvider)[number];
+export const availabilityConnectionStatus = ['pending', 'connected', 'error'] as const;
+export type AvailabilityConnectionStatus = (typeof availabilityConnectionStatus)[number];
+
+/** Profile-level availability connection (Workflow 1). Secrets live on auth_token and are never returned by list APIs. */
+export const availabilityConnections = pgTable('availability_connections', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id').notNull().references(() => users.id),
+  name: text('name').notNull(),
+  kind: text('kind').$type<AvailabilityConnectionKind>().notNull(),
+  provider: text('provider').$type<AvailabilityConnectionProvider>().notNull(),
+  status: text('status').$type<AvailabilityConnectionStatus>().default('pending').notNull(),
+  consentScope: text('consent_scope').notNull(),
+  consentGrantedAt: timestamp('consent_granted_at'),
+  endpointUrl: text('endpoint_url').notNull(),
+  authHeader: text('auth_header'),
+  authToken: text('auth_token'),
+  lastError: text('last_error'),
+  lastTestedAt: timestamp('last_tested_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  availabilityConnectionsUserIdIdx: index('availability_connections_user_id_idx').on(table.userId),
+}));
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // Relations
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -734,9 +762,17 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   intents: many(intents),
   memberOf: many(networkMembers),
   socials: many(userSocials),
+  availabilityConnections: many(availabilityConnections),
   notificationSettings: one(userNotificationSettings, {
     fields: [users.id],
     references: [userNotificationSettings.userId],
+  }),
+}));
+
+export const availabilityConnectionsRelations = relations(availabilityConnections, ({ one }) => ({
+  user: one(users, {
+    fields: [availabilityConnections.userId],
+    references: [users.id],
   }),
 }));
 
@@ -818,6 +854,8 @@ export type Negotiation = typeof negotiations.$inferSelect;
 export type NewNegotiation = typeof negotiations.$inferInsert;
 export type NegotiationTurn = typeof negotiationTurns.$inferSelect;
 export type NewNegotiationTurn = typeof negotiationTurns.$inferInsert;
+export type AvailabilityConnection = typeof availabilityConnections.$inferSelect;
+export type NewAvailabilityConnection = typeof availabilityConnections.$inferInsert;
 
 /**
  * Open questions from different intent agents that ask the person for the

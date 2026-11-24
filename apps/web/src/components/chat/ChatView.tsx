@@ -7,10 +7,13 @@ import remarkGfm from 'remark-gfm';
 import { formatChatClock, formatChatDayLabel, formatChatTime } from '@/lib/utils';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useConversation } from '@/contexts/ConversationContext';
-import { useOpportunities, useUsers } from '@/contexts/APIContext';
+import { useAvailability, useConversations, useOpportunities, useUsers } from '@/contexts/APIContext';
 import type { ChatContextOpportunity } from '@/services/opportunities';
+import type { SuggestedTimeSlot, SuggestedTimes } from '@/services/conversation';
+import { APIError } from '@/lib/api';
 import { buildChatTimeline } from './timeline';
 import OpportunityEvent from './OpportunityEvent';
+import SuggestedTimesCard from './SuggestedTimesCard';
 import { resolveSocials } from '@/lib/socials';
 import type { SocialEntry } from '@/lib/socials';
 import { log } from '@/lib/logger';
@@ -134,6 +137,8 @@ export default function ChatView({ userId, userName, userAvatar, initialGroupId,
   const { user } = useAuthContext();
   const opportunitiesService = useOpportunities();
   const usersService = useUsers();
+  const availability = useAvailability();
+  const conversationsApi = useConversations();
   const {
     messages: allMessages,
     conversations,
@@ -162,6 +167,11 @@ export default function ChatView({ userId, userName, userAvatar, initialGroupId,
   // thread never waits on it. Its cards join the timeline when they arrive.
   const [acceptedOpportunitiesLoading, setAcceptedOpportunitiesLoading] = useState(true);
   const [peer, setPeer] = useState<PeerProfile | null>(null);
+  const [suggestion, setSuggestion] = useState<SuggestedTimes | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [hasConnection, setHasConnection] = useState<boolean | null>(null);
+  const autoSuggestedForRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const headMoreRef = useRef<HTMLDivElement>(null);
@@ -191,6 +201,10 @@ export default function ChatView({ userId, userName, userAvatar, initialGroupId,
     setAcceptedOpportunitiesLoading(true);
     setPeer(null);
     setStartPicked(null);
+    setSuggestion(null);
+    setSuggestError(null);
+    setHasConnection(null);
+    autoSuggestedForRef.current = null;
     hasAutoSentRef.current = false;
     hasFiredFirstMessageRef.current = false;
   }
@@ -403,6 +417,50 @@ export default function ChatView({ userId, userName, userAvatar, initialGroupId,
       </button>
     </div>
   ) : null;
+  const loadSuggestions = useCallback(async (cid: string) => {
+    setSuggesting(true);
+    setSuggestError(null);
+    try {
+      const result = await conversationsApi.suggestTimes(cid);
+      setSuggestion(result);
+      setHasConnection(true);
+    } catch (err) {
+      const noConnection = err instanceof APIError && err.status === 409;
+      if (noConnection) setHasConnection(false);
+      setSuggestion(null);
+      setSuggestError(noConnection
+        ? "Connect a calendar to suggest times."
+        : (err instanceof Error ? err.message : "Could not read availability."));
+    } finally {
+      setSuggesting(false);
+    }
+  }, [conversationsApi]);
+
+  const handleShareSlot = useCallback(async (slot: SuggestedTimeSlot) => {
+    if (!conversationId || sending) return;
+    setSending(true);
+    try {
+      await conversationSend(conversationId, [{ text: `Does ${slot.label} work for you?` }]);
+    } catch (err) {
+      logger.error('Share slot error', { error: err });
+    } finally {
+      setSending(false);
+      inputRef.current?.focus();
+    }
+  }, [conversationId, sending, conversationSend]);
+
+  const handleShareAll = useCallback(async () => {
+    if (!conversationId || sending || !suggestion?.text) return;
+    setSending(true);
+    try {
+      await conversationSend(conversationId, [{ text: suggestion.text }]);
+    } catch (err) {
+      logger.error('Share times error', { error: err });
+    } finally {
+      setSending(false);
+      inputRef.current?.focus();
+    }
+  }, [conversationId, sending, suggestion, conversationSend]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -421,6 +479,26 @@ export default function ChatView({ userId, userName, userAvatar, initialGroupId,
     if (showMenu) document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, [showMenu]);
+
+  useEffect(() => {
+    if (!conversationId || messagesLoading || acceptedOpportunitiesLoading) return;
+    if (acceptedOpportunities.length === 0) return;
+    if (autoSuggestedForRef.current === conversationId) return;
+    autoSuggestedForRef.current = conversationId;
+    let cancelled = false;
+    availability.list()
+      .then((list) => {
+        if (cancelled) return null;
+        const ready = list.some((connection) => connection.status === 'connected' || connection.status === 'pending');
+        setHasConnection(ready);
+        if (!ready) return null;
+        return loadSuggestions(conversationId);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) logger.error('Failed to check availability connection', { error: err });
+      });
+    return () => { cancelled = true; };
+  }, [conversationId, messagesLoading, acceptedOpportunitiesLoading, acceptedOpportunities.length, availability, loadSuggestions]);
 
   const timeline = useMemo(
     () => buildChatTimeline(messages, acceptedOpportunities.length ? acceptedOpportunities : fallbackContext ?? []),
@@ -721,10 +799,37 @@ export default function ChatView({ userId, userName, userAvatar, initialGroupId,
                   </div>
                 );
             })}
+            {suggestion && (
+              <SuggestedTimesCard
+                suggestion={suggestion}
+                sharing={sending}
+                onShareSlot={(slot) => void handleShareSlot(slot)}
+                onShareAll={() => void handleShareAll()}
+                onDismiss={() => setSuggestion(null)}
+              />
+            )}
             <div ref={messagesEndRef} />
           </div>
       </div>
 
+      <div style={{ borderTop: "1px solid #000", background: "#FBFAF7", padding: "8px 12px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <button
+          type="button"
+          disabled={!conversationId || suggesting}
+          onClick={() => { if (conversationId) void loadSuggestions(conversationId); }}
+          className="wb-btn small"
+        >
+          {suggesting ? "reading calendar…" : "suggest times"}
+        </button>
+        {hasConnection === false && (
+          <Link to="/settings/connections" className="st-link" style={{ fontFamily: "var(--mac-mono)", fontSize: 11, color: "#000" }}>
+            connect a calendar
+          </Link>
+        )}
+        {suggestError && (
+          <span className="st-note" style={{ margin: 0 }}>{suggestError}</span>
+        )}
+      </div>
       <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} style={{ borderTop: "1px solid #000", background: "#fff", padding: "7px 12px 8px", display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
         {starts}
         <textarea

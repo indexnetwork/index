@@ -177,6 +177,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/agents", () => import("@/app/agents/page")),
       },
       {
+        path: "/availability",
+        lazy: lazyRoute("/availability", () => import("@/app/availability/page")),
+      },
+      {
         path: "/agents/:id",
         lazy: lazyRoute("/agents/:id", () => import("@/app/agents/[id]/page")),
       },
