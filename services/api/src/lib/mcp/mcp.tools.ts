@@ -1073,7 +1073,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       const ok = result.connections.filter((item) => !('error' in item) || !item.error).length;
       return mcpSuccess(result, ok
         ? `Read availability from ${ok} connection${ok === 1 ? '' : 's'}.`
-        : 'No availability could be read. Connect a calendar MCP first.');
+        : 'No availability could be read. Connect a calendar first.');
     }),
   );
 

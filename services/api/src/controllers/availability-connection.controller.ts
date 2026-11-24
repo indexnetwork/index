@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { AuthGuard, type AuthenticatedUser } from '../guards/auth.guard';
+import { googleCalendarConfigured } from '../lib/availability/google-oauth';
 import { log } from '../lib/log';
 import { Controller, Delete, Get, Post, UseGuards } from '../lib/router/router.decorators';
 import { AvailabilityConnectionError, availabilityConnectionService } from '../services/availability-connection.service';
@@ -66,7 +67,7 @@ export class AvailabilityConnectionController {
   @UseGuards(AuthGuard)
   async list(_req: Request, user: AuthenticatedUser) {
     const connections = await availabilityConnectionService.list(user.id);
-    return Response.json({ connections });
+    return Response.json({ connections, googleConfigured: googleCalendarConfigured() });
   }
 
   @Post('')

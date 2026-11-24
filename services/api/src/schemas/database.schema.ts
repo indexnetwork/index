@@ -726,7 +726,7 @@ export const agents = pgTable('agents', {
     .where(sql`${table.type} = 'external' AND ${table.handleNegotiations} = true AND ${table.deletedAt} IS NULL`),
 }));
 
-export const availabilityConnectionKind = ['readable_calendar', 'booking_link'] as const;
+export const availabilityConnectionKind = ['readable_calendar', 'booking_link', 'oauth'] as const;
 export type AvailabilityConnectionKind = (typeof availabilityConnectionKind)[number];
 export const availabilityConnectionProvider = ['google', 'ics', 'caldav', 'calendly', 'cal.com', 'mcp', 'other'] as const;
 export type AvailabilityConnectionProvider = (typeof availabilityConnectionProvider)[number];

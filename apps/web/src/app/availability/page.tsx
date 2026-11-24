@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { Stage, Window } from "@/components/workbench/Workbench";
 import { useAvailability } from "@/contexts/APIContext";
@@ -65,6 +65,10 @@ export default function AvailabilityPage() {
   const [authHeader, setAuthHeader] = useState("");
   const [authToken, setAuthToken] = useState("");
   const [consent, setConsent] = useState(false);
+  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
+  const [googleConsent, setGoogleConsent] = useState(false);
+  const [googleStarting, setGoogleStarting] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   async function reload() {
     setConnections(await availability.list());
@@ -73,12 +77,41 @@ export default function AvailabilityPage() {
   useEffect(() => {
     if (authLoading || !isAuthenticated) return;
     let cancelled = false;
-    availability.list()
-      .then((list) => { if (!cancelled) setConnections(list); })
+    Promise.all([availability.list(), availability.googleStatus()])
+      .then(([list, status]) => {
+        if (cancelled) return;
+        setConnections(list);
+        setGoogleConfigured(status.configured);
+      })
       .catch((err) => { if (!cancelled) error("Couldn't load availability connections", err instanceof Error ? err.message : undefined); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [availability, isAuthenticated, authLoading, error]);
+
+  useEffect(() => {
+    const flag = searchParams.get("google");
+    if (!flag) return;
+    if (flag === "connected") success("Google Calendar connected", "Times are read on demand and are not stored.");
+    if (flag === "error") error("Google Calendar could not be connected", "Try again, or check that the OAuth client is configured.");
+    const next = new URLSearchParams(searchParams);
+    next.delete("google");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, success, error]);
+
+  async function onConnectGoogle() {
+    if (!googleConsent) {
+      error("Consent is required", "Check the box to delegate read free/busy access.");
+      return;
+    }
+    setGoogleStarting(true);
+    try {
+      const { authorizeUrl } = await availability.startGoogle();
+      window.location.assign(authorizeUrl);
+    } catch (err) {
+      error("Couldn't start Google Calendar authorization", err instanceof Error ? err.message : undefined);
+      setGoogleStarting(false);
+    }
+  }
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
@@ -155,29 +188,52 @@ export default function AvailabilityPage() {
             <Link to="/agents" style={{ color: "#000" }}>back to agents</Link>
           </p>
 
-          <form onSubmit={onCreate} style={{ display: "grid", gap: 10, border: "1px solid #000", background: "#fff", padding: 14, marginBottom: 22, boxShadow: "2px 2px 0 rgba(0,0,0,0.22)" }}>
+          <div style={{ display: "grid", gap: 10, border: "1px solid #000", background: "#fff", padding: 14, marginBottom: 16, boxShadow: "2px 2px 0 rgba(0,0,0,0.22)" }}>
+            <div style={{ fontFamily: "var(--mac-mono)", fontSize: 13, fontWeight: 700 }}>Connect Google Calendar</div>
+            {googleConfigured === false ? (
+              <p style={{ margin: 0, ...ink }}>
+                Google Calendar is not configured. Add GOOGLE_CALENDAR_CLIENT_ID and GOOGLE_CALENDAR_CLIENT_SECRET to .env.development and restart the API.
+              </p>
+            ) : (
+              <p style={{ margin: 0, ...ink }}>
+                Authorize Index to read free/busy on your primary calendar. A refresh token is stored encrypted; free/busy and computed times are never stored.
+              </p>
+            )}
+            <label style={{ ...ink, color: "#000", display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <input type="checkbox" checked={googleConsent} onChange={(e) => setGoogleConsent(e.target.checked)} style={{ marginTop: 3 }} disabled={googleConfigured !== true} />
+              <span>{CONSENT_LABEL}</span>
+            </label>
+            <div>
+              <LineButton disabled={googleStarting || googleConfigured !== true || !googleConsent} onClick={() => void onConnectGoogle()}>
+                {googleStarting ? "redirecting…" : googleConfigured === false ? "Google not configured" : "Connect Google Calendar"}
+              </LineButton>
+            </div>
+          </div>
+
+          <form autoComplete="off" onSubmit={onCreate} style={{ display: "grid", gap: 10, border: "1px solid #000", background: "#fff", padding: 14, marginBottom: 22, boxShadow: "2px 2px 0 rgba(0,0,0,0.22)" }}>
+            <div style={{ fontFamily: "var(--mac-mono)", fontSize: 13, fontWeight: 700 }}>Custom calendar MCP</div>
             <label style={mono}>
               name
-              <input style={{ ...inputStyle, marginTop: 4 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Google Calendar" />
+              <input style={{ ...inputStyle, marginTop: 4 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Local mock calendar" autoComplete="off" />
             </label>
             <label style={mono}>
               provider
-              <select style={{ ...inputStyle, marginTop: 4 }} value={provider} onChange={(e) => setProvider(e.target.value as AvailabilityProvider)}>
+              <select style={{ ...inputStyle, marginTop: 4 }} value={provider} onChange={(e) => setProvider(e.target.value as AvailabilityProvider)} autoComplete="off">
                 {providers.map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
             </label>
             <label style={mono}>
               MCP server URL
-              <input style={{ ...inputStyle, marginTop: 4 }} value={endpointUrl} onChange={(e) => setEndpointUrl(e.target.value)} placeholder={MOCK_URL} required />
+              <input style={{ ...inputStyle, marginTop: 4 }} value={endpointUrl} onChange={(e) => setEndpointUrl(e.target.value)} placeholder={MOCK_URL} required autoComplete="off" />
             </label>
             <div style={{ display: "grid", gap: 10, gridTemplateColumns: compact ? "1fr" : "1fr 1fr" }}>
               <label style={mono}>
                 auth header (optional)
-                <input style={{ ...inputStyle, marginTop: 4 }} value={authHeader} onChange={(e) => setAuthHeader(e.target.value)} placeholder="Authorization or x-api-key" />
+                <input style={{ ...inputStyle, marginTop: 4 }} value={authHeader} onChange={(e) => setAuthHeader(e.target.value)} placeholder="Authorization or x-api-key" autoComplete="off" name="mcp-auth-header" data-1p-ignore="true" data-lpignore="true" />
               </label>
               <label style={mono}>
                 token (optional, stored, never shown again)
-                <input style={{ ...inputStyle, marginTop: 4 }} type="password" value={authToken} onChange={(e) => setAuthToken(e.target.value)} placeholder="Bearer token or key" autoComplete="off" />
+                <input style={{ ...inputStyle, marginTop: 4 }} type="password" value={authToken} onChange={(e) => setAuthToken(e.target.value)} placeholder="Bearer token or key" autoComplete="off" name="mcp-auth-token" data-1p-ignore="true" data-lpignore="true" />
               </label>
             </div>
             <p style={{ margin: 0, ...ink }}>
@@ -215,7 +271,7 @@ export default function AvailabilityPage() {
                           {connection.provider} · {connection.kind} · scope {connection.consentScope}
                           {connection.hasAuthToken ? " · auth stored" : ""}
                           <br />
-                          {connection.endpointUrl}
+                          {connection.kind === "oauth" ? "Google Calendar (OAuth, free/busy only)" : connection.endpointUrl}
                           {connection.lastError ? <><br />last error: {connection.lastError}</> : null}
                         </div>
                       </div>

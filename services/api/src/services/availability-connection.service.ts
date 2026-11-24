@@ -1,6 +1,10 @@
+import { randomUUID } from 'node:crypto';
+
 import { and, db, eq, schema } from '../adapters/database.shared';
+import { accessTokenFromRefresh, buildGoogleAuthorizeUrl, exchangeAuthorizationCode, GOOGLE_AUTH_HEADER, GOOGLE_CALENDAR_ENDPOINT, googleCalendarConfigured, newCodeVerifier, newOAuthState, queryPrimaryFreeBusy, revokeGoogleToken } from '../lib/availability/google-oauth';
 import { callMcpTool, listMcpTools, pickAvailabilityTool, type McpTool } from '../lib/availability/mcp-client';
 import { slotsFromAvailability, suggestedTimesText, type AvailabilitySlot } from '../lib/availability/slots';
+import { decryptSecret, encryptSecret } from '../lib/availability/token-crypto';
 import { log } from '../lib/log';
 import type { AvailabilityConnectionKind, AvailabilityConnectionProvider, AvailabilityConnectionStatus } from '../schemas/database.schema';
 
@@ -10,7 +14,44 @@ const DEFAULT_CONSENT_SCOPE = 'read_freebusy';
 
 /** Persist only a generic connection-health phrase, never a calendar payload. */
 function sanitizedConnectionError(_err: unknown): string {
-  return 'The calendar MCP could not be reached or tested.';
+  return 'The calendar could not be reached or tested.';
+}
+
+function isGoogleOAuth(row: { provider: string; kind: string }): boolean {
+  return row.provider === 'google' && row.kind === 'oauth';
+}
+
+function availabilityWindow(window?: { start?: string; end?: string }): { start: string; end: string } {
+  const args = defaultAvailabilityArgs(window);
+  return { start: String(args.start), end: String(args.end) };
+}
+
+const GOOGLE_STATE_PREFIX = 'gcal-oauth:';
+const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
+
+async function keepGoogleOAuthState(state: string, value: { userId: string; verifier: string }): Promise<void> {
+  await db.insert(schema.verifications).values({
+    id: randomUUID(),
+    identifier: `${GOOGLE_STATE_PREFIX}${state}`,
+    value: JSON.stringify(value),
+    expiresAt: new Date(Date.now() + GOOGLE_STATE_TTL_MS),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+}
+
+async function consumeGoogleOAuthState(state: string): Promise<{ userId: string; verifier: string } | null> {
+  const identifier = `${GOOGLE_STATE_PREFIX}${state}`;
+  const [row] = await db.select().from(schema.verifications).where(eq(schema.verifications.identifier, identifier)).limit(1);
+  await db.delete(schema.verifications).where(eq(schema.verifications.identifier, identifier));
+  if (!row || row.expiresAt <= new Date()) return null;
+  try {
+    const parsed = JSON.parse(row.value) as { userId?: unknown; verifier?: unknown };
+    if (typeof parsed.userId !== 'string' || typeof parsed.verifier !== 'string') return null;
+    return { userId: parsed.userId, verifier: parsed.verifier };
+  } catch {
+    return null;
+  }
 }
 
 
@@ -144,17 +185,105 @@ export const availabilityConnectionService = {
   },
 
   async remove(userId: string, id: string): Promise<void> {
-    await this.getOwned(userId, id);
+    const row = await this.getOwned(userId, id);
+    if (isGoogleOAuth(row) && row.authToken) {
+      try {
+        await revokeGoogleToken(decryptSecret(row.authToken));
+      } catch {
+        // Still delete the local row if Google revoke fails or the token cannot be read.
+      }
+    }
     await db
       .delete(schema.availabilityConnections)
       .where(and(eq(schema.availabilityConnections.id, id), eq(schema.availabilityConnections.userId, userId)));
     logger.info('Deleted availability connection', { userId, id });
   },
 
+  async completeGoogleOAuth(userId: string, refreshToken: string): Promise<AvailabilityConnectionPublic> {
+    const now = new Date();
+    const authToken = encryptSecret(refreshToken);
+    const [existing] = await db
+      .select()
+      .from(schema.availabilityConnections)
+      .where(and(
+        eq(schema.availabilityConnections.userId, userId),
+        eq(schema.availabilityConnections.provider, 'google'),
+        eq(schema.availabilityConnections.kind, 'oauth'),
+      ))
+      .limit(1);
+    if (existing) {
+      const [row] = await db
+        .update(schema.availabilityConnections)
+        .set({
+          status: 'connected',
+          consentScope: DEFAULT_CONSENT_SCOPE,
+          consentGrantedAt: now,
+          endpointUrl: GOOGLE_CALENDAR_ENDPOINT,
+          authHeader: GOOGLE_AUTH_HEADER,
+          authToken,
+          lastError: null,
+          updatedAt: now,
+        })
+        .where(eq(schema.availabilityConnections.id, existing.id))
+        .returning();
+      if (!row) throw new AvailabilityConnectionError('Could not update Google Calendar connection', 500);
+      logger.info('Updated Google Calendar connection', { userId, id: row.id });
+      return toPublic(row);
+    }
+    const [row] = await db
+      .insert(schema.availabilityConnections)
+      .values({
+        userId,
+        name: 'Google Calendar',
+        kind: 'oauth',
+        provider: 'google',
+        status: 'connected',
+        consentScope: DEFAULT_CONSENT_SCOPE,
+        consentGrantedAt: now,
+        endpointUrl: GOOGLE_CALENDAR_ENDPOINT,
+        authHeader: GOOGLE_AUTH_HEADER,
+        authToken,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    if (!row) throw new AvailabilityConnectionError('Could not create Google Calendar connection', 500);
+    logger.info('Created Google Calendar connection', { userId, id: row.id });
+    return toPublic(row);
+  },
+
+  async startGoogleAuthorization(userId: string): Promise<{ authorizeUrl: string }> {
+    if (!googleCalendarConfigured()) {
+      throw new AvailabilityConnectionError('Google Calendar is not configured on this server.', 503);
+    }
+    const state = newOAuthState();
+    const verifier = newCodeVerifier();
+    await keepGoogleOAuthState(state, { userId, verifier });
+    return { authorizeUrl: buildGoogleAuthorizeUrl(state, verifier) };
+  },
+
+  async finishGoogleAuthorization(code: string, state: string): Promise<AvailabilityConnectionPublic> {
+    const stored = await consumeGoogleOAuthState(state);
+    if (!stored) {
+      throw new AvailabilityConnectionError('Authorization state was missing or expired', 400);
+    }
+    const { refreshToken } = await exchangeAuthorizationCode(code, stored.verifier);
+    return this.completeGoogleOAuth(stored.userId, refreshToken);
+  },
+
   async test(userId: string, id: string, input: TestAvailabilityConnectionInput = {}) {
     const row = await this.getOwned(userId, id);
-    const auth = { header: row.authHeader, token: row.authToken };
     try {
+      if (isGoogleOAuth(row)) {
+        await this.readGoogleAvailability(row, defaultAvailabilityArgs());
+        await this.markStatus(row.id, 'connected', null);
+        return {
+          connection: await this.publicById(row.id),
+          tools: [{ name: 'freebusy.query', description: 'Google Calendar free/busy (on demand, not stored)' }],
+          call: { tool: 'freebusy.query', isError: false, text: 'Free/busy query succeeded. Times were not stored.', raw: null },
+        };
+      }
+      const auth = { header: row.authHeader, token: row.authToken };
       const { tools, session } = await listMcpTools(row.endpointUrl, auth);
       const toolName = pickAvailabilityTool(tools, input.tool);
       let call: { tool: string; isError: boolean; text: string; raw: unknown } | null = null;
@@ -169,7 +298,7 @@ export const availabilityConnectionService = {
     } catch (err) {
       await this.markStatus(row.id, 'error', sanitizedConnectionError(err));
       if (err instanceof AvailabilityConnectionError) throw err;
-      throw new AvailabilityConnectionError('The calendar MCP could not be reached or tested.', 502);
+      throw new AvailabilityConnectionError('The calendar could not be reached or tested.', 502);
     }
   },
 
@@ -181,8 +310,20 @@ export const availabilityConnectionService = {
     const connected = rows.filter((row) => row.status === 'connected' || row.status === 'pending');
     const results = [];
     for (const row of connected) {
-      const auth = { header: row.authHeader, token: row.authToken };
       try {
+        if (isGoogleOAuth(row)) {
+          const data = await this.readGoogleAvailability(row, defaultAvailabilityArgs(window));
+          results.push({
+            connectionId: row.id,
+            name: row.name,
+            provider: row.provider,
+            tool: 'freebusy.query',
+            isError: false,
+            data,
+          });
+          continue;
+        }
+        const auth = { header: row.authHeader, token: row.authToken };
         const { tools, session } = await listMcpTools(row.endpointUrl, auth);
         const toolName = pickAvailabilityTool(tools);
         if (!toolName) {
@@ -198,11 +339,11 @@ export const availabilityConnectionService = {
           isError: !!result.isError,
           data: parseMaybeJson(result.text),
         });
-      } catch (err) {
+      } catch {
         results.push({
           connectionId: row.id,
           name: row.name,
-          error: err instanceof Error ? err.message : String(err),
+          error: 'The calendar could not be reached or tested.',
         });
       }
     }
@@ -213,6 +354,19 @@ export const availabilityConnectionService = {
     const [row] = await db.select().from(schema.availabilityConnections).where(eq(schema.availabilityConnections.id, id)).limit(1);
     if (!row) throw new AvailabilityConnectionError('Connection not found', 404);
     return toPublic(row);
+  },
+
+  async readGoogleAvailability(row: typeof schema.availabilityConnections.$inferSelect, window: Record<string, unknown>) {
+    if (!googleCalendarConfigured()) {
+      throw new AvailabilityConnectionError('Google Calendar is not configured on this server.', 503);
+    }
+    if (!row.authToken) {
+      throw new AvailabilityConnectionError('Google Calendar is not connected.', 409);
+    }
+    const accessToken = await accessTokenFromRefresh(decryptSecret(row.authToken));
+    const range = availabilityWindow({ start: window.start as string | undefined, end: window.end as string | undefined });
+    const result = await queryPrimaryFreeBusy(accessToken, range);
+    return { busy: result.busy, timeZone: result.timeZone };
   },
 
   async markStatus(id: string, status: AvailabilityConnectionStatus, lastError: string | null) {
@@ -237,7 +391,7 @@ export const availabilityConnectionService = {
       .filter((item) => !('error' in item && item.error))
       .map((item) => item.name);
     if (connectionNames.length === 0) {
-      throw new AvailabilityConnectionError('Connect a calendar MCP first to suggest times.', 409);
+      throw new AvailabilityConnectionError('Connect a calendar first to suggest times.', 409);
     }
     return { slots, timeZone, text: suggestedTimesText(slots), connectionNames };
   },

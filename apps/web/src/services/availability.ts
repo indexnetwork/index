@@ -1,6 +1,6 @@
 import { useAuthenticatedAPI } from '../lib/api';
 
-export type AvailabilityKind = 'readable_calendar' | 'booking_link';
+export type AvailabilityKind = 'readable_calendar' | 'booking_link' | 'oauth';
 export type AvailabilityProvider = 'google' | 'ics' | 'caldav' | 'calendly' | 'cal.com' | 'mcp' | 'other';
 export type AvailabilityStatus = 'pending' | 'connected' | 'error';
 
@@ -45,10 +45,24 @@ export interface CreateAvailabilityConnectionInput {
   consent: true;
 }
 
+export interface GoogleCalendarStatus {
+  configured: boolean;
+  redirectUri: string;
+  scope: string;
+}
+
 export const createAvailabilityService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
   list: async (): Promise<AvailabilityConnection[]> => {
     const response = await api.get<{ connections?: AvailabilityConnection[] }>('/users/me/availability-connections');
     return Array.isArray(response.connections) ? response.connections : [];
+  },
+
+  googleStatus: async (): Promise<GoogleCalendarStatus> => {
+    return api.get<GoogleCalendarStatus>('/availability/google/status');
+  },
+
+  startGoogle: async (): Promise<{ authorizeUrl: string }> => {
+    return api.post<{ authorizeUrl: string }>('/availability/google/start', { consent: true });
   },
 
   create: async (input: CreateAvailabilityConnectionInput): Promise<AvailabilityConnection> => {

@@ -58,6 +58,8 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   AUTH_VIA_WEB_APP: optionalBoolean,
+  GOOGLE_CALENDAR_CLIENT_ID: z.string().optional(),
+  GOOGLE_CALENDAR_CLIENT_SECRET: z.string().optional(),
   TRUSTED_ORIGINS: z.string().optional(),
   STAFF_EMAILS: z.string().optional(),
 
@@ -174,6 +176,7 @@ function collectEnvWarnings(): string[] {
   warnMissing('PARALLELS_API_KEY', 'web crawling/profile extraction for links is disabled.');
 
   warnPartial(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'], 'set both values or Google OAuth will not work.');
+  warnPartial(['GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET'], 'set both values or Google Calendar availability will not work.');
   return warnings;
 }
 
