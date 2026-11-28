@@ -382,7 +382,7 @@ function PersonSide({ who, onClose }: { who: SidePerson; onClose: () => void }) 
               <p>{who.about.text}</p>
             </>
           )}
-          {who.userId && <PersonSummary userId={who.userId} name={who.name} avatar={who.avatar} />}
+          {who.userId && <PersonSummary userId={who.userId} notOnIndex={notOnIndex} />}
         </>
       )}
       chat={canChat && who.userId ? (

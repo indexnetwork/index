@@ -7,13 +7,11 @@ import { Placeholder } from "@/components/ui/Placeholder";
 import { useNetworks, useOpportunities } from "@/contexts/APIContext";
 import { useProfile } from "@/components/intents-home/useProfile";
 import { useConversation } from "@/contexts/ConversationContext";
-import { useIntentsData } from "@/contexts/IntentsDataContext";
 import { radarBucketForOpportunity } from "@/lib/radar-buckets";
 import { networkPath } from "@/lib/network-path";
 import { resolveSocials } from "@/lib/socials";
 import { SOCIAL_ICONS } from "@/components/SocialIcons";
 import type { OpportunityLifecycleStatus, RadarCardItem } from "@/services/opportunities";
-import { intentLabel } from "@/components/intents-home/stages";
 
 export type PersonTab = "summary" | "chat";
 
@@ -155,36 +153,35 @@ const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact"
 
 const shortDate = (iso?: string) => iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toLowerCase() : "";
 
-/**
- * The summary: bio, elsewhere, networks you share, then every opportunity
- * between you two as a row (headline · status ›). The one this pane opened
- * for starts open, showing why your agent found them and the agents' log.
- */
 type Introducer = NonNullable<RadarCardItem["introducer"]>;
 
-/** Who introduced you two, as a line of text with their face, then their note to both of you. */
-function IntroducedBy({ introducer }: { introducer: Introducer }) {
+/** Who introduced you two, as a line of text with their face; their note to both of you sits under it. */
+function IntroducedBy({ introducer, note = true }: { introducer: Introducer; note?: boolean }) {
   return (
     <div className="sv-intro">
       <div className="sv-alh">
         <UserAvatar id={introducer.userId} name={introducer.name} avatar={introducer.avatar} size={16} />
-        <Link to={`/u/${introducer.userId}`}>{introducer.name.split(" ")[0]}</Link> introduced you two
+        <span><Link to={`/u/${introducer.userId}`} onClick={(e) => e.stopPropagation()}>{introducer.name.split(" ")[0]}</Link> introduced you</span>
       </div>
-      {introducer.context && <p className="sv-inote">{introducer.context}</p>}
+      {note && introducer.context && <p className="sv-inote">{introducer.context}</p>}
     </div>
   );
 }
 
-export function PersonSummary({ userId, name, avatar, focusId, why, intentId, none, fresh, introducer }: {
+/**
+ * The summary: bio, elsewhere, networks you share, then every opportunity
+ * between you two as a row: status and date, headline, who introduced you.
+ * The one this pane opened for (or else the first waiting on you) starts
+ * open, adding their note, why your agent found them and the agents' turns.
+ */
+export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, introducer }: {
   userId?: string;
-  /** Their name and photo, for the note that their agent and yours are talking. */
-  name?: string;
-  avatar?: string | null;
+  /** Not on Index yet: their opportunities show, a profile doesn't. */
+  notOnIndex?: boolean;
   /** The opportunity this pane is for: its row starts open. */
   focusId?: string;
-  /** Why your agent surfaced them, for the focused row (or on its own when there's no user yet). */
+  /** Why your agent surfaced them, for the focused row (or on its own when there's no row). */
   why?: string;
-  intentId?: string;
   /** What "opportunities" says when there's nothing between you two yet. */
   none?: ReactNode;
   /** Skip the cached opportunities, e.g. right after pairing. */
@@ -192,21 +189,21 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
   /** Who introduced you two, shown on its own when there's no user to list opportunities for. */
   introducer?: Introducer;
 }) {
-  const profile = useProfile(userId);
+  const profileId = notOnIndex ? undefined : userId;
+  const profile = useProfile(profileId);
   const networksApi = useNetworks();
   const opportunitiesApi = useOpportunities();
   const { conversations } = useConversation();
-  const { intents } = useIntentsData();
   const [nets, setNets] = useState<{ id: string; list: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }> } | null>(null);
   const [opps, setOpps] = useState<{ id: string; list: RadarCardItem[] } | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  /** The open row; undefined until a row is clicked, so the default one shows. */
+  const [picked, setPicked] = useState<string | null>();
   /** Closed rows folded or not, for whose pane; another person's starts from the default. */
   const [fold, setFold] = useState<{ id: string; open: boolean } | null>(null);
 
   useEffect(() => {
     if (!userId) return;
     let active = true;
-    networksApi.getSharedNetworks(userId).then((list) => { if (active) setNets({ id: userId, list }); }).catch(() => { if (active) setNets({ id: userId, list: [] }); });
     // Rows come first from stored cards, blank where none is written yet; writing
     // those up takes seconds, so the effect below fills in the ones on screen.
     opportunitiesApi.getRadarView({ peerUserId: userId, statuses: PAIR_STATUSES, noCache: fresh, presentation: "skeleton" })
@@ -214,13 +211,19 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
       .then((res) => { if (active) setOpps({ id: userId, list: res.items }); })
       .catch(() => { if (active) setOpps({ id: userId, list: [] }); });
     return () => { active = false; };
-  }, [userId, networksApi, opportunitiesApi, fresh]);
+  }, [userId, opportunitiesApi, fresh]);
 
-  const shared = nets && nets.id === userId ? nets.list : null;
+  useEffect(() => {
+    if (!profileId) return;
+    let active = true;
+    networksApi.getSharedNetworks(profileId).then((list) => { if (active) setNets({ id: profileId, list }); }).catch(() => { if (active) setNets({ id: profileId, list: [] }); });
+    return () => { active = false; };
+  }, [profileId, networksApi]);
+
+  const shared = nets && nets.id === profileId ? nets.list : null;
   const list = opps && opps.id === userId ? opps.list : null;
   const socials = resolveSocials(profile?.socials ?? []);
   const hasChat = !!userId && conversations.some((conv) => (conv.participants ?? []).some((p) => p.participantType === "user" && p.participantId === userId));
-  const intentTitle = intentLabel(intents.find((intent) => intent.id === intentId));
   // Live rows first; missed and not-a-fit ones fold under one line, unless the
   // one this pane is for is among them. Sorting is stable, so each group keeps
   // the server's most-recently-changed-first order.
@@ -229,9 +232,10 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
   const live = rows.filter((row) => row.status.cls !== "paused");
   const closed = rows.filter((row) => row.status.cls === "paused");
   const showClosed = fold && fold.id === userId ? fold.open : closed.some((row) => row.item.opportunityId === focusId);
-  // Everything live is still between the agents: say who is talking, before the rows.
-  const talking = !!userId && live.length > 0 && live.every((row) => row.status.cls === "talks");
-  const first = name?.split(" ")[0];
+  const open = picked !== undefined ? picked
+    : rows.find((row) => row.item.opportunityId === focusId)?.item.opportunityId
+      ?? live.find((row) => row.status.cls === "waiting")?.item.opportunityId
+      ?? null;
 
   // Write up the blank rows on screen: live ones at once, closed ones only once
   // unfolded, so a pair with dozens of missed rows doesn't write them all. Each
@@ -258,21 +262,23 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
     const headline = item.headline || item.mainText;
     const reason = item.opportunityId === focusId && why ? why : (item.personalizedSummary || (item.mainText !== headline ? item.mainText : ""));
     return (
-      <div key={item.opportunityId} className={`sv-orow${isOpen ? " open" : ""}`}>
-        <button type="button" className="sv-orh" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : item.opportunityId)}>
-          <span className="sv-oh">{headline || (item.presentationPending ? <Placeholder.Text lines={1} label="writing this up" style={{ width: "70%" }} /> : "an opportunity")}</span>
-          <span className="sv-os">{status.cls === "talks" && item.opportunityId === focusId && <span className="sv-dot" />}{status.label}</span>
-          <span className="sv-oc">{isOpen ? "▾" : "›"}</span>
-        </button>
+      <div key={item.opportunityId} className={`sv-orow${isOpen ? " open" : ""}${status.cls === "paused" ? " closed" : ""}`}>
+        {/* The whole head toggles; the button is what the keyboard reaches, and a link can't sit inside it. */}
+        <div className="sv-orh" onClick={() => setPicked(isOpen ? null : item.opportunityId)}>
+          <button type="button" className="sv-otog" aria-expanded={isOpen}>
+            <span className="sv-ost">
+              <span className={`sv-status ${status.cls}`}>{status.label}</span>
+              <time dateTime={item.createdAt}>{shortDate(item.createdAt)}</time>
+              <span className="sv-oc" aria-hidden>{isOpen ? "▾" : "›"}</span>
+            </span>
+            <span className="sv-oh">{headline || (item.presentationPending ? <Placeholder.Text lines={1} label="writing this up" style={{ width: "70%" }} /> : "an opportunity")}</span>
+          </button>
+          {item.introducer && <IntroducedBy introducer={item.introducer} note={isOpen} />}
+        </div>
         {isOpen && (
           <div className="sv-olog">
-            <div className="sv-alh">
-              {item.opportunityId === focusId && intentTitle ? <>for <Link to={`/i/${intentId}`}>{intentTitle}</Link></> : item.mutualIntentsLabel}
-              {item.createdAt && ` · ${shortDate(item.createdAt)}`}
-            </div>
-            {item.introducer && <IntroducedBy introducer={item.introducer} />}
             {reason && <p className="sv-owhy">{reason}</p>}
-            <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />
+            <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setPicked(null)} look="turns" />
           </div>
         )}
       </div>
@@ -281,7 +287,7 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
 
   return (
     <>
-      {userId && (
+      {profileId && (
         <>
           <h4 className="sv-h4">bio</h4>
           {profile ? (profile.intro ? <p>{profile.intro}</p> : <p className="sv-dimp">no bio yet.</p>) : <Placeholder.Text lines={2} label="loading bio" />}
@@ -309,16 +315,6 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
       )}
 
       <h4 className="sv-h4">opportunities</h4>
-      {talking && (
-        <div className="sv-agtalk">
-          <span className="sv-agfaces" aria-hidden>
-            <UserAvatar id={userId} name={name ?? ""} avatar={avatar ?? null} size={20} />
-            <span className="sv-agline" />
-            <span className="sv-mine">ix</span>
-          </span>
-          <span>{first ? `${first}'s agent and yours are` : "your agents are"} still talking. chat opens here once you both accept.</span>
-        </div>
-      )}
       {!userId && introducer && <IntroducedBy introducer={introducer} />}
       {!userId ? (
         why ? <p>{why}</p> : <p className="sv-dimp">I&apos;m still writing this up.</p>

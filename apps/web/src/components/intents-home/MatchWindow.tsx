@@ -15,7 +15,7 @@ import type { OpportunityDetailResponse } from "@/services/opportunities";
 /**
  * One match on the right of a list: the person on top, then "summary · chat".
  * Summary is who they are and every opportunity between you two (this one
- * open: why your agent found them and the agents' log); chat is the
+ * open: why your agent found them and the agents' turns); chat is the
  * conversation, once you both said yes. Accept and pass sit at the foot
  * while it's waiting on you; a pass waits a few seconds behind "undo".
  */
@@ -117,7 +117,7 @@ export default function MatchWindow() {
       chatCount={chatOff ? undefined : chatCount}
       onClose={close}
       foot={foot}
-      summary={<PersonSummary userId={match.notOnIndex ? undefined : match.userId} name={match.name} avatar={match.avatar} focusId={match.opportunityId} why={surfaced} intentId={lead?.intentId.startsWith("opportunity:") ? undefined : lead?.intentId} introducer={item?.introducer} />}
+      summary={<PersonSummary userId={match.userId} notOnIndex={match.notOnIndex} focusId={match.opportunityId} why={surfaced} introducer={item?.introducer} />}
       chat={match.userId && (
         <InAppFrameContext.Provider value>
           <ChatView key={match.userId} userId={match.userId} userName={match.name} userAvatar={match.avatar ?? undefined} onClose={close} bare onCount={setChatCount} />
