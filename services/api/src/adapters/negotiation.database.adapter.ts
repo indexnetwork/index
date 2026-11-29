@@ -89,8 +89,6 @@ export interface NegotiationView {
   updatedAt: Date;
   /** The third party who opened this pair, and their case for it. Null when the seats' own agents opened it. */
   introducer: { userId: string; name: string | null; context: string } | null;
-  /** The newest turn, when the reader asked for it (`withLastTurn`); null before the first turn. */
-  lastTurn?: { seatUserId: string; action: NegotiationTurnAction; message: string; createdAt: Date } | null;
   counterparty: {
     intentId: string | null;
     userId: string;
@@ -422,7 +420,7 @@ export class NegotiationDatabaseAdapter {
    */
   async listForUser(
     userId: string,
-    options: { intentId?: string; open?: boolean; counterpartyUserId?: string; limit?: number; offset?: number; withLastTurn?: boolean } = {},
+    options: { intentId?: string; open?: boolean; counterpartyUserId?: string; limit?: number; offset?: number } = {},
   ): Promise<NegotiationView[]> {
     const conditions = [
       or(eq(negotiations.initiatorUserId, userId), eq(negotiations.responderUserId, userId)),
@@ -461,7 +459,7 @@ export class NegotiationDatabaseAdapter {
     if (options.limit !== undefined) query = query.limit(options.limit);
     if (options.offset !== undefined) query = query.offset(options.offset);
 
-    return this.toViews(await query, userId, db, { withLastTurn: options.withLastTurn });
+    return this.toViews(await query, userId);
   }
 
   /**
@@ -863,12 +861,7 @@ export class NegotiationDatabaseAdapter {
   }
 
   /** Resolve each row into the shape its reader's seat is allowed to see. */
-  private async toViews(
-    rows: NegotiationRow[],
-    userId: string,
-    connection: typeof db | Transaction = db,
-    { withLastTurn = false }: { withLastTurn?: boolean } = {},
-  ): Promise<NegotiationView[]> {
+  private async toViews(rows: NegotiationRow[], userId: string, connection: typeof db | Transaction = db): Promise<NegotiationView[]> {
     if (rows.length === 0) return [];
 
     const counterpartOf = (row: NegotiationRow) => row.initiatorUserId === userId
@@ -877,7 +870,7 @@ export class NegotiationDatabaseAdapter {
 
     const counterparts = rows.map(counterpartOf);
     const introducer = sql`${opportunities.metadata}->'introducer'`;
-    const [people, statements, turnCounts, introducers, lastTurns] = await Promise.all([
+    const [people, statements, turnCounts, introducers] = await Promise.all([
       connection.select({ id: users.id, name: users.name, avatar: users.avatar, intro: users.intro, location: users.location }).from(users)
         .where(inArray(users.id, [...new Set(counterparts.map((c) => c.userId))])),
       // A private intent's wording never crosses, even on a negotiation it
@@ -900,24 +893,11 @@ export class NegotiationDatabaseAdapter {
           inArray(opportunities.id, rows.map((row) => row.opportunityId)),
           sql`${introducer} IS NOT NULL`,
         )),
-      withLastTurn
-        ? connection.selectDistinctOn([negotiationTurns.negotiationId], {
-          negotiationId: negotiationTurns.negotiationId,
-          seatUserId: negotiationTurns.seatUserId,
-          action: negotiationTurns.action,
-          message: negotiationTurns.message,
-          createdAt: negotiationTurns.createdAt,
-        })
-          .from(negotiationTurns)
-          .where(inArray(negotiationTurns.negotiationId, rows.map((row) => row.id)))
-          .orderBy(negotiationTurns.negotiationId, desc(negotiationTurns.turnIndex))
-        : Promise.resolve([]),
     ]);
     const personById = new Map(people.map((row) => [row.id, row]));
     const statementById = new Map(statements.map((row) => [row.id, row.summary ?? row.payload]));
     const turnCountById = new Map(turnCounts.map((row) => [row.negotiationId, row.count]));
     const introducerById = new Map(introducers.map(({ id, userId, name, context }) => [id, { userId, name, context }]));
-    const lastTurnById = new Map(lastTurns.map(({ negotiationId, ...turn }) => [negotiationId, turn]));
 
     return rows.map((row) => {
       const counterpart = counterpartOf(row);
@@ -933,7 +913,6 @@ export class NegotiationDatabaseAdapter {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         introducer: introducerById.get(row.opportunityId) ?? null,
-        ...(withLastTurn ? { lastTurn: lastTurnById.get(row.id) ?? null } : {}),
         counterparty: {
           intentId: counterpart.intentId,
           userId: counterpart.userId,

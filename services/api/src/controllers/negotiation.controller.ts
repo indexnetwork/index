@@ -29,7 +29,7 @@ export class NegotiationController {
    *
    * @param req - Carries optional `intentId` and `state` filters.
    * @param user - The authenticated seat owner.
-   * @returns The caller's negotiations with `awaiting`, outcome, counterparty and newest turn.
+   * @returns The caller's negotiations with `awaiting`, outcome and counterparty.
    */
   @Get('')
   @UseGuards(AuthGuard)
@@ -50,8 +50,6 @@ export class NegotiationController {
 
     const negotiations = await negotiationService.list(user.id, {
       intentId: rawIntentId,
-      // The web shows each conversation's newest move (Home's live wire).
-      withLastTurn: true,
       ...(rawState === 'open' ? { open: true } : {}),
     });
     const filtered = rawState === 'settled'
