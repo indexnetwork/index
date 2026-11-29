@@ -171,16 +171,16 @@ function IntroducedBy({ introducer, note = true }: { introducer: Introducer; not
 /**
  * The summary: bio, elsewhere, networks you share, then every opportunity
  * between you two as a row: status and date, headline, who introduced you.
- * The one this pane opened for (or else the first waiting on you) starts
- * open, adding their note, why your agent found them and the agents' turns.
+ * Every row starts closed; opening one adds their note, why your agent found
+ * them and the agents' turns.
  */
 export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, introducer }: {
   userId?: string;
   /** Not on Index yet: their opportunities show, a profile doesn't. */
   notOnIndex?: boolean;
-  /** The opportunity this pane is for: its row starts open. */
+  /** The opportunity this pane is for: it gets `why`, and isn't folded away. */
   focusId?: string;
-  /** Why your agent surfaced them, for the focused row (or on its own when there's no row). */
+  /** Why your agent surfaced them, for the focusId row (or on its own when there's no row). */
   why?: string;
   /** What "opportunities" says when there's nothing between you two yet. */
   none?: ReactNode;
@@ -196,8 +196,8 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
   const { conversations } = useConversation();
   const [nets, setNets] = useState<{ id: string; list: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }> } | null>(null);
   const [opps, setOpps] = useState<{ id: string; list: RadarCardItem[] } | null>(null);
-  /** The open row; undefined until a row is clicked, so the default one shows. */
-  const [picked, setPicked] = useState<string | null>();
+  /** The row clicked open, if any. */
+  const [open, setOpen] = useState<string | null>(null);
   /** Closed rows folded or not, for whose pane; another person's starts from the default. */
   const [fold, setFold] = useState<{ id: string; open: boolean } | null>(null);
 
@@ -232,10 +232,6 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
   const live = rows.filter((row) => row.status.cls !== "paused");
   const closed = rows.filter((row) => row.status.cls === "paused");
   const showClosed = fold && fold.id === userId ? fold.open : closed.some((row) => row.item.opportunityId === focusId);
-  const open = picked !== undefined ? picked
-    : rows.find((row) => row.item.opportunityId === focusId)?.item.opportunityId
-      ?? live.find((row) => row.status.cls === "waiting")?.item.opportunityId
-      ?? null;
 
   // Write up the blank rows on screen: live ones at once, closed ones only once
   // unfolded, so a pair with dozens of missed rows doesn't write them all. Each
@@ -264,7 +260,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
     return (
       <div key={item.opportunityId} className={`sv-orow${isOpen ? " open" : ""}${status.cls === "paused" ? " closed" : ""}`}>
         {/* The whole head toggles; the button is what the keyboard reaches, and a link can't sit inside it. */}
-        <div className="sv-orh" onClick={() => setPicked(isOpen ? null : item.opportunityId)}>
+        <div className="sv-orh" onClick={() => setOpen(isOpen ? null : item.opportunityId)}>
           <button type="button" className="sv-otog" aria-expanded={isOpen}>
             <span className="sv-ost">
               <span className={`sv-status ${status.cls}`}>{status.label}</span>
@@ -278,7 +274,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
         {isOpen && (
           <div className="sv-olog">
             {reason && <p className="sv-owhy">{reason}</p>}
-            <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setPicked(null)} look="turns" />
+            <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />
           </div>
         )}
       </div>
