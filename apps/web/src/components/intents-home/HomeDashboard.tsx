@@ -37,6 +37,7 @@ const intentText = (intent: HomeIntent) => intent.summary?.trim() || intent.payl
 /** One agent move on Home's live wire: a conversation's newest turn. */
 interface Move {
   person: Person;
+  entry: Entry;
   negotiation: NegotiationSummary;
   turn: NonNullable<NegotiationSummary["lastTurn"]>;
 }
@@ -232,8 +233,13 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   };
 
   const loadingPeople = !intentsLoaded || intents.some((intent) => !radar[intent.id] && !radarFailed[intent.id]);
-  // Chats have their own page (conversations), so this section is only people your agent is still talking with.
-  const talking = byStage.talks;
+  // Everyone your agent is still talking with, wherever else they sit: someone
+  // waiting on you for one intent can be mid-conversation for another.
+  const talking = useMemo(
+    () => [...byStage.talks, ...byStage.awaiting, ...byStage.chat, ...byStage.closed]
+      .filter((person) => person.entries.some((e) => e.stage === "talks")),
+    [byStage],
+  );
   // At most 3 question cards before "show all ›"; one opened from a /q/ link stays in view past them.
   const questionList = useShowMore(questions, (question) => question.groupId === linkedGroup, 3);
   const waitingList = useShowMore(waitingRows);
@@ -251,7 +257,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   // "In progress" by intent: a person talked with for two intents shows under both.
   const talkingGroups = useMemo(() => {
     const refreshingSet = new Set(refreshKey ? refreshKey.split(",") : []);
-    const groups = new Map<string, { id: string; intent?: HomeIntent; label: string; people: Person[]; refreshing: boolean; moves: Move[] }>();
+    const groups = new Map<string, { id: string; intent?: HomeIntent; label: string; people: { person: Person; entry: Entry }[]; refreshing: boolean; moves: Move[] }>();
     const groupFor = (intentId: string) => {
       let group = groups.get(intentId);
       if (!group) {
@@ -265,12 +271,12 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       const talks = person.entries.filter((e) => e.stage === "talks");
       for (const intentId of new Set(talks.map((e) => e.intentId))) {
         const group = groupFor(intentId);
-        group.people.push(person);
+        group.people.push({ person, entry: talks.find((e) => e.intentId === intentId)! });
         // Each conversation's newest turn is one move on this intent's wire.
         for (const entry of talks) {
           if (entry.intentId !== intentId) continue;
           const negotiation = negotiationByOpportunity.get(entry.item.opportunityId);
-          if (negotiation?.lastTurn) group.moves.push({ person, negotiation, turn: negotiation.lastTurn });
+          if (negotiation?.lastTurn) group.moves.push({ person, entry, negotiation, turn: negotiation.lastTurn });
         }
       }
     }
@@ -284,6 +290,8 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
     const order = (id: string) => { const at = intents.findIndex((i) => i.id === id); return at < 0 ? intents.length : at; };
     return [...groups.values()].sort((a, b) => order(a.id) - order(b.id));
   }, [talking, intents, refreshKey, negotiationByOpportunity]);
+  // One per pair and intent: someone talked with for two intents is two conversations.
+  const conversations = talking.reduce((sum, person) => sum + person.entries.filter((e) => e.stage === "talks").length, 0);
   // In progress starts folded to one line; it opens into the live wire.
   const [wireOpen, setWireOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
@@ -299,8 +307,9 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   ]);
 
   // A card opens its match beside Home; links and buttons inside it keep their own jobs.
-  const openMatch = (person: Person) => {
-    const lead = person.entries[0];
+  // Opens their pane on one conversation when given it, else on their lead one.
+  const openMatch = (person: Person, entry: Entry = person.entries[0]) => {
+    const lead = entry;
     setLog({
       opportunityId: lead.item.opportunityId,
       intentId: lead.intentId,
@@ -403,7 +412,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       {(talking.length > 0 || refreshingIds.length > 0) && (
         <>
           <ListHead id="progress">
-            <span className="sv-live"><span className="live-sq" aria-hidden />live · your agent is in {refreshingIds.length > 0 ? "…" : talking.length} {talking.length === 1 ? "conversation" : "conversations"}</span>
+            <span className="sv-live"><span className="live-sq" aria-hidden />live · your agent is in {refreshingIds.length > 0 ? "…" : conversations} {conversations === 1 ? "conversation" : "conversations"}</span>
           </ListHead>
           {/* Folded, it's one line: the faces and how many. The whole line opens the wire; "see all ›" stays the keyboard's way in. */}
           <div
@@ -444,7 +453,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
                 </div>
                 {group.moves.length > 0 && (
                   <div className="sv-wire" aria-label="newest agent moves">
-                    {group.moves.map(({ person, negotiation, turn }) => {
+                    {group.moves.map(({ person, entry, negotiation, turn }) => {
                       const own = turn.seatUserId === user?.id;
                       const words = moveWords(turn.action, own);
                       const first = (negotiation.counterparty.name || person.name).split(" ")[0];
@@ -454,7 +463,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
                           key={`${negotiation.id}:${turn.createdAt}`}
                           type="button"
                           className="sv-ev"
-                          onClick={() => openMatch(person)}
+                          onClick={() => openMatch(person, entry)}
                         >
                           <time className="sv-ev-t" dateTime={turn.createdAt}>{ago(turn.createdAt, now)}</time>
                           <span className="sv-ev-x">{words.before}<b>{first}</b>{words.after}: {gist(turn.message)}</span>
@@ -466,8 +475,8 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
                 {group.people.length > 0 && (
                   <div className="sv-ig-f">
                     <span className="sv-stack">
-                      {faces.map((person) => (
-                        <button key={person.key} type="button" className="sv-stack-b" title={person.name} aria-label={person.name} onClick={() => openMatch(person)}>
+                      {faces.map(({ person, entry }) => (
+                        <button key={person.key} type="button" className="sv-stack-b" title={person.name} aria-label={person.name} onClick={() => openMatch(person, entry)}>
                           <UserAvatar id={person.userId ?? person.key} name={person.name} avatar={person.avatar} size={22} />
                         </button>
                       ))}
@@ -480,15 +489,15 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
                 )}
                 {open && (
                   <div className="sv-faces">
-                    {group.people.map((person) => {
-                      const on = !!openLog && person.entries.some((e) => e.item.opportunityId === openLog.opportunityId);
+                    {group.people.map(({ person, entry }) => {
+                      const on = openLog?.opportunityId === entry.item.opportunityId;
                       return (
                         <button
                           key={person.key}
                           type="button"
                           className={`sv-face${on ? " on" : ""}`}
                           data-sv-item={person.key}
-                          onClick={() => (on ? setLog(null) : openMatch(person))}
+                          onClick={() => (on ? setLog(null) : openMatch(person, entry))}
                         >
                           <UserAvatar id={person.userId ?? person.key} name={person.name} avatar={person.avatar} size={20} />
                           <span>{person.name}</span>
