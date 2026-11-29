@@ -491,7 +491,9 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv .sv-facename { display: inline-flex; align-items: center; gap: 6px; }
 .sv .sv-facename > :first-child { flex: none; }
 .sv .sv-facename:hover { text-decoration: none; }
-.sv .sv-facename:hover > span { text-decoration: underline; }
+.sv .sv-facename:hover > span:not(.sv-notonindex) { text-decoration: underline; }
+/* someone not on Index yet: a mini ghost after their name */
+.sv .sv-notonindex { display: inline-flex; margin-left: -2px; color: var(--sv-dim); }
 .sv-pairswap { color: var(--sv-dim); }
 .sv-pair { padding: 14px 20px 16px; }
 .sv-pair .sv-blurb { margin: 3px 0 12px; line-height: 1.45; }

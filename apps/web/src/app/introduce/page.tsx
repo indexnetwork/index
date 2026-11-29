@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useNavigate } from "react-router";
+import { Ghost } from "lucide-react";
 
 import PageHead from "@/components/intents-home/PageHead";
 import { ListHead, PageView, PlaceTitle } from "@/components/intents-home/SplitView";
@@ -153,7 +154,6 @@ function ProposalCard({ proposal, onOpen, onSkip, onNever }: {
           </PersonLink>
           <div style={{ minWidth: 0 }}>
             <div className="idk-line" title={proposal.member.intentText}><b><PersonLink userId={proposal.member.userId} name={proposal.member.name}>{first(proposal.member.name)}</PersonLink></b> {proposal.member.line}</div>
-            <small>{proposal.networkTitle}</small>
           </div>
         </div>
         <div className="idk-link">⇄</div>
@@ -162,8 +162,7 @@ function ProposalCard({ proposal, onOpen, onSkip, onNever }: {
             <UserAvatar id={proposal.contact.id} name={proposal.contact.name} avatar={proposal.contact.avatar} size={30} />
           </PersonLink>
           <div style={{ minWidth: 0 }}>
-            <div className="idk-line" title={proposal.contact.detail ?? undefined}><b><PersonLink userId={proposal.contact.ghostUserId} name={proposal.contact.name}>{first(proposal.contact.name)}</PersonLink></b> {proposal.contact.line}</div>
-            <small>your contact<span className="idk-tag dash">not on Index</span></small>
+            <div className="idk-line" title={proposal.contact.detail ?? undefined}><b><PersonLink userId={proposal.contact.ghostUserId} name={proposal.contact.name}>{first(proposal.contact.name)}</PersonLink></b> <span className="idk-notonindex" title="not on Index" aria-label="not on Index" role="img"><Ghost size={12} strokeWidth={2} aria-hidden /></span> {proposal.contact.line}</div>
           </div>
         </div>
       </div>
@@ -238,6 +237,7 @@ function FaceName({ who, onPerson }: { who: SidePerson; onPerson: (who: SidePers
     <Opens who={who} onPerson={onPerson} className="sv-whobtn sv-facename">
       <UserAvatar id={who.avatarId} name={who.name} avatar={who.avatar} size={20} />
       <span>{who.name}</span>
+      {who.notOnIndex && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"><Ghost size={12} strokeWidth={2} aria-hidden /></span>}
     </Opens>
   );
 }
@@ -271,11 +271,10 @@ function PairCard({ proposal, onOpen, onSkip, onNever, onPerson }: {
           <b><FaceName who={memberSide(proposal)} onPerson={onPerson} /></b>
           <span className="sv-pairswap" aria-hidden>⇄</span>
           <b><FaceName who={contactSide(proposal)} onPerson={onPerson} /></b>
-          <span className="sv-via">· via {proposal.networkTitle}</span>
         </div>
         <div className="sv-blurb">
           <div title={proposal.member.intentText}>{A} {lc(proposal.member.line)}</div>
-          <div title={proposal.contact.detail ?? undefined}>{B} {lc(proposal.contact.line)}<span className="sv-via"> · your contact, not on index</span></div>
+          <div title={proposal.contact.detail ?? undefined}>{B} {lc(proposal.contact.line)}</div>
         </div>
         {opening ? (
           <div className="sv-pair-lab" role="status"><span>waking both agents · see running</span></div>
