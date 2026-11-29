@@ -96,11 +96,13 @@ export interface OutreachRow {
   /** The seat's own name (`users.name`), never the introducer's address-book label. */
   seatName: string | null;
   introducerName: string;
-  /** The member who said yes; the email's link signs in straight to them. */
+  /** The member the contact was paired with; the email's link signs in straight to them. */
   memberId: string;
   memberName: string;
   memberIntent: string;
   context: string;
+  /** The member already said yes when the email went out. */
+  memberSaidYes: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -1071,19 +1073,22 @@ export class IntroducerDatabaseAdapter {
              intro.name as introducer_name, mu.id as member_id, mu.name as member_name,
              -- An intent made private after the member said yes is never emailed.
              case when mi.is_private then '' else coalesce(nullif(mi.summary, ''), mi.payload) end as member_intent,
-             coalesce(o.metadata->'introducer'->>'context', '') as context
+             coalesce(o.metadata->'introducer'->>'context', '') as context,
+             exists (
+               select 1 from opportunity_events e
+               where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
+             ) as member_said_yes
       from opportunity_proposals s
       join opportunities o on o.id = s.opportunity_id
       join users seat on seat.id = s.actors->1->>'userId' and not seat.email_verified and seat.deleted_at is null
       join users intro on intro.id = s.introducer_user_id
       join intents mi on mi.id = s.intent_id
       join users mu on mu.id = mi.user_id
+      -- Sent once the agents agree; the member's yes is not waited for.
+      -- A pass or an expiry before the cron runs is never emailed.
       where s.status = 'opened'
+        and o.status = 'pending'
         and o.metadata->>'introOutreachAt' is null
-        and exists (
-          select 1 from opportunity_events e
-          where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
-        )
       limit ${limit}
     `);
     return rowsOf(result).map((r) => ({
@@ -1096,6 +1101,7 @@ export class IntroducerDatabaseAdapter {
       memberName: String(r.member_name),
       memberIntent: String(r.member_intent),
       context: String(r.context),
+      memberSaidYes: r.member_said_yes === true,
     }));
   }
 

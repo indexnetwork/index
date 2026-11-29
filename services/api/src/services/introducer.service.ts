@@ -976,7 +976,7 @@ export class IntroducerService {
 
   // ─── after the agents ──────────────────────────────────────────────────────
 
-  /** The member said yes: tell the contact, as the introducer, once. */
+  /** The agents agreed: tell the contact, as the introducer, once. The member's yes is not waited for. */
   private async outreach(): Promise<void> {
     for (const row of await this.adapter.outreachDue(20)) {
       try {
@@ -1201,8 +1201,8 @@ function profileLinks(urls: string[]): { label: string; value: string }[] {
   return rows;
 }
 
-/** The first email the contact gets: from the person who introduced them, after the member said yes. */
-function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null }) {
+/** The first email the contact gets: from the person who introduced them, once the agents agreed. */
+function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null; memberSaidYes: boolean }) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const intro = oneLine(row.introducerName);
   const member = oneLine(row.memberName);
@@ -1212,12 +1212,14 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
   const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
   const url = escapeHtml(link);
   const work = row.memberIntent.trim() ? clip(row.memberIntent, 300) : '';
+  // "said yes" only when it is true at send time.
+  const yes = row.memberSaidYes ? `, and ${firstName(member)} said yes` : '';
   const contextHtml = row.context ? `<blockquote style="margin: 12px 0; padding-left: 12px; border-left: 3px solid #ddd;">${escapeHtml(row.context)}</blockquote>` : '';
   return {
     subject: `${intro} introduced you to ${member}`,
     html: `<div style="font-family: Arial, sans-serif;">
   <p>${escapeHtml(hello)}</p>
-  <p><strong>${escapeHtml(intro)}</strong> thinks you should meet <strong>${escapeHtml(member)}</strong>, and ${escapeHtml(firstName(member))} said yes.</p>
+  <p><strong>${escapeHtml(intro)}</strong> thinks you should meet <strong>${escapeHtml(member)}</strong>${escapeHtml(yes)}.</p>
   ${contextHtml}
   ${work ? `<p>${escapeHtml(firstName(member))} is working on: ${escapeHtml(work)}</p>` : ''}
   <p><a href="${url}">Sign in with this email to see it and reply</a></p>
@@ -1225,7 +1227,7 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
 </div>`,
     text: `${hello}
 
-${intro} thinks you should meet ${member}, and ${firstName(member)} said yes.
+${intro} thinks you should meet ${member}${yes}.
 ${row.context ? `\n"${row.context}"\n` : ''}${work ? `\n${firstName(member)} is working on: ${work}` : ''}
 
 Sign in with this email to see it and reply: ${link}

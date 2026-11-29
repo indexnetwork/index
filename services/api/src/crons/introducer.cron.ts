@@ -5,7 +5,7 @@ import { introducerService } from '../services/introducer.service';
 
 /**
  * The introducer's background pass: embed contact cards, match new public
- * intents to members' contacts, email contacts a member said yes to, and
+ * intents to members' contacts, email contacts once the agents agreed, and
  * forget seats whose introduction ended. Each step is idempotent.
  */
 export class IntroducerCron {
