@@ -500,6 +500,11 @@ export function ConversationProvider({ children }: { children: React.ReactNode }
   );
 }
 
+/** The same, or null outside a ConversationProvider (e.g. a component rendered on its own in a test). */
+export function useOptionalConversation() {
+  return useContext(ConversationContext);
+}
+
 export function useConversation() {
   const context = useContext(ConversationContext);
   if (!context) {
