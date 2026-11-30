@@ -171,6 +171,13 @@ export function createAuth(deps: AuthDeps) {
               // Ask for a refresh token. Google access tokens last an hour, and
               // the contacts sync reads Google again long after sign-in.
               accessType: "offline",
+              // When the web server proxies /api (VITE_API_SAME_ORIGIN on the web
+              // app), Google returns through it so the session cookie lands on
+              // the web app's own origin. Flip together with the web app: either
+              // one alone splits the OAuth state cookie from the callback.
+              ...(process.env.GOOGLE_REDIRECT_VIA_WEB === "true"
+                ? { redirectURI: `${WEB_APP_URL}/api/auth/callback/google` }
+                : {}),
             },
           }
         : {}),

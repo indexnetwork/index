@@ -1,4 +1,4 @@
-import { protocolOrigin } from "@/lib/protocol-origin";
+import { publicProtocolOrigin } from "@/lib/protocol-origin";
 
 /** Production MCP server, used when the app runs without a protocol origin (local dev on the Vite proxy). */
 export const MCP_SERVER_URL = "https://protocol.index.network/mcp";
@@ -8,7 +8,7 @@ export const MCP_SERVER_URL = "https://protocol.index.network/mcp";
  * connects to dev and its invite codes resolve there.
  */
 export function mcpServerUrl(): string {
-  const origin = protocolOrigin();
+  const origin = publicProtocolOrigin();
   return origin ? `${origin}/mcp` : MCP_SERVER_URL;
 }
 

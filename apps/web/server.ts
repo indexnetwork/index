@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
+import { createApiProxy, isApiPath } from "./api-proxy";
 import { buildMetaMap, resolvePageMeta, ORIGIN, type PageMeta } from "./meta.config";
 import { createProfilePreview } from "./profile-preview";
 import { escapeMarkup } from "./profile-thumbnail";
@@ -68,6 +69,8 @@ interface WebHandlerOptions {
   template?: string;
   metaMap?: Record<string, PageMeta>;
   profilePreview?: ReturnType<typeof createProfilePreview>;
+  /** Handles /api when set (API_PROXY_URL); otherwise /api is not special. */
+  apiProxy?: (req: Request) => Promise<Response>;
 }
 
 function replaceMeta(html: string, attr: string, key: string, value: string): string {
@@ -168,6 +171,10 @@ export function createWebHandler(options: WebHandlerOptions = {}): (req: Request
       return Response.redirect(reqUrl, 308);
     }
 
+    if (options.apiProxy && isApiPath(pathname)) {
+      return options.apiProxy(req);
+    }
+
     // `/download` moved to `/setup`; keep old links working.
     if (pathname === "/download" || pathname === "/download/") {
       reqUrl.pathname = "/setup";
@@ -252,10 +259,17 @@ if (import.meta.main) {
     console.warn(`[web] APPLE_TEAM_ID is not set — serving placeholder team id ${APPLE_TEAM_ID_PLACEHOLDER} in ${AASA_PATH}; set APPLE_TEAM_ID before shipping universal links.`);
   }
 
+  // Off unless set: the internal address of the API, e.g. http://protocol.railway.internal:3001.
+  const apiProxyUrl = process.env.API_PROXY_URL?.trim();
+  if (apiProxyUrl) console.log(`[web] proxying /api to ${apiProxyUrl}`);
+
   Bun.serve({
     port,
     hostname: "0.0.0.0",
-    fetch: createWebHandler(),
+    // Bun's 10s default would cut /api streams between the API's 15s
+    // keepalives; stay above the API's own 60s.
+    idleTimeout: 120,
+    fetch: createWebHandler({ apiProxy: apiProxyUrl ? createApiProxy(apiProxyUrl) : undefined }),
   });
 
   console.log(`Listening on :${port}`);
