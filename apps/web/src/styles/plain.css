@@ -3094,27 +3094,6 @@ button.st-danger-toggle {
   font-size: 10px;
   line-height: 1;
 }
-.ih:not(#_) .pl button.st-advanced-toggle,
-button.st-advanced-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: 400 12px "IBM Plex Sans", sans-serif;
-  color: #8a8578;
-  cursor: pointer;
-}
-.ih:not(#_) .pl button.st-advanced-toggle:hover:not(:disabled) {
-  background: none;
-  color: #000;
-}
-.st-advanced-toggle > span {
-  font-size: 10px;
-  line-height: 1;
-}
 .st-danger-box {
   display: grid;
   gap: 10px;
