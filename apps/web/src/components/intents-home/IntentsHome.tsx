@@ -294,7 +294,7 @@ export default function IntentsHome({ selectedId }: { selectedId: string }) {
       {questions.length > 0 && (
         <>
           <ListHead>questions · {questions.length}</ListHead>
-          {questions.map((question) => <QuestionCard key={question.groupId} question={question} onAnswer={answer} />)}
+          {questions.map((question) => <QuestionCard key={question.groupId} question={question} entriesByIntent={entriesByIntent} onAnswer={answer} />)}
         </>
       )}
       {peopleFailed ? (

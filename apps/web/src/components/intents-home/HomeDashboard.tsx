@@ -341,6 +341,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
             <QuestionCard
               key={question.groupId}
               question={question}
+              entriesByIntent={entriesByIntent}
               selected={question.groupId === linkedGroup}
               onAnswer={answerAndRefresh}
             />

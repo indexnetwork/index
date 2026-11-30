@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { PrincipalQuestion } from "@/services/conversation";
 import { questionAsker } from "@/components/IntentNegotiatorChat";
 import UserAvatar from "@/components/UserAvatar";
-import { useIntentsData } from "@/contexts/IntentsDataContext";
+import type { Entry } from "@/components/intents-home/stages";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useUndo } from "@/components/intents-home/undo";
 
@@ -31,8 +31,10 @@ function talkingFor(since: string, now = Date.now()): string {
  * in (enter sends); skip lets the agent decide. Every answer waits a few seconds
  * behind "undo" before it's sent.
  */
-export default function QuestionCard({ question, selected, onAnswer, onHide }: {
+export default function QuestionCard({ question, entriesByIntent, selected, onAnswer, onHide }: {
   question: Question;
+  /** The page's own people (a network page has no intents provider on a phone). */
+  entriesByIntent: Record<string, Entry[]>;
   selected?: boolean;
   onAnswer: (intentId: string, questionId: string, text: string) => Promise<void>;
   /** Hide the card while its answer waits (and bring it back on undo). */
@@ -40,7 +42,6 @@ export default function QuestionCard({ question, selected, onAnswer, onHide }: {
 }) {
   const later = useUndo();
   const { error: showError } = useNotifications();
-  const { entriesByIntent } = useIntentsData();
   const [own, setOwn] = useState("");
   const [gone, setGone] = useState(false);
   const asker = questionAsker(question);
