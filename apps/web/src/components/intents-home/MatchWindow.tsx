@@ -125,7 +125,7 @@ export default function MatchWindow() {
       chatCount={chatOff ? undefined : chatCount}
       onClose={close}
       foot={foot}
-      summary={<PersonSummary userId={match.userId} notOnIndex={match.notOnIndex} focusId={match.opportunityId} why={surfaced} introducer={item?.introducer} />}
+      summary={<PersonSummary userId={match.userId} notOnIndex={match.notOnIndex} focusId={match.opportunityId} openId={match.view === "log" ? match.opportunityId : undefined} why={surfaced} introducer={item?.introducer} />}
       chat={match.userId && (
         <InAppFrameContext.Provider value>
           <ChatView key={match.userId} userId={match.userId} userName={match.name} userAvatar={match.avatar ?? undefined} onClose={close} bare onCount={setChatCount} />

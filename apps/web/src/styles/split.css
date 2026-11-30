@@ -665,23 +665,11 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-page-col > button.pl-more:not(#_) { display: block; margin: 0; padding: 12px 20px; border: 0; box-shadow: none; background: none; font: 500 11px var(--sv-mono); color: var(--sv-ink2); text-decoration: underline; }
 .sv-page-col > button.pl-more:not(#_):hover { background: none; color: var(--sv-ink); }
 
-/* Home "in progress", the live wire: one channel per intent. The intent in full,
-   the agents' newest moves with how long ago, then who they're talking with. */
-.sv-live { display: inline-flex; align-items: center; gap: 9px; }
-.sv-ig { padding: 14px 20px 16px; border-bottom: 1px solid var(--sv-line); }
-.sv-ig-h { display: flex; align-items: baseline; gap: 16px; }
-.sv .sv-ig-t { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; line-height: 1.45; color: var(--sv-ink); text-decoration: none; overflow-wrap: anywhere; }
-.sv a.sv-ig-t:hover { text-decoration: underline; text-underline-offset: 3px; }
-.sv-ig-n { flex: none; font: 500 11px var(--sv-mono); color: var(--sv-ink2); white-space: nowrap; }
-.sv-wire { display: grid; gap: 5px; margin-top: 10px; }
-.sv .sv-ev { display: flex; gap: 10px; align-items: baseline; padding: 0; border: 0; background: none; text-align: left; font: 400 12.5px/1.45 var(--sv-sans); color: #222; cursor: pointer; animation: sv-ev-in 0.6s ease-out; }
-.sv .sv-ev:hover .sv-ev-x { text-decoration: underline; text-underline-offset: 3px; }
-.sv-ev-t { flex: none; width: 30px; font: 500 10.5px var(--sv-mono); color: var(--sv-dim); }
-.sv-ev-x { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.sv-ev-x b { font-weight: 600; }
-@keyframes sv-ev-in { from { opacity: 0; transform: translateY(-4px); } }
-.sv-ig-f { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-/* Folded, in progress is one line with the faces; the line opens the wire. */
+/* Home "in progress" rows: the agents' newest move, whole, and a link into its log. */
+.sv .sv-row-wrap { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.45; }
+.sv .sv-row-log { align-self: center; }
+.sv .sv-row-log[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 3px; }
+/* Folded, in progress is one line with the faces; the line opens the rows. */
 .sv-strip { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--sv-line); font-size: 13.5px; }
 .sv-strip-t { flex: 1; min-width: 0; }
 .sv-strip-go { cursor: pointer; }
@@ -691,14 +679,6 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-stack { display: flex; flex: none; }
 .sv-stack > * { border-radius: 3px; box-shadow: 0 0 0 1px var(--sv-line), 0 0 0 3px var(--sv-paper); }
 .sv-stack > * + * { margin-left: -6px; }
-.sv .sv-stack-b { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
-.sv-ig-more { font: 500 11px var(--sv-mono); color: var(--sv-ink2); }
-.sv-faces { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
-.sv .sv-face { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px 3px 3px; border: 1px solid var(--sv-line); border-radius: 999px; background: var(--sv-paper); font: 400 12.5px var(--sv-sans); color: var(--sv-ink); cursor: pointer; }
-.sv .sv-face > :first-child { flex: none; border-radius: 999px; overflow: hidden; }
-.sv .sv-face:hover { border-color: var(--sv-ink); }
-.sv .sv-face.on { background: var(--sv-hover); border-color: var(--sv-ink); }
-@media (prefers-reduced-motion: reduce) { .sv .sv-ev { animation: none; } }
 
 /* A page title's place mark (PlaceTitle): a black icon in front of the name. */
 .sv-place { display: inline-flex; align-items: center; gap: 8px; }

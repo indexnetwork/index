@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import UserAvatar from "@/components/UserAvatar";
@@ -174,12 +174,14 @@ function IntroducedBy({ introducer, note = true }: { introducer: Introducer; not
  * Every row starts closed; opening one adds their note, why your agent found
  * them and the agents' turns.
  */
-export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, introducer, onAwaiting }: {
+export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, fresh, introducer, onAwaiting }: {
   userId?: string;
   /** Not on Index yet: their opportunities show, a profile doesn't. */
   notOnIndex?: boolean;
   /** The opportunity this pane is for: it gets `why`, and isn't folded away. */
   focusId?: string;
+  /** An opportunity whose agent log starts unfolded, scrolled into view. */
+  openId?: string;
   /** Why your agent surfaced them, for the focusId row (or on its own when there's no row). */
   why?: string;
   /** What "opportunities" says when there's nothing between you two yet. */
@@ -199,7 +201,20 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
   const [nets, setNets] = useState<{ id: string; list: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }> } | null>(null);
   const [opps, setOpps] = useState<{ id: string; list: RadarCardItem[] } | null>(null);
   /** The row clicked open, if any. */
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(openId ?? null);
+  // Asked for again (an "agent log" link on Home), it unfolds again.
+  const [askedId, setAskedId] = useState(openId);
+  if (openId !== askedId) {
+    setAskedId(openId);
+    if (openId) setOpen(openId);
+  }
+  // The asked-for log comes into view once its row is on screen.
+  const scrolled = useRef<string | null>(null);
+  const showAsked = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !openId || scrolled.current === openId) return;
+    scrolled.current = openId;
+    node.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [openId]);
   /** Closed rows folded or not, for whose pane; another person's starts from the default. */
   const [fold, setFold] = useState<{ id: string; open: boolean } | null>(null);
 
@@ -265,7 +280,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
     const headline = item.headline || item.mainText;
     const reason = item.opportunityId === focusId && why ? why : (item.personalizedSummary || (item.mainText !== headline ? item.mainText : ""));
     return (
-      <div key={item.opportunityId} className={`sv-orow${isOpen ? " open" : ""}${status.cls === "paused" ? " closed" : ""}`}>
+      <div key={item.opportunityId} ref={item.opportunityId === openId ? showAsked : undefined} className={`sv-orow${isOpen ? " open" : ""}${status.cls === "paused" ? " closed" : ""}`}>
         {/* The whole head toggles; the button is what the keyboard reaches, and a link can't sit inside it. */}
         <div className="sv-orh" onClick={() => setOpen(isOpen ? null : item.opportunityId)}>
           <button type="button" className="sv-otog" aria-expanded={isOpen}>

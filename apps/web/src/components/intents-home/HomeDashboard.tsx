@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import "@/styles/intents-home.css";
 import "@/styles/plain.css";
@@ -25,19 +25,14 @@ import { useShowMore } from "@/components/ui/ShowMore";
 /** How often to reread an intent right after an answer, and for how long. */
 const ANSWER_POLL_MS = 3_000;
 const ANSWER_REFRESH_MS = 60_000;
-/** Faces in an intent's stack before "+N more". */
-const GROUP_SHOWN = 8;
-/** The newest agent moves shown under each intent. */
-const WIRE_MOVES = 3;
-/** How often the "4m" times on the wire move on. */
+/** How often the "4m" times on in progress rows move on. */
 const WIRE_TICK_MS = 30_000;
 
 /** An intent in full, as you'd read it: its summary, or else what was typed. */
 const intentText = (intent: HomeIntent) => intent.summary?.trim() || intent.payload?.trim() || "untitled intent";
 
-/** One agent move on Home's live wire: a conversation's newest turn. */
+/** Someone's newest agent move: the latest turn across their conversations. */
 interface Move {
-  person: Person;
   entry: Entry;
   negotiation: NegotiationSummary;
   turn: NonNullable<NegotiationSummary["lastTurn"]>;
@@ -260,52 +255,28 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
     const tick = setInterval(() => setNow(Date.now()), WIRE_TICK_MS);
     return () => clearInterval(tick);
   }, []);
-  // "In progress" by intent: a person talked with for two intents shows under both.
-  const talkingGroups = useMemo(() => {
-    const refreshingSet = new Set(refreshKey ? refreshKey.split(",") : []);
-    const groups = new Map<string, { id: string; intent?: HomeIntent; label: string; people: { person: Person; entry: Entry }[]; refreshing: boolean; moves: Move[] }>();
-    const groupFor = (intentId: string) => {
-      let group = groups.get(intentId);
-      if (!group) {
-        const intent = intents.find((i) => i.id === intentId);
-        group = { id: intentId, intent, label: intent ? intentText(intent) : "found outside your intents", people: [], refreshing: refreshingSet.has(intentId), moves: [] };
-        groups.set(intentId, group);
-      }
-      return group;
-    };
+  // Each person's newest agent move, across every conversation with them.
+  const lastMove = useMemo(() => {
+    const out = new Map<string, Move>();
     for (const person of talking) {
-      const talks = person.entries.filter((e) => e.stage === "talks");
-      for (const intentId of new Set(talks.map((e) => e.intentId))) {
-        const group = groupFor(intentId);
-        group.people.push({ person, entry: talks.find((e) => e.intentId === intentId)! });
-        // Each conversation's newest turn is one move on this intent's wire.
-        for (const entry of talks) {
-          if (entry.intentId !== intentId) continue;
-          const negotiation = negotiationByOpportunity.get(entry.item.opportunityId);
-          if (negotiation?.lastTurn) group.moves.push({ person, entry, negotiation, turn: negotiation.lastTurn });
-        }
+      for (const entry of person.entries) {
+        if (entry.stage !== "talks") continue;
+        const negotiation = negotiationByOpportunity.get(entry.item.opportunityId);
+        const turn = negotiation?.lastTurn;
+        if (!negotiation || !turn) continue;
+        const best = out.get(person.key);
+        if (!best || Date.parse(turn.createdAt) > Date.parse(best.turn.createdAt)) out.set(person.key, { entry, negotiation, turn });
       }
     }
-    for (const group of groups.values()) {
-      group.moves = group.moves
-        .sort((a, b) => Date.parse(b.turn.createdAt) - Date.parse(a.turn.createdAt))
-        .slice(0, WIRE_MOVES);
-    }
-    for (const id of refreshingSet) groupFor(id);
-    // Your intents in their usual order; anything found outside them last.
-    const order = (id: string) => { const at = intents.findIndex((i) => i.id === id); return at < 0 ? intents.length : at; };
-    return [...groups.values()].sort((a, b) => order(a.id) - order(b.id));
-  }, [talking, intents, refreshKey, negotiationByOpportunity]);
-  // One per pair and intent: someone talked with for two intents is two conversations.
-  const conversations = talking.reduce((sum, person) => sum + person.entries.filter((e) => e.stage === "talks").length, 0);
-  // In progress starts folded to one line; it opens into the live wire.
+    return out;
+  }, [talking, negotiationByOpportunity]);
+  // Newest move first; people with no move yet keep their order, last.
+  const talkingRows = useMemo(() => {
+    const at = (person: Person) => { const move = lastMove.get(person.key); return move ? Date.parse(move.turn.createdAt) : 0; };
+    return [...talking].sort((a, b) => at(b) - at(a));
+  }, [talking, lastMove]);
+  // In progress starts folded to one line; it opens into one row per person.
   const [wireOpen, setWireOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
-  const toggleGroup = (id: string) => setOpenGroups((prev) => {
-    const next = new Set(prev);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
   usePublishHomeSections(embedded ? [] : [
         { id: "questions", label: "questions", count: questionsLoaded ? questions.length : undefined },
         { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waitingCount },
@@ -314,9 +285,11 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
 
   // A card opens its match beside Home; links and buttons inside it keep their own jobs.
   // Opens their pane on one conversation when given it, else on their lead one.
-  const openMatch = (person: Person, entry: Entry = person.entries[0]) => {
+  // "log" opens it with that conversation's agent log already unfolded.
+  const openMatch = (person: Person, entry: Entry = person.entries[0], view?: "log") => {
     const lead = entry;
     setLog({
+      ...(view ? { view } : {}),
       opportunityId: lead.item.opportunityId,
       intentId: lead.intentId,
       personKey: person.key,
@@ -418,9 +391,9 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       {(talking.length > 0 || refreshingIds.length > 0) && (
         <>
           <ListHead id="progress">
-            <span className="sv-live"><span className="live-sq" aria-hidden />live · your agent is in {refreshingIds.length > 0 ? "…" : conversations} {conversations === 1 ? "conversation" : "conversations"}</span>
+            in progress
           </ListHead>
-          {/* Folded, it's one line: the faces and how many. The whole line opens the wire; "see all ›" stays the keyboard's way in. */}
+          {/* Folded, it's one line: the faces and how many. The whole line opens the rows; "see all ›" stays the keyboard's way in. */}
           <div
             className="sv-strip sv-strip-go"
             onClick={(event) => {
@@ -442,76 +415,38 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
               {wireOpen ? "show fewer" : "see all ›"}
             </button>
           </div>
-          {/* Open, one channel per intent: what you asked for, in full; your agents' newest moves; who they're talking with. */}
-          {wireOpen && talkingGroups.map((group) => {
-            const open = openGroups.has(group.id);
-            const faces = group.people.slice(0, GROUP_SHOWN);
-            const more = group.people.length - faces.length;
+          {/* Open, one row per person: what the agents said last, in one whole sentence, and the way into its log. */}
+          {wireOpen && talkingRows.map((person) => {
+            const move = lastMove.get(person.key);
+            const entry = move?.entry ?? person.entries.find((e) => e.stage === "talks") ?? person.entries[0];
+            const intent = intents.find((i) => i.id === entry.intentId);
+            const logOn = openLog?.view === "log" && openLog.opportunityId === entry.item.opportunityId;
+            let line: ReactNode;
+            if (move) {
+              const words = moveWords(move.turn.action, move.turn.seatUserId === user?.id);
+              const first = (move.negotiation.counterparty.name || person.name).split(" ")[0];
+              line = <>{words.before}{first}{words.after}: {gist(move.turn.message)}</>;
+            } else {
+              line = intent ? `for ${intentText(intent)}` : entry.item.headline || entry.item.mainText || "";
+            }
             return (
-              <div key={group.id} className="sv-ig">
-                <div className="sv-ig-h">
-                  {group.intent
-                    ? <Link className="sv-ig-t" to={`/i/${group.intent.id}`}>{group.label}</Link>
-                    : <span className="sv-ig-t">{group.label}</span>}
-                  <span className="sv-ig-n">
-                    {group.refreshing ? <Placeholder.Count label="updating" /> : `${group.people.length} talking`}
-                  </span>
+              <div key={person.key} {...cardProps(person, "sv-row")}>
+                <UserAvatar id={person.userId ?? person.key} name={person.name} avatar={person.avatar} size={36} />
+                <div className="sv-row-t">
+                  <div className="sv-row-n">
+                    {person.name}
+                    {move && <time className="sv-row-tm" dateTime={move.turn.createdAt}> · {ago(move.turn.createdAt, now)}</time>}
+                  </div>
+                  <div className="sv-row-pv sv-row-wrap">{line}</div>
                 </div>
-                {group.moves.length > 0 && (
-                  <div className="sv-wire" aria-label="newest agent moves">
-                    {group.moves.map(({ person, entry, negotiation, turn }) => {
-                      const own = turn.seatUserId === user?.id;
-                      const words = moveWords(turn.action, own);
-                      const first = (negotiation.counterparty.name || person.name).split(" ")[0];
-                      return (
-                        <button
-                          // A new turn is a new key, so it slides in.
-                          key={`${negotiation.id}:${turn.createdAt}`}
-                          type="button"
-                          className="sv-ev"
-                          onClick={() => openMatch(person, entry)}
-                        >
-                          <time className="sv-ev-t" dateTime={turn.createdAt}>{ago(turn.createdAt, now)}</time>
-                          <span className="sv-ev-x">{words.before}<b>{first}</b>{words.after}: {gist(turn.message)}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {group.people.length > 0 && (
-                  <div className="sv-ig-f">
-                    <span className="sv-stack">
-                      {faces.map(({ person, entry }) => (
-                        <button key={person.key} type="button" className="sv-stack-b" title={person.name} aria-label={person.name} onClick={() => openMatch(person, entry)}>
-                          <UserAvatar id={person.userId ?? person.key} name={person.name} avatar={person.avatar} size={22} />
-                        </button>
-                      ))}
-                    </span>
-                    {more > 0 && <span className="sv-ig-more">+{more} more</span>}
-                    <button type="button" className="sv-open" aria-expanded={open} onClick={() => toggleGroup(group.id)}>
-                      {open ? "show fewer" : "see everyone ›"}
-                    </button>
-                  </div>
-                )}
-                {open && (
-                  <div className="sv-faces">
-                    {group.people.map(({ person, entry }) => {
-                      const on = openLog?.opportunityId === entry.item.opportunityId;
-                      return (
-                        <button
-                          key={person.key}
-                          type="button"
-                          className={`sv-face${on ? " on" : ""}`}
-                          data-sv-item={person.key}
-                          onClick={() => (on ? setLog(null) : openMatch(person, entry))}
-                        >
-                          <UserAvatar id={person.userId ?? person.key} name={person.name} avatar={person.avatar} size={20} />
-                          <span>{person.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  className="sv-open sv-row-log"
+                  aria-pressed={logOn}
+                  onClick={() => (logOn ? setLog(null) : openMatch(person, entry, "log"))}
+                >
+                  agent log ›
+                </button>
               </div>
             );
           })}

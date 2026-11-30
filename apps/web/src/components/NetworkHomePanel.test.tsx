@@ -27,18 +27,14 @@ describe("network member home", () => {
     expect(screen.getByText("agents agreed. your call · 1")).toHaveClass("sv-lh");
     expect(screen.getByText("Alice").closest(".sv-card")).toBeInTheDocument();
     expect(screen.queryByText("Carol")).not.toBeInTheDocument();
-    expect(screen.getByText("live · your agent is in 1 conversation")).toBeInTheDocument();
     expect(screen.getByText("your agent is talking with 1 person")).toBeInTheDocument();
-    expect(screen.queryByText("1 talking")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bob")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "see all ›" }));
-    expect(screen.getByText("found outside your intents")).toBeInTheDocument();
-    expect(screen.getByText("1 talking")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bob" })).toHaveClass("sv-stack-b");
-    fireEvent.click(screen.getByRole("button", { name: "see everyone ›" }));
-    expect(screen.getByText("Bob").closest(".sv-face")).toBeInTheDocument();
+    expect(screen.getByText("Bob").closest(".sv-row")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "agent log ›" })).toBeInTheDocument();
   });
 
-  it("puts the agents' newest move on the live wire, one whole sentence", async () => {
+  it("puts the agents' newest move on the person's row, one whole sentence", async () => {
     mocks.negotiations = [{
       id: "n1", opportunityId: "Bob", intentId: null, counterparty: { userId: "Bob", name: "Bob Smith" },
       lastTurn: { seatUserId: "Bob", action: "propose", message: "Thanks for the note. Bob is in SF on Dec 9. Coffee?", createdAt: new Date().toISOString() },
@@ -47,7 +43,7 @@ describe("network member home", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "see all ›" }));
     expect(await screen.findByText(/Bob is in SF on Dec 9\.$/)).toHaveTextContent("Bob's agent wrote: Bob is in SF on Dec 9.");
-    expect(screen.getByText("now")).toHaveClass("sv-ev-t");
+    expect(screen.getByText("· now", { exact: false })).toHaveClass("sv-row-tm");
   });
 
   it("uses the shared decision flow and preserves the unverified-person flag", async () => {

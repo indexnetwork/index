@@ -21,8 +21,11 @@ export interface OpenLog {
   notOnIndex?: boolean;
   /** Every intent this person showed up in, best stage first, as the card had them. */
   entries?: Entry[];
-  /** "chat" shows the conversation with this person instead of their match write-up. */
-  view?: "chat";
+  /**
+   * "chat" shows the conversation with this person instead of their match write-up;
+   * "log" shows the write-up with this match's agent log already unfolded.
+   */
+  view?: "chat" | "log";
 }
 
 /** What you decided about someone in "waiting on you", kept so their row stays where it was. */
