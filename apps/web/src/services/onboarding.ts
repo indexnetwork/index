@@ -34,6 +34,27 @@ export function needsOnboarding(user: unknown): boolean {
   return !(user as OnboardingUser).onboarding?.profileConfirmedAt;
 }
 
+/** An introduction still waiting on an unconfirmed contact, as /auth/me names it. */
+export interface WaitingIntroduction {
+  opportunityId: string;
+  memberId: string;
+  memberName: string;
+  introducerName: string;
+}
+
+/** The introduction this new account came to answer, if one is still waiting on them. */
+export function waitingIntroduction(user: unknown): WaitingIntroduction | null {
+  return (user as { introduction?: WaitingIntroduction | null } | null)?.introduction ?? null;
+}
+
+/**
+ * Whether the app sends this account to first run now. Not while an
+ * introduction waits on them: they came to answer it, and setup can wait.
+ */
+export function firstRunFirst(user: unknown): boolean {
+  return needsOnboarding(user) && !waitingIntroduction(user);
+}
+
 /** Confirmed but not yet finished: the next intent created completes onboarding. */
 export function awaitsFirstIntent(user: unknown): boolean {
   const onboarding = (user as OnboardingUser | null)?.onboarding;

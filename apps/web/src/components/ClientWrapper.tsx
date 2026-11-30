@@ -10,7 +10,7 @@ import MobileTabBar, { isTabRoot } from "@/components/workbench/MobileTabBar";
 import ConsentGate from "@/components/ConsentGate";
 import { isHandlePath } from "@/lib/handle-route";
 import UsernamePrompt from "@/components/UsernamePrompt";
-import { needsOnboarding } from "@/services/onboarding";
+import { firstRunFirst } from "@/services/onboarding";
 import { rememberAfterFirstRun } from "@/lib/after-first-run";
 
 import AppFrame from "@/components/intents-home/AppFrame";
@@ -46,12 +46,13 @@ export default function ClientWrapper({ children }: PropsWithChildren) {
   useVisualViewport(showAppShell);
 
   // A new account goes through first run before any app page, however it got
-  // here (a chat link, a network, an introduction), then comes back to it.
-  // Home sends it there itself; a network link that is joining joins first.
-  const firstRunFirst = !isBareRoute && isAuthenticated && needsOnboarding(user)
+  // here (a chat link, a network), then comes back to it. Home sends it there
+  // itself; a network link that is joining joins first. Someone with an
+  // introduction waiting on them answers it first.
+  const sendToFirstRun = !isBareRoute && isAuthenticated && firstRunFirst(user)
     && pathname !== '/' && !pathname.startsWith('/onboarding')
     && !(isHandlePath(pathname) && new URLSearchParams(search).get('join') === '1');
-  if (firstRunFirst) {
+  if (sendToFirstRun) {
     rememberAfterFirstRun(pathname + search);
     return <Navigate to="/onboarding" replace />;
   }
