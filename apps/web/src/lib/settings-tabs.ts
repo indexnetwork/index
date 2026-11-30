@@ -2,7 +2,7 @@
  * Settings' panes, each at its own path: /settings/<tab>, the same shape as a
  * network's /networks/<id>/<tab>. Bare /settings opens the default pane.
  */
-export const SETTINGS_TABS = ["agents", "notifications", "access", "advanced"] as const;
+export const SETTINGS_TABS = ["agents", "connections", "notifications", "access", "advanced"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const DEFAULT_SETTINGS_TAB: SettingsTab = "agents";
 

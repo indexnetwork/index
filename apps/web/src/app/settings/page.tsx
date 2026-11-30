@@ -11,6 +11,8 @@ import PageHead from "@/components/intents-home/PageHead";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import "@/styles/plain.css";
 import ApiKeysSection from "@/components/settings/ApiKeysSection";
+import CalendarConnectionsSection from "@/components/settings/CalendarConnectionsSection";
+
 import EmailSection from "@/components/settings/EmailSection";
 import DevicesSection from "@/components/settings/DevicesSection";
 import SettingsTabs from "@/components/settings/SettingsTabs";
@@ -347,6 +349,12 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
 
       {activeTab === "agents" && <AgentsPage embedded />}
 
+      {activeTab === "connections" && (
+        <div className="st-stack">
+          <CalendarConnectionsSection />
+        </div>
+      )}
+
       {activeTab === "access" && (
         <div className="st-stack">
           <ApiKeysSection />
@@ -508,7 +516,7 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
           )}
           {body}
         </div>
-        {/* Agents, access and advanced act as you go: no footer to save. */}
+        {/* Agents, connections, access and advanced act as you go: no footer to save. */}
         {savable && <div style={{
           borderTop: firstRun ? "none" : "1px solid var(--wb-hairline)", padding: "11px 24px",
           // First run: the main button on the left, as on every onboarding card.

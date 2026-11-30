@@ -1,9 +1,28 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
+function isProduction(): boolean {
+  return process.env.NODE_ENV === 'production';
+}
+
+/**
+ * Key for calendar refresh tokens. Prefers CALENDAR_TOKEN_ENCRYPTION_KEY.
+ * In development/test only, falls back to a hash of BETTER_AUTH_SECRET so
+ * local servers boot without an extra secret. Staging and production must set
+ * the dedicated key — there is no fallback there.
+ */
 function key(): Buffer {
-  const secret = process.env.BETTER_AUTH_SECRET;
-  if (!secret) throw new Error('BETTER_AUTH_SECRET is required to store Google refresh tokens.');
-  return createHash('sha256').update(`index-availability-google:${secret}`).digest();
+  const dedicated = process.env.CALENDAR_TOKEN_ENCRYPTION_KEY?.trim();
+  if (dedicated) {
+    return createHash('sha256').update(`index-calendar-token:${dedicated}`).digest();
+  }
+  if (isProduction()) {
+    throw new Error('CALENDAR_TOKEN_ENCRYPTION_KEY is required to store Google refresh tokens.');
+  }
+  const fallback = process.env.BETTER_AUTH_SECRET?.trim();
+  if (!fallback) {
+    throw new Error('Set CALENDAR_TOKEN_ENCRYPTION_KEY (or BETTER_AUTH_SECRET for a local dev fallback) to store Google refresh tokens.');
+  }
+  return createHash('sha256').update(`index-dev-calendar-token-fallback:${fallback}`).digest();
 }
 
 /** Encrypt a secret for storage. The ciphertext is not logged or returned to clients. */

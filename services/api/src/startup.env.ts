@@ -60,6 +60,7 @@ const envSchema = z.object({
   AUTH_VIA_WEB_APP: optionalBoolean,
   GOOGLE_CALENDAR_CLIENT_ID: z.string().optional(),
   GOOGLE_CALENDAR_CLIENT_SECRET: z.string().optional(),
+  CALENDAR_TOKEN_ENCRYPTION_KEY: z.string().optional(),
   TRUSTED_ORIGINS: z.string().optional(),
   STAFF_EMAILS: z.string().optional(),
 
@@ -177,6 +178,8 @@ function collectEnvWarnings(): string[] {
 
   warnPartial(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'], 'set both values or Google OAuth will not work.');
   warnPartial(['GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET'], 'set both values or Google Calendar availability will not work.');
+  warnMissing('CALENDAR_TOKEN_ENCRYPTION_KEY', 'set a dedicated key to encrypt Google Calendar refresh tokens. There is no fallback in staging or production.');
+
   return warnings;
 }
 
@@ -186,4 +189,7 @@ if (warnings.length > 0) {
   for (const warning of warnings) {
     console.warn(`   ${warning}`);
   }
+}
+if (!isDeployment && !isTest && !process.env.CALENDAR_TOKEN_ENCRYPTION_KEY?.trim()) {
+  console.warn('CALENDAR_TOKEN_ENCRYPTION_KEY is unset; calendar refresh tokens will use a development fallback. Set a dedicated key before staging or production.');
 }
