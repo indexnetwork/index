@@ -1,4 +1,7 @@
+import type { NavigateFunction } from "react-router";
+
 import { apiClient } from "@/lib/api";
+import { rememberAfterFirstRun } from "@/lib/after-first-run";
 import { parseSocial } from "@/lib/socials";
 
 /** What POST /enrichment/enrich made of the public record. `profile` is null when nothing useful turned up. */
@@ -53,6 +56,29 @@ export function waitingIntroduction(user: unknown): WaitingIntroduction | null {
  */
 export function firstRunFirst(user: unknown): boolean {
   return needsOnboarding(user) && !waitingIntroduction(user);
+}
+
+/** What onboarding needs to open on the review for someone who was introduced. */
+export interface IntroducedReview { memberId: string; memberName: string; introducerName: string }
+
+/**
+ * After a yes from someone not set up yet (an introduced contact): the review
+ * of what the other person will see about them comes before the chat. Null
+ * for everyone else, who goes straight on.
+ */
+export function reviewAfterYes(user: unknown, member: { id: string; name: string }, introducerName?: string | null): IntroducedReview | null {
+  if (!needsOnboarding(user)) return null;
+  return {
+    memberId: member.id,
+    memberName: member.name,
+    introducerName: introducerName || waitingIntroduction(user)?.introducerName || "",
+  };
+}
+
+/** Opens that review; saving it comes back to the chat with them. */
+export function openReview(navigate: NavigateFunction, review: IntroducedReview): void {
+  rememberAfterFirstRun(`/u/${review.memberId}/chat`);
+  navigate("/onboarding", { state: { introduced: review } });
 }
 
 /** Confirmed but not yet finished: the next intent created completes onboarding. */

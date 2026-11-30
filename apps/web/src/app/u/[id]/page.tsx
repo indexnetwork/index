@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import "@/styles/split.css";
 import { Check, Copy } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
@@ -21,8 +21,7 @@ import { resolveSocials } from "@/lib/socials";
 import { SOCIAL_ICONS } from "@/components/SocialIcons";
 import { useBack } from "@/hooks/useBack";
 import { clearPendingPair, readPendingPair, rememberPendingPair } from "@/lib/pending-pair";
-import { needsOnboarding } from "@/services/onboarding";
-import { rememberAfterFirstRun } from "@/lib/after-first-run";
+import { needsOnboarding, openReview, reviewAfterYes } from "@/services/onboarding";
 import { useOpportunityActions } from "@/hooks/useOpportunityActions";
 import { useUndo } from "@/components/intents-home/undo";
 import type { RadarCardItem } from "@/services/opportunities";
@@ -68,8 +67,12 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
   const [linkCopied, setLinkCopied] = useState(false);
   const [tab, setTab] = useState<PersonTab>("summary");
   const [chatCount, setChatCount] = useState(0);
-  // Opportunities with this person waiting on the viewer: accept and pass sit under them.
-  const [awaiting, setAwaiting] = useState<RadarCardItem[]>([]);
+  // Opportunities with this person waiting on the viewer, once their list has
+  // loaded: accept and pass sit under them. Kept with whose list it is.
+  const [awaitingFor, setAwaitingFor] = useState<{ userId: string; items: RadarCardItem[] } | null>(null);
+  const onAwaiting = useCallback((items: RadarCardItem[], userId: string) => setAwaitingFor({ userId, items }), []);
+  // Passed on this person: the chat stays shut while undo is offered.
+  const [passedOn, setPassedOn] = useState<string | null>(null);
   const { opportunityActionLoading, handleOpportunityAction } = useOpportunityActions();
   const later = useUndo();
   const inFrame = useInAppFrame();
@@ -228,30 +231,32 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
   // Someone else, signed in: the very pane the app opens for them (summary · chat), filling the page.
   if (isOtherUser) {
     const first = profileData.name.split(" ")[0];
+    const theirs = awaitingFor?.userId === profileData.id ? awaitingFor : null;
+    const awaiting = theirs?.items ?? [];
     const waiting = awaiting.length > 0;
+    const passed = passedOn === profileData.id;
     const busy = awaiting.some((item) => opportunityActionLoading[item.opportunityId]);
-    const openChat = () => (inFrame ? setTab("chat") : navigate(`/u/${profileData.id}/chat`));
     const decide = (action: "accepted" | "rejected") => {
       const rows = awaiting;
       const send = () => Promise.all(rows.map((item) => handleOpportunityAction(item.opportunityId, action, profileData.id, { notOnIndex: person.notOnIndex })))
         .then((results) => { setOppKey((k) => k + 1); return !results.includes(false); });
+      // The buttons go at once; the list reloads behind them.
+      setAwaitingFor({ userId: profileData.id, items: [] });
       if (action === "accepted") {
         void send().then((ok) => {
-          if (!ok) return;
-          // Someone introduced, not set up yet: the one setup step that matters
-          // now is what this person will see about them. Then the chat.
-          if (needsOnboarding(user)) {
-            rememberAfterFirstRun(`/u/${profileData.id}/chat`);
-            navigate("/onboarding", { state: { introduced: { memberId: profileData.id, memberName: profileData.name, introducerName: rows[0]?.introducer?.name ?? "" } } });
-            return;
-          }
-          openChat();
+          if (!ok) { setAwaitingFor({ userId: profileData.id, items: rows }); return; }
+          // Someone introduced, not set up yet: the review of what this person sees about them, then the chat.
+          const review = person.notOnIndex ? null : reviewAfterYes(user, { id: profileData.id, name: profileData.name }, rows.find((item) => item.introducer)?.introducer?.name);
+          if (review) { openReview(navigate, review); return; }
+          // Nobody to chat with yet when they aren't on Index.
+          if (person.notOnIndex) return;
+          if (inFrame) setTab("chat"); else navigate(`/u/${profileData.id}/chat`);
         });
         return;
       }
-      // Pass: the buttons go at once; undo brings them back.
-      setAwaiting([]);
-      later(`passed on ${first}`, () => void send(), () => setOppKey((k) => k + 1));
+      setPassedOn(profileData.id);
+      setTab("summary");
+      later(`passed on ${first}`, () => void send(), () => { setPassedOn(null); setOppKey((k) => k + 1); });
     };
     const foot = waiting ? (
       <>
@@ -260,18 +265,26 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
         <span className="hint">accepting opens the chat right here</span>
       </>
     ) : undefined;
+    // The chat opens only once their list has loaded and nothing waits on you:
+    // opening it creates the conversation, which would count as a yes.
+    const chatOff = waiting ? `accept below and your chat with ${first} starts right here.`
+      : passed ? `you passed on ${first}.`
+      : undefined;
     return (
       <PersonFrame onClose={back}>
         <PersonPane
           person={person}
           tab={tab}
-          // While it waits on you, the chat tab says so in place; opening the chat would count as a yes.
-          onTab={(next) => (next === "chat" && !inFrame && !waiting ? navigate(`/u/${profileData.id}/chat`) : setTab(next))}
-          chatOff={waiting ? `accept below and your chat with ${first} starts right here.` : undefined}
-          chatCount={waiting ? undefined : chatCount || undefined}
+          onTab={(next) => {
+            if (next === "chat" && !theirs) return;
+            if (next === "chat" && !inFrame && !chatOff) navigate(`/u/${profileData.id}/chat`);
+            else setTab(next);
+          }}
+          chatOff={chatOff}
+          chatCount={chatOff ? undefined : chatCount || undefined}
           linked={false}
           foot={foot}
-          summary={<PersonSummary key={oppKey} userId={profileData.id} fresh={oppKey > 0} onAwaiting={setAwaiting} none={(
+          summary={<PersonSummary key={oppKey} userId={profileData.id} fresh={oppKey > 0} onAwaiting={onAwaiting} none={(
             <p className="sv-dimp">our agents are already paired. they&apos;re talking in the background, and we&apos;ll both hear about it the moment something&apos;s worth meeting over.</p>
           )} />}
           chat={<ChatView key={profileData.id} userId={profileData.id} userName={profileData.name} userAvatar={profileData.avatar ?? undefined} onClose={() => setTab("summary")} bare onCount={setChatCount} />}

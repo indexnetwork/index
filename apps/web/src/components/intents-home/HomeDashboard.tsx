@@ -14,6 +14,7 @@ import { usePersonalQuestions } from "@/components/intents-home/usePersonalQuest
 import UserAvatar from "@/components/UserAvatar";
 import { IntroducedLine } from "@/components/intents-home/IntroducedLine";
 import { useAuthContext } from "@/contexts/AuthContext";
+import { openReview, reviewAfterYes } from "@/services/onboarding";
 import { useOptionalConversation } from "@/contexts/ConversationContext";
 import { ago, gist, moveWords } from "@/components/intents-home/live-wire";
 import type { NegotiationSummary } from "@/services/negotiations";
@@ -208,8 +209,12 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
 
   const act = (person: Person, action: Decision) => {
     decide(person.key, action);
+    // Someone introduced, not set up yet: the review comes first, once the accept is in.
+    const review = action === "accepted" && person.userId && !person.notOnIndex
+      ? reviewAfterYes(user, { id: person.userId, name: person.name }, person.entries.find((e) => e.item.introducer)?.item.introducer?.name)
+      : null;
     // Accepting opens the chat at once; the accept itself finishes behind it.
-    const chatting = action === "accepted" && !!person.userId && !person.notOnIndex;
+    const chatting = !review && action === "accepted" && !!person.userId && !person.notOnIndex;
     if (chatting) openChat(person);
     // A decision applies to every intent where they are waiting on you.
     const pending = person.entries.filter((e) => e.stage === "awaiting" && !opportunityActionLoading[e.item.opportunityId]);
@@ -218,7 +223,8 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       scope: entry.intentId.startsWith("opportunity:") ? undefined : { intentId: entry.intentId },
     }).then((ok) => { void loadRadar(entry.intentId); return ok; }))).then((results) => {
       // It didn't go through: the error is already shown, so give the card back.
-      if (results.includes(false)) { decide(person.key, null); if (chatting) setLog(null); }
+      if (results.includes(false)) { decide(person.key, null); if (chatting) setLog(null); return; }
+      if (review) openReview(navigate, review);
     });
     if (action === "accepted") { send(); return; }
     // Passing on the one that's open moves on to the next person waiting.

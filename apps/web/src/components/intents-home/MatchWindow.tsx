@@ -10,6 +10,8 @@ import { useUndo } from "@/components/intents-home/undo";
 import { useOpportunities } from "@/contexts/APIContext";
 import { useConversation } from "@/contexts/ConversationContext";
 import { useIntentsData } from "@/contexts/IntentsDataContext";
+import { useAuthContext } from "@/contexts/AuthContext";
+import { openReview, reviewAfterYes } from "@/services/onboarding";
 import type { OpportunityDetailResponse } from "@/services/opportunities";
 
 /**
@@ -21,6 +23,7 @@ import type { OpportunityDetailResponse } from "@/services/opportunities";
  */
 export default function MatchWindow() {
   const navigate = useNavigate();
+  const { user } = useAuthContext();
   const { log: match, setLog, decisions, decide } = useAgentWindow();
   const { entriesByIntent, opportunityActionLoading, handleOpportunityAction, loadRadar } = useIntentsData();
   const opportunities = useOpportunities();
@@ -79,8 +82,12 @@ export default function MatchWindow() {
   const act = (action: "accepted" | "rejected") => {
     // The list leaves a line where they were, whichever side the decision came from.
     if (key) decide(key, action);
+    // Someone introduced, not set up yet: the review comes first, once the accept is in.
+    const review = action === "accepted" && match.userId && !match.notOnIndex
+      ? reviewAfterYes(user, { id: match.userId, name: match.name }, item?.introducer?.name)
+      : null;
     // Accepting opens the chat at once; the accept finishes behind it.
-    const chatting = action === "accepted" && !!match.userId && !match.notOnIndex;
+    const chatting = !review && action === "accepted" && !!match.userId && !match.notOnIndex;
     if (chatting) setLog({ ...match, view: "chat" });
     const pending = entries.filter((e) => e.stage === "awaiting" && !opportunityActionLoading[e.item.opportunityId]);
     const send = () => void Promise.all(pending.map((entry) => handleOpportunityAction(entry.item.opportunityId, action, match.userId, {
@@ -88,7 +95,8 @@ export default function MatchWindow() {
       scope: entry.intentId.startsWith("opportunity:") ? undefined : { intentId: entry.intentId },
     }).then((ok) => { void loadRadar(entry.intentId); return ok; }))).then((results) => {
       // It didn't go through: back to the summary, with the error already shown.
-      if (results.includes(false)) { if (key) decide(key, null); if (chatting) setLog(match); }
+      if (results.includes(false)) { if (key) decide(key, null); if (chatting) setLog(match); return; }
+      if (review) { setLog(null); openReview(navigate, review); }
     });
     if (action === "accepted") { send(); return; }
     setLog(null);

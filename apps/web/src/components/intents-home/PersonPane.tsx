@@ -189,7 +189,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
   /** Who introduced you two, shown on its own when there's no user to list opportunities for. */
   introducer?: Introducer;
   /** Told which opportunities with this person are waiting on you, once they load and whenever that changes. */
-  onAwaiting?: (items: RadarCardItem[]) => void;
+  onAwaiting?: (items: RadarCardItem[], userId: string) => void;
 }) {
   const profileId = notOnIndex ? undefined : userId;
   const profile = useProfile(profileId);
@@ -233,9 +233,9 @@ export function PersonSummary({ userId, notOnIndex, focusId, why, none, fresh, i
     .sort((a, b) => STATUS_RANK[a.status.cls] - STATUS_RANK[b.status.cls]);
   // The page around this pane puts accept and pass under the ones waiting on you.
   useEffect(() => {
-    if (!list || !onAwaiting) return;
-    onAwaiting(list.filter((item) => statusOf(item, hasChat).cls === "waiting"));
-  }, [list, hasChat, onAwaiting]);
+    if (!list || !userId || !onAwaiting) return;
+    onAwaiting(list.filter((item) => statusOf(item, hasChat).cls === "waiting"), userId);
+  }, [list, userId, hasChat, onAwaiting]);
   const live = rows.filter((row) => row.status.cls !== "paused");
   const closed = rows.filter((row) => row.status.cls === "paused");
   const showClosed = fold && fold.id === userId ? fold.open : closed.some((row) => row.item.opportunityId === focusId);

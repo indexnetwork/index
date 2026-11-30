@@ -96,7 +96,13 @@ export class AuthController {
     const pendingConsents = await consentService.pending(user.id);
     // Someone introduced through Introduce, not set up yet: the app takes them
     // to the introduction first, not to first run.
-    const introduction = (fullUser.onboarding as { profileConfirmedAt?: string } | null | undefined)?.profileConfirmedAt ? null : await introducerService.waitingIntroduction(user.id);
+    const introduction = (fullUser.onboarding as { profileConfirmedAt?: string } | null | undefined)?.profileConfirmedAt
+      ? null
+      // Never what stops the app loading: without it they just get first run.
+      : await introducerService.waitingIntroduction(user.id).catch((error) => {
+        logger.error('Waiting introduction lookup failed', { userId: user.id, error: String(error) });
+        return null;
+      });
     return Response.json({
       user: {
         ...userFields,
