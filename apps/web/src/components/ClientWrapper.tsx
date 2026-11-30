@@ -18,7 +18,7 @@ import { IntentsDataProvider } from "@/contexts/IntentsDataContext";
 
 const appRoutes = ['/', '/i', '/intents', '/u', '/networks', '/chat', '/negotiations', '/settings', '/profile', '/agents', '/onboarding', '/introduce'];
 // /l is the chrome-free web invite join.
-const bareRoutes = ['/', '/l', '/login', '/download', '/setup', '/found-in-translation', '/protocol', '/blog', '/about', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/mcp'];
+const bareRoutes = ['/', '/l', '/login', '/download', '/found-in-translation', '/protocol', '/blog', '/about', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/mcp'];
 
 export default function ClientWrapper({ children }: PropsWithChildren) {
   const { pathname, search } = useLocation();

@@ -175,9 +175,9 @@ export function createWebHandler(options: WebHandlerOptions = {}): (req: Request
       return options.apiProxy(req);
     }
 
-    // `/download` moved to `/setup`; keep old links working.
-    if (pathname === "/download" || pathname === "/download/") {
-      reqUrl.pathname = "/setup";
+    // The Get Index page (`/setup`, once `/download`) is gone; old links open sign-in.
+    if (["/download", "/download/", "/setup", "/setup/"].includes(pathname)) {
+      reqUrl.pathname = "/login";
       return Response.redirect(reqUrl, 301);
     }
 
