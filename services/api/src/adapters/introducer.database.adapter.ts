@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 
 import db from '../lib/drizzle/drizzle';
+import { applyOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import * as schema from '../schemas/database.schema';
 import type { IntroducerReportSetting, OpportunityProposalActor, OpportunityProposalStatus } from '../schemas/database.schema';
 
@@ -1003,6 +1004,10 @@ export class IntroducerDatabaseAdapter {
     email: string; name: string; intro: string | null; socials: { label: string; value: string }[];
   }): Promise<{ userId: string } | null> {
     return db.transaction(async (tx) => {
+      // A stop that landed while research ran: no ghost, nothing kept.
+      const [stopped] = await tx.select({ email: schema.doNotContact.email }).from(schema.doNotContact)
+        .where(eq(schema.doNotContact.email, person.email.trim().toLowerCase())).limit(1);
+      if (stopped) return null;
       const [user] = await tx.insert(users)
         .values({ email: person.email, name: person.name, intro: person.intro, emailVerified: false })
         .onConflictDoNothing()
@@ -1301,17 +1306,28 @@ export class IntroducerDatabaseAdapter {
       // Only a ghost is stripped; a deleted member's own account is left as their deletion left it.
       if (account && !account.emailVerified) {
         const ghost = account.id;
-        await tx.execute(sql`
-          update opportunities set status = 'rejected', updated_at = now()
+        // End open introductions through the event log, as a decline does, so no later event revives them.
+        const open = rowsOf(await tx.execute(sql`
+          select id from opportunities
           where status in ('negotiating', 'pending')
             and exists (select 1 from jsonb_array_elements(actors) a where a->>'userId' = ${ghost})
+        `)).map((r) => String(r.id));
+        for (const id of open) await applyOpportunityEvent(tx, id, { type: 'declined', actorUserId: null });
+        // What research wrote about them and what their agent said: the reasoning, their turns, any intents.
+        await tx.execute(sql`
+          update opportunities set interpretation = jsonb_set(interpretation, '{reasoning}', '""'::jsonb)
+          where exists (select 1 from jsonb_array_elements(actors) a where a->>'userId' = ${ghost})
         `);
+        await tx.execute(sql`delete from negotiation_turns where seat_user_id = ${ghost}`);
+        await tx.execute(sql`delete from intent_networks where intent_id in (select id from intents where user_id = ${ghost})`);
+        await tx.execute(sql`delete from intents where user_id = ${ghost}`);
         await tx.delete(schema.userSocials).where(eq(schema.userSocials.userId, ghost));
         await tx.delete(schema.userNotificationSettings).where(eq(schema.userNotificationSettings.userId, ghost));
         await tx.delete(schema.sessions).where(eq(schema.sessions.userId, ghost));
         await tx.delete(schema.accounts).where(eq(schema.accounts.userId, ghost));
         await tx.update(users).set({
-          name: 'Removed contact', intro: null, avatar: null, location: null,
+          // Neutral, so nobody who sees the ended introduction learns they asked to stop.
+          name: 'Someone', intro: null, avatar: null, location: null,
           email: `removed-${ghost}@removed.invalid`, deletedAt: account.deletedAt ?? new Date(), updatedAt: new Date(),
         }).where(eq(users.id, ghost));
       }
@@ -1321,6 +1337,14 @@ export class IntroducerDatabaseAdapter {
         from contacts c
         where c.id = p.contact_id and lower(c.email) = ${address} and p.status in ('proposed', 'checking')
       `);
+      // The line research wrote about them, on every desk's pairs with them.
+      await tx.execute(sql`
+        update opportunity_proposals p
+        set metadata = (coalesce(p.metadata, '{}'::jsonb) #- '{card,contact}') #- '{judgment}',
+            interpretation = jsonb_set(p.interpretation, '{reasoning}', '""'::jsonb)
+        from contacts c
+        where c.id = p.contact_id and lower(c.email) = ${address}
+      `);
       return 'stopped';
     });
   }
@@ -1329,7 +1353,7 @@ export class IntroducerDatabaseAdapter {
 
   /**
    * Introductions where the contact said yes and the member hasn't been told:
-   * one email to the member each. Only yeses from the last week, so nothing
+   * one email to the member each. Only yeses from the last day, so nothing
    * old is ever sent.
    */
   async answeredDue(limit: number): Promise<AnsweredRow[]> {
@@ -1352,7 +1376,7 @@ export class IntroducerDatabaseAdapter {
         and exists (
           select 1 from opportunity_events e
           where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = cu.id
-            and e.at > now() - interval '7 days'
+            and e.at > now() - interval '1 day'
         )
       limit ${limit}
     `);
@@ -1385,7 +1409,12 @@ export class IntroducerDatabaseAdapter {
              o.metadata->'introducer'->>'context' as context,
              n.initiator_user_id as a_user, ua.name as a_name, ua.avatar as a_avatar,
              case when ia.is_private then '' else coalesce(nullif(ia.summary, ''), ia.payload) end as a_text,
-             n.responder_user_id as b_user, ub.name as b_name, ub.avatar as b_avatar,
+             n.responder_user_id as b_user,
+             -- A removed contact shows under the name in the introducer's own address book, never as removed.
+             case when ub.deleted_at is not null and not ub.email_verified
+               then coalesce((select c.name from opportunity_proposals s join contacts c on c.id = s.contact_id where s.opportunity_id = o.id limit 1), 'your contact')
+               else ub.name end as b_name,
+             ub.avatar as b_avatar,
              case when ib.id is null or ib.is_private then '' else coalesce(nullif(ib.summary, ''), ib.payload, '') end as b_text
       from opportunities o
       join negotiations n on n.opportunity_id = o.id

@@ -636,7 +636,7 @@ function IntentDetail() {
             </div>
           </Window>
         ) : openPerson ? (
-          <Window title={personPaneTitle(bucketOf(openPerson), pane, openPerson.peer?.emailVerified === false)} onClose={closePerson}>
+          <Window title={personPaneTitle(bucketOf(openPerson), pane, openPerson.peer?.emailVerified === false && !openPerson.introducer)} onClose={closePerson}>
             {personPane}
           </Window>
         ) : (
@@ -680,7 +680,8 @@ function IntentDetail() {
 function personPaneTitle(bucket: ReturnType<typeof radarBucketForOpportunity>, pane: "stage" | "profile" | "negotiation", notOnIndex = false) {
   if (pane === "profile") return "profile";
   if (pane === "negotiation") return "agent log";
-  // Someone not on Index has no chat; their accepted stage is the invite.
+  // Someone not on Index has no chat; their accepted stage is the invite
+  // (callers pass false when an introducer's email reaches them instead).
   if (bucket === "accepted" && notOnIndex) return "invite";
   return personWindowTitle(bucket);
 }
@@ -905,7 +906,8 @@ function PersonPane({
       />
     );
   }
-  if (!showingProfile && bucket === "accepted" && item.userId) {
+  // A chat only with someone on Index: messages to a person who isn't would go to them by email.
+  if (!showingProfile && bucket === "accepted" && item.userId && !notOnIndex) {
     return (
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateRows: "auto 1fr" }}>
         <PersonHead name={name} photo={item.avatar} userId={item.userId} unverified={item.peer?.emailVerified === false} onOpenProfile={openProfile} action={intentId && (

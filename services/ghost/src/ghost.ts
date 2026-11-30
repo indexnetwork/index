@@ -108,6 +108,11 @@ async function upsertGhost(networkId: string, person: FoundPerson): Promise<stri
   const intents = person.intents.map((intent) => intent.trim()).filter(Boolean);
   if (!email || !EMAIL_REGEX.test(email) || SHARED_INBOX.test(email) || !intents.length) return null;
 
+  // Asked Index to stop (the remove-me link in any introduction email): never seated or emailed again.
+  const [stopped] = await db.select({ email: schema.doNotContact.email }).from(schema.doNotContact)
+    .where(eq(schema.doNotContact.email, email)).limit(1);
+  if (stopped) return null;
+
   // Soft-deleted rows count: someone who opted out is never seated again.
   const [existing] = await db.select({
     id: schema.users.id,

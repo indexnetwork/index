@@ -82,7 +82,8 @@ async function dueMessage(recipientId: string, conversationId: string): Promise<
         )
         AND (p.last_read_at IS NULL OR m.created_at > p.last_read_at)
     ) unread ON true
-    WHERE u.id = ${recipientId} AND u.deleted_at IS NULL
+    -- Only people on Index: someone who isn't (a contact Index made a profile of) hears through the introduction email, never a chat.
+    WHERE u.id = ${recipientId} AND u.deleted_at IS NULL AND u.email_verified
   `) as unknown as DueMessage[];
   return row ?? null;
 }
