@@ -3169,10 +3169,6 @@ button.st-danger-toggle {
   font: 600 15px/1.35 "IBM Plex Sans", sans-serif;
   color: #000;
 }
-/* availability providers sit under the section heading, so the name is body-sized and regular weight */
-#availability .st-name {
-  font: 400 14px/1.4 "IBM Plex Sans", sans-serif;
-}
 .st-detail,
 .st-tag {
   min-width: 0;

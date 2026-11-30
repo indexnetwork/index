@@ -171,7 +171,7 @@ export default function AvailabilitySection() {
           <ul className="st-list">
             {googleRow && (
               <SettingsItem
-                name="google calendar"
+                name="Google Calendar"
                 tag={googleRow.tag}
                 detail={googleRow.detail}
                 action={googleRow.action}

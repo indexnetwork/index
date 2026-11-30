@@ -352,8 +352,8 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
       {activeTab === "access" && (
         <div className="st-stack">
           <ApiKeysSection />
-          <DevicesSection />
           <AvailabilitySection />
+          <DevicesSection />
         </div>
       )}
 
