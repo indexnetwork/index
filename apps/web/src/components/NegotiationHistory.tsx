@@ -199,20 +199,17 @@ export default function NegotiationHistory({ userId }: NegotiationHistoryProps) 
                 ) : turns.length === 0 ? (
                   <p style={{ fontFamily: "var(--mac-mono)", fontSize: 11, textAlign: "center" }}>no turns yet.</p>
                 ) : (
-                  <>
-                    <p style={{ margin: "8px 0", fontFamily: "var(--mac-mono)", fontSize: 11, color: "var(--ink-2)" }}>agents spoke for both of you</p>
-                    <div>
-                      {turns.map((turn, i) => (
-                        <TurnMessage
-                          key={`${neg.id}-${turn.turnIndex}`}
-                          turn={turn}
-                          own={turn.seatUserId === viewer?.id}
-                          theirId={neg.counterparty.id}
-                          isLast={i === turns.length - 1}
-                        />
-                      ))}
-                    </div>
-                  </>
+                  <div>
+                    {turns.map((turn, i) => (
+                      <TurnMessage
+                        key={`${neg.id}-${turn.turnIndex}`}
+                        turn={turn}
+                        own={turn.seatUserId === viewer?.id}
+                        theirId={neg.counterparty.id}
+                        isLast={i === turns.length - 1}
+                      />
+                    ))}
+                  </div>
                 )}
               </div>
             )}
