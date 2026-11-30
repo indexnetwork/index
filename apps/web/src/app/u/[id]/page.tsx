@@ -308,7 +308,6 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
         <PersonHead
           person={person}
           handle={handle}
-          location={profileData.location}
           linked={false}
           actions={isSelf && (
             <>
@@ -323,6 +322,13 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
         <div className="sv-body sv-sum">
           <h4 className="sv-h4">bio</h4>
           {profileData.intro ? <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{profileData.intro}</p> : <p className="sv-dimp">no bio yet.</p>}
+
+          {profileData.location && (
+            <>
+              <h4 className="sv-h4">based in</h4>
+              <p>{profileData.location}</p>
+            </>
+          )}
 
           {socialLinks.length > 0 && (
             <>
