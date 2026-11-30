@@ -32,7 +32,7 @@ export function legacySettingsRedirect(pathTab: string | undefined, search: URLS
     const rest = new URLSearchParams(search);
     rest.delete("tab");
     const query = rest.toString();
-    return query ? `/settings/access?${query}` : "/settings/access";
+    return query ? `/settings/access?${query}#availability` : "/settings/access#availability";
   }
   if (pathTab === undefined) return settingsPath(isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB);
   if (!isSettingsTab(pathTab)) return settingsPath();

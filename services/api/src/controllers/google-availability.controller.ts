@@ -20,6 +20,7 @@ function jsonError(error: string, status: number) {
 function appRedirect(result: 'connected' | 'error'): Response {
   const url = new URL('/settings/access', WEB_APP_URL);
   url.searchParams.set('google', result);
+  url.hash = 'availability';
   return Response.redirect(url.toString(), 302);
 }
 
