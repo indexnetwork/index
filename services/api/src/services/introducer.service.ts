@@ -15,7 +15,7 @@ import { publishUserEvent, type UserEvent } from '../lib/user-events';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
-import { introducerDatabaseAdapter, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow } from '../adapters/introducer.database.adapter';
+import { introducerDatabaseAdapter, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction } from '../adapters/introducer.database.adapter';
 
 const logger = log.service.from('IntroducerService');
 
@@ -975,6 +975,11 @@ export class IntroducerService {
   }
 
   // ─── after the agents ──────────────────────────────────────────────────────
+
+  /** The introduction still waiting on this user as the introduced contact, if any. */
+  async waitingIntroduction(userId: string): Promise<WaitingIntroduction | null> {
+    return this.adapter.waitingIntroduction(userId);
+  }
 
   /** The agents agreed: tell the contact, as the introducer, once. The member's yes is not waited for. */
   private async outreach(): Promise<void> {

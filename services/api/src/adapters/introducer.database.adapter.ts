@@ -88,6 +88,14 @@ export interface IntroductionRow {
   b: { userId: string; name: string; avatar: string | null; intentText: string };
 }
 
+/** An introduction still waiting on the contact it was made to: they haven't said yes or pass. */
+export interface WaitingIntroduction {
+  opportunityId: string;
+  memberId: string;
+  memberName: string;
+  introducerName: string;
+}
+
 /** An introduction a member said yes to, whose contact has not heard yet. */
 export interface OutreachRow {
   opportunityId: string;
@@ -1103,6 +1111,38 @@ export class IntroducerDatabaseAdapter {
       context: String(r.context),
       memberSaidYes: r.member_said_yes === true,
     }));
+  }
+
+  /**
+   * The newest introduction waiting on this user as the introduced contact:
+   * they sit on it `via` an introducer, the agents agreed, and they haven't
+   * answered. Null when there is none.
+   */
+  async waitingIntroduction(userId: string): Promise<WaitingIntroduction | null> {
+    const [r] = rowsOf(await db.execute(sql`
+      select o.id as opportunity_id, mu.id as member_id, mu.name as member_name, iu.name as introducer_name
+      from opportunities o
+      cross join lateral jsonb_array_elements(o.actors) me
+      cross join lateral jsonb_array_elements(o.actors) other
+      join users mu on mu.id = other->>'userId' and mu.deleted_at is null
+      join users iu on iu.id = me->>'via'
+      where me->>'userId' = ${userId} and me ? 'via'
+        and other->>'userId' <> ${userId} and other->>'role' = 'party'
+        and o.status = 'pending'
+        and not exists (
+          select 1 from opportunity_events e
+          where e.opportunity_id = o.id and e.actor_user_id = ${userId} and e.type in ('committed', 'declined')
+        )
+      order by o.updated_at desc
+      limit 1
+    `));
+    if (!r) return null;
+    return {
+      opportunityId: String(r.opportunity_id),
+      memberId: String(r.member_id),
+      memberName: String(r.member_name ?? ''),
+      introducerName: String(r.introducer_name ?? ''),
+    };
   }
 
   async markOpportunity(opportunityId: string, key: 'introOutreachAt'): Promise<void> {
