@@ -70,7 +70,7 @@ export const router = createBrowserRouter([
       },
       {
         path: "/waitlist",
-        element: <Navigate to="/setup" replace />,
+        element: <Navigate to="/login" replace />,
       },
       {
         path: "/found-in-translation",
@@ -156,8 +156,9 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/o/:id", () => import("@/app/o/[id]/page")),
       },
       {
+        // The Get Index page is gone; its links were shared, so they open sign-in.
         path: "/setup",
-        lazy: lazyRoute("/setup", () => import("@/app/download/page")),
+        element: <Navigate to="/login" replace />,
       },
       {
         path: "/q/:id",
@@ -165,7 +166,7 @@ export const router = createBrowserRouter([
       },
       {
         path: "/download",
-        element: <Navigate to="/setup" replace />,
+        element: <Navigate to="/login" replace />,
       },
       {
         path: "/l/:code",

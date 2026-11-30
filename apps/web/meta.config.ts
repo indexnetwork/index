@@ -19,13 +19,6 @@ const MARKETING: Record<string, PageMeta> = {
     image: `${ORIGIN}/found-in-translation/found-in-translation-1-hero.png`,
     type: "article",
   },
-  "/setup": {
-    title: "Install Index & Hermes | Index Network",
-    description:
-      "Install the Index macOS app and Hermes Desktop plugin to stay connected to your networks.",
-    image: DEFAULT_IMAGE,
-    type: "website",
-  },
   "/hermes": {
     title: "Index for Hermes | Index Network",
     description:

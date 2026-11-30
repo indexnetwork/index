@@ -219,7 +219,7 @@ export function IndexChips({
   );
 }
 
-/** `/setup` (Get Index): the app first, then the Hermes plugin, then a prompt for any other agent. */
+/** Get Index, shown in place of a link's page (`/o`): the app first, then the Hermes plugin, then a prompt for any other agent. */
 export default function Download({ overlay }: { overlay?: boolean }) {
   const { pathname, search } = useLocation();
   // In place of a link's page (a shared intent, say): signing in comes back to it.
