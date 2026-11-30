@@ -16,7 +16,7 @@ import { publishUserEvent, type UserEvent } from '../lib/user-events';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
-import { introducerDatabaseAdapter, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, CANT_INTRODUCE } from '../adapters/introducer.database.adapter';
+import { introducerDatabaseAdapter, TOP_CONTACTS, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, CANT_INTRODUCE } from '../adapters/introducer.database.adapter';
 
 const logger = log.service.from('IntroducerService');
 
@@ -43,10 +43,15 @@ const RESEARCH_ATTEMPTS = 3;
 const PER_CONTACT = 3;
 /** Pairs one screen call judges. */
 const SCREEN_BATCH = 15;
-/** Regenerate: intents read per researched contact, pairs judged per run, and judges at once. */
+/** Regenerate: intents read per pool contact, pairs checked per run, and contacts checked at once. */
 const REGENERATE_PER_CONTACT = 5;
-const REGENERATE_MAX = 40;
+const REGENERATE_MAX = TOP_CONTACTS * REGENERATE_PER_CONTACT;
 const REGENERATE_CONCURRENCY = 4;
+/** The judge's value (0 to 100) a pair needs to reach the desk: below it, one side gains too little. */
+const VALUE_FLOOR = 50;
+/** The desk: pairs shown, and how often one member or one contact may appear in them. */
+const DESK_SIZE = 50;
+const MAX_PER_PERSON = 2;
 /** Pick a person: matches of each kind shown, contacts read per member intent, and pairs checked per run (each may be researched, a paid call). */
 const PICK_LIMIT = 6;
 const GENERATE_PER_INTENT = 3;
@@ -99,6 +104,8 @@ export type ImportOutcome =
 export interface IntroducerStatus {
   google: { linked: boolean; contactsScope: boolean; gmailScope: boolean };
   contacts: { total: number; onIndex: number; lastImportAt: string | null };
+  /** What pairs are drawn from: the closest contacts in play, and the network when it's the pool network. */
+  pool: { contacts: number; network: string | null };
 }
 
 /**
@@ -296,9 +303,10 @@ export class IntroducerService {
   // ─── contacts ──────────────────────────────────────────────────────────────
 
   async status(userId: string): Promise<IntroducerStatus> {
-    const [account, counts] = await Promise.all([
+    const [account, counts, pool] = await Promise.all([
       this.adapter.googleAccount(userId),
       this.adapter.contactCounts(userId),
+      this.adapter.poolSummary(userId),
     ]);
     const granted = (account?.scope ?? '').split(/[,\s]+/);
     return {
@@ -314,6 +322,7 @@ export class IntroducerService {
         onIndex: counts.onIndex,
         lastImportAt: counts.lastImportAt?.toISOString() ?? null,
       },
+      pool,
     };
   }
 
@@ -691,7 +700,8 @@ export class IntroducerService {
 
   /**
    * Judge each checking pair of a found email both ways: worth it to both,
-   * it goes to the desk; not, it settles; no verdict, it stays checking for
+   * it goes to the desk with its value (the lower of the two gains); not, or
+   * one side gains too little, it settles; no verdict, it stays checking for
    * the next sweep. A pair whose intent is private now is left alone.
    */
   private async judgeEmail(email: string): Promise<void> {
@@ -700,17 +710,24 @@ export class IntroducerService {
       const input = await this.adapter.judgeInput(proposal.id, email);
       if (!input) { unsettled = true; continue; }
       const judgment = await judgePair(input);
-      logger.info('Pair judged', { proposalId: proposal.id, mutual: judgment ? judgment.mutual : null });
+      logger.info('Pair judged', { proposalId: proposal.id, mutual: judgment ? judgment.mutual : null, value: judgment?.value ?? null });
       if (!judgment) { unsettled = true; continue; }
       if (!judgment.mutual) {
         await this.adapter.unmatchProposal(proposal.id, 'not mutual');
         continue;
       }
+      if (judgment.value < VALUE_FLOOR) {
+        await this.adapter.unmatchProposal(proposal.id, 'one side gains too little');
+        continue;
+      }
       await this.adapter.promoteProposal(proposal.id, {
-        confidence: judgment.rank / 100,
+        confidence: judgment.value / 100,
         card: { member: judgment.memberLine, contact: judgment.contactLine },
         draft: judgment.draft,
-        judgment: { memberGets: judgment.memberGets, contactGets: judgment.contactGets },
+        judgment: {
+          memberGets: judgment.memberGets, contactGets: judgment.contactGets,
+          memberGains: judgment.memberGains, contactGains: judgment.contactGains,
+        },
       });
     }
     // Pairs left checking come back after 30 minutes, not every sweep.
@@ -725,29 +742,35 @@ export class IntroducerService {
   }
 
   /**
-   * New pairs from the contacts research already found, on demand. Each one
-   * is matched by what the web says about them (not the address-book card),
-   * skips the screen, and goes straight to the judge; nothing is researched,
-   * and pairs proposed before (on the desk, skipped or settled) are left alone.
-   * Judging runs in the background.
-   * @returns How many pairs went to the judge, or `running` when a run is already going.
+   * New pairs from the pool, on demand: the member's closest contacts are
+   * ranked again, then each is matched to the closest intents in their pool
+   * network, by what research found about them, else their card. Each pair
+   * is checked like any other in the background: a contact never looked up
+   * is researched once (a paid call), then the judge reads the pair. Pairs
+   * proposed before (on the desk, skipped or settled) are left alone, except
+   * pool pairs from before the judge, which go back to be judged.
+   * @returns How many new pairs went to check, or `running` when a run is already going.
    */
   async regenerate(userId: string): Promise<{ kind: 'started'; contacts: number; pairs: number } | { kind: 'running' }> {
     if (this.regenerating.has(userId)) return { kind: 'running' };
     this.regenerating.add(userId);
     try {
-      const enriched = (await this.adapter.enrichedContacts(userId)).filter((c) => c.headline.trim());
+      // Frequency is what the last sync stored; this only applies the pool's rules to it.
+      await this.adapter.rankContacts(userId, null);
+      await this.embedContacts(TOP_CONTACTS, userId);
+      const pool = await this.adapter.poolContacts(userId);
       const candidates: MatchCandidate[] = [];
-      for (let i = 0; i < enriched.length; i += EMBED_BATCH) {
-        const batch = enriched.slice(i, i + EMBED_BATCH);
-        const vectors = await this.embedder.generate(batch.map((c) => `${c.seatName || contactName(c)} — ${c.headline}`)) as number[][];
+      for (let i = 0; i < pool.length; i += EMBED_BATCH) {
+        const batch = pool.slice(i, i + EMBED_BATCH);
+        const vectors = await this.embedder.generate(batch.map((c) =>
+          c.headline.trim() ? `${c.seatName || contactName(c)} — ${c.headline}` : cardText(c))) as number[][];
         for (const [j, contact] of batch.entries()) {
           const card: ContactCard = { id: contact.id, email: contact.email, name: contact.name, organization: contact.organization, title: contact.title };
-          candidates.push(...await this.adapter.candidatesForVector(userId, card, vectors[j]!, REGENERATE_PER_CONTACT));
+          candidates.push(...await this.adapter.candidatesForVector(userId, card, vectors[j]!, REGENERATE_PER_CONTACT, true));
         }
       }
       const picked = candidates.filter((c) => c.score >= MATCH_FLOOR).sort((a, b) => b.score - a.score).slice(0, REGENERATE_MAX);
-      const headlines = new Map(enriched.map((c) => [c.id, c.headline]));
+      const lines = new Map(pool.map((c) => [c.id, c.headline.trim() || [c.title, c.organization].filter(Boolean).join(', ')]));
       await this.adapter.insertProposals(picked.map((c) => ({
         introducerUserId: userId,
         intentId: c.member.intentId,
@@ -756,32 +779,24 @@ export class IntroducerService {
         memberUserId: c.member.userId,
         score: c.score,
         intentLine: clip(c.member.intentText, 80),
-        contactLine: clip(headlines.get(c.contact.id) ?? '', 80),
+        contactLine: clip(lines.get(c.contact.id) ?? '', 80),
         draft: '',
       })));
-      const emails = [...new Set(picked.map((c) => c.contact.email.toLowerCase()))];
-      // Hold the sweep's research step off these emails while this run judges them.
-      for (const email of emails) await this.adapter.touchResearch(email);
-      logger.info('Regenerate started', { userId, contacts: enriched.length, pairs: picked.length });
-      void this.judgeEmails(emails)
-        .catch((error) => logger.warn('Regenerate judging failed', { userId, error: String(error) }))
+      // Pool pairs from before the judge get judged too.
+      const requeued = await this.adapter.requeueUnjudged(userId);
+      // One research-and-judge per email; the card is research's hint for who to look for.
+      const byEmail = new Map([...requeued.map((c) => [c.email.toLowerCase(), c] as const), ...picked.map((c) => [c.contact.email.toLowerCase(), c.contact] as const)]);
+      // Hold the sweep's research step off these emails while this run checks them.
+      for (const email of byEmail.keys()) await this.adapter.touchResearch(email);
+      logger.info('Regenerate started', { userId, contacts: pool.length, pairs: picked.length, requeued: requeued.length });
+      void this.researchEmails([...byEmail.entries()])
+        .catch((error) => logger.warn('Regenerate checking failed', { userId, error: String(error) }))
         .finally(() => this.regenerating.delete(userId));
-      return { kind: 'started', contacts: enriched.length, pairs: picked.length };
+      return { kind: 'started', contacts: pool.length, pairs: picked.length };
     } catch (error) {
       this.regenerating.delete(userId);
       throw error;
     }
-  }
-
-  private async judgeEmails(emails: string[]): Promise<void> {
-    let next = 0;
-    const worker = async () => {
-      while (next < emails.length) {
-        const email = emails[next++]!;
-        await this.judgeEmail(email).catch((error) => logger.warn('Judging an email failed', { error: String(error) }));
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(REGENERATE_CONCURRENCY, emails.length) }, worker));
   }
 
   // ─── pick a person ─────────────────────────────────────────────────────────
@@ -821,7 +836,7 @@ export class IntroducerService {
         const text = contact.headline.trim() ? `${contact.seatName || contactName(contact)} — ${contact.headline}` : cardText(contact);
         const [vector] = await this.embedder.generate([text]) as number[][];
         const card: ContactCard = { id: contact.id, email: contact.email, name: contact.name, organization: contact.organization, title: contact.title };
-        candidates = await this.adapter.candidatesForVector(userId, card, vector!, GENERATE_MAX);
+        candidates = await this.adapter.candidatesForVector(userId, card, vector!, GENERATE_MAX, false);
         if (contact.headline.trim()) contactLine = () => contact.headline;
       } else {
         candidates = await this.adapter.candidatesForMember(userId, person.id, GENERATE_PER_INTENT);
@@ -837,6 +852,7 @@ export class IntroducerService {
         intentLine: clip(c.member.intentText, 80),
         contactLine: clip(contactLine(c), 80),
         draft: '',
+        picked: true,
       })));
       // One research-and-judge per email; the card is research's hint for who to look for.
       const byEmail = new Map(picked.map((c) => [c.contact.email.toLowerCase(), c.contact]));
@@ -865,9 +881,29 @@ export class IntroducerService {
 
   // ─── the desk ──────────────────────────────────────────────────────────────
 
+  /**
+   * The desk, best first. Going down the ranked pairs, one is kept only while
+   * its member and its contact have each shown fewer than twice, and the two
+   * of them not at all, so no one person fills it. A pair held back shows
+   * once others are woken or skipped.
+   */
   async proposals(userId: string): Promise<OpportunityProposalView[]> {
     const rows = await this.adapter.proposals(userId);
-    return rows.map(toProposalView);
+    const members = new Map<string, number>();
+    const contacts = new Map<string, number>();
+    const pairs = new Set<string>();
+    const kept = rows.filter((row) => {
+      if (row.status !== 'proposed') return true;
+      const member = row.member.userId;
+      const contact = row.contact.email.toLowerCase();
+      const pair = `${member} ${contact}`;
+      if (pairs.has(pair) || (members.get(member) ?? 0) >= MAX_PER_PERSON || (contacts.get(contact) ?? 0) >= MAX_PER_PERSON) return false;
+      pairs.add(pair);
+      members.set(member, (members.get(member) ?? 0) + 1);
+      contacts.set(contact, (contacts.get(contact) ?? 0) + 1);
+      return true;
+    });
+    return kept.slice(0, DESK_SIZE).map(toProposalView);
   }
 
   async skip(userId: string, id: string): Promise<boolean> {

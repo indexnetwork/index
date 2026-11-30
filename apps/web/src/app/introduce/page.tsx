@@ -489,7 +489,7 @@ export default function IntroducePage() {
     load().catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't load"));
   }, [load, isAuthenticated]);
 
-  // Regenerate: new pairs from contacts already looked up on the web. Polls the desk until the judge is done.
+  // Regenerate: new pairs from your closest contacts, each looked up and judged. Polls the desk until that is done.
   const [regenerating, setRegenerating] = useState(false);
   useEffect(() => {
     if (!regenerating) return;
@@ -620,8 +620,12 @@ export default function IntroducePage() {
   const toContacts = () => navigate("/networks/contacts");
   const waiting = (proposals ?? []).filter((p) => p.status !== "opening" && !hiding.has(p.contact.id) && !hidingMembers.has(p.member.userId) && isTheirs(p));
   const ready = !!status?.contacts.lastImportAt;
+  // Where pairs come from: your closest contacts, and the one network when pairs come from one.
+  const poolLine = status?.pool
+    ? `from your ${status.pool.contacts} closest contacts${status.pool.network ? ` · ${status.pool.network}` : ""} ›`
+    : `from ${status?.contacts.total ?? 0} contacts ›`;
   const contactsLink = ready && status
-    ? <button type="button" className="idk-open" onClick={toContacts}>from {status.contacts.total} contacts ›</button>
+    ? <button type="button" className="idk-open" onClick={toContacts}>{poolLine}</button>
     : null;
 
   // A desktop inside the app: a page like home's with the pairs, and a window on
@@ -641,7 +645,7 @@ export default function IntroducePage() {
       <>
         <span>{ready ? `${shown.length} pair${shown.length === 1 ? "" : "s"} you could introduce` : "your contacts come first"}</span>
         <span className="sp" />
-        {ready && status && <button type="button" className="sv-open" onClick={toContacts}>from {status.contacts.total} contacts ›</button>}
+        {ready && status && <button type="button" className="sv-open" onClick={toContacts}>{poolLine}</button>}
       </>
     );
     return (

@@ -3,6 +3,8 @@ import type { useAuthenticatedAPI } from '../lib/api';
 export interface IntroducerStatus {
   google: { linked: boolean; contactsScope: boolean; gmailScope: boolean };
   contacts: { total: number; onIndex: number; lastImportAt: string | null };
+  /** What pairs are drawn from: your closest contacts in play, and the network when pairs come from one network only. */
+  pool?: { contacts: number; network: string | null };
 }
 
 /**
