@@ -18,7 +18,7 @@ import type { OpportunityDetailResponse } from "@/services/opportunities";
  * One match on the right of a list: the person on top, then "summary · chat".
  * Summary is who they are and every opportunity between you two (this one
  * open: why your agent found them and the agents' turns); chat is the
- * conversation, once you both said yes. Accept and pass sit at the foot
+ * conversation, once you both said yes. Accept and pass sit top right
  * while it's waiting on you; a pass waits a few seconds behind "undo".
  */
 export default function MatchWindow() {
@@ -71,7 +71,7 @@ export default function MatchWindow() {
     .some((p) => p.participantType === "user" && p.participantId === match.userId));
   const accepted = stage === "chat" || chatExists || (key ? decisions[key] === "accepted" : false);
   const chatOff = accepted && match.userId && !match.notOnIndex ? undefined
-    : stage === "awaiting" ? `accept below and your chat with ${first} starts right here.`
+    : stage === "awaiting" ? `accept and your chat with ${first} starts right here.`
     : match.notOnIndex || !match.userId ? `${first} isn't on index yet. the chat opens here once they join.`
     : stage === "closed" ? "this one is closed."
     : "opens here once you both accept.";
@@ -103,13 +103,13 @@ export default function MatchWindow() {
     later(`passed on ${first}`, send, () => { if (key) decide(key, null); setLog(match); });
   };
 
-  const foot = stage === "awaiting" && !accepted ? (
+  const actions = stage === "awaiting" && !accepted ? (
     <>
       <button aria-busy={busy} type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act("accepted")}>{busy ? "accepting" : "accept"}</button>
       <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act("rejected")}>pass</button>
-      <span className="hint">accepting opens the chat right here</span>
     </>
-  ) : stage === "chat" && match.notOnIndex && lead ? (
+  ) : undefined;
+  const foot = stage === "chat" && match.notOnIndex && lead ? (
     <button type="button" className="sv-btn" onClick={() => navigate(lead.intentId.startsWith("opportunity:") ? `/u/${match.userId}` : `/i/${lead.intentId}`)}>send invite</button>
   ) : stage === "closed" ? (
     <span className="note">this one is closed.</span>
@@ -124,6 +124,7 @@ export default function MatchWindow() {
       chatOff={chatOff}
       chatCount={chatOff ? undefined : chatCount}
       onClose={close}
+      actions={actions}
       foot={foot}
       summary={<PersonSummary userId={match.userId} notOnIndex={match.notOnIndex} focusId={match.opportunityId} openId={match.view === "log" ? match.opportunityId : undefined} why={surfaced} introducer={item?.introducer} />}
       chat={match.userId && (

@@ -259,16 +259,15 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
       setTab("summary");
       later(`passed on ${first}`, () => void send(), () => { setPassedOn(null); setOppKey((k) => k + 1); });
     };
-    const foot = waiting ? (
+    const actions = waiting ? (
       <>
         <button aria-busy={busy} type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => decide("accepted")}>{busy ? "accepting" : "accept"}</button>
         <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => decide("rejected")}>pass</button>
-        <span className="hint">accepting opens the chat right here</span>
       </>
     ) : undefined;
     // The chat opens only once their list has loaded and nothing waits on you:
     // opening it creates the conversation, which would count as a yes.
-    const chatOff = waiting ? `accept below and your chat with ${first} starts right here.`
+    const chatOff = waiting ? `accept and your chat with ${first} starts right here.`
       : passed ? `you passed on ${first}.`
       : undefined;
     return (
@@ -284,7 +283,7 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
           chatOff={chatOff}
           chatCount={chatOff ? undefined : chatCount || undefined}
           linked={false}
-          foot={foot}
+          actions={actions}
           summary={<PersonSummary key={oppKey} userId={profileData.id} fresh={oppKey > 0} onAwaiting={onAwaiting} none={(
             <p className="sv-dimp">our agents are already paired. they&apos;re talking in the background, and we&apos;ll both hear about it the moment something&apos;s worth meeting over.</p>
           )} />}

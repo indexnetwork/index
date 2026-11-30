@@ -73,7 +73,7 @@ export function PersonHead({ person, handle, location, linked = true, actions, o
  * profile and every opportunity between you two; chat is the conversation in
  * a warm box joined to its composer.
  */
-export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, linked, summary, foot, chat }: {
+export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, linked, summary, actions, foot, chat }: {
   person: PanePerson;
   tab: PersonTab;
   onTab: (tab: PersonTab) => void;
@@ -85,6 +85,8 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
   /** Photo and name open their profile (off on the profile itself). */
   linked?: boolean;
   summary: ReactNode;
+  /** Top right, beside the name: accept and pass while it's waiting on you. */
+  actions?: ReactNode;
   foot?: ReactNode;
   chat: ReactNode;
 }) {
@@ -97,7 +99,7 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
 
   return (
     <div className="sv-person" aria-label={`you and ${first}`}>
-      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} location={profile?.location} linked={linked} onClose={onClose}>
+      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} location={profile?.location} linked={linked} actions={actions} onClose={onClose}>
         <div className="sv-tabs" role="tablist" aria-label={`${first}: summary or chat`}>
           <button type="button" role="tab" data-sv-key="tab-summary" aria-current={!showChat} onClick={() => onTab("summary")}>summary</button>
           <button type="button" role="tab" data-sv-key="tab-chat" aria-current={showChat} onClick={() => onTab("chat")}>
@@ -108,7 +110,7 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
 
       {chatOpened && !chatOff && <div className="sv-chat" role="tabpanel" hidden={!showChat}>{chat}</div>}
       {showChat && chatOff && (
-        // Not open yet: the same warm box, saying when it opens, with accept and pass as its foot.
+        // Not open yet: the same warm box, saying when it opens.
         <div className="sv-chat" role="tabpanel">
           <div className="sv-well"><div className="sv-wait">{chatOff}</div></div>
           {foot && <div className="sv-wellbar">{foot}</div>}

@@ -180,7 +180,17 @@
 .sv-pn a { text-decoration: none; }
 .sv-pu { font: 400 12.5px var(--sv-mono); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-pu .loc { color: var(--sv-ink2); letter-spacing: 0.5px; }
-.sv .sv-x { position: absolute; top: 14px; right: 16px; width: 26px; height: 26px; padding: 0; border: 1px solid var(--sv-ink); background: var(--sv-paper); box-shadow: var(--sv-sh-btn); font: 500 13px var(--sv-sans); color: var(--sv-ink); }
+/* close: a quiet ×, never a box, so it never reads as a third answer beside accept and pass */
+.sv .sv-x { position: absolute; top: 14px; right: 16px; width: 26px; height: 26px; padding: 0; border: 0; background: none; box-shadow: none; font: 400 19px var(--sv-sans); color: var(--sv-ink2); cursor: pointer; }
+.sv .sv-x:hover { color: var(--sv-ink); }
+/* actions beside the name sit level with the ×, a hairline between them */
+.sv-ph:has(> .sv-pid .sv-pact) > .sv-x { top: 29px; }
+.sv-ph:has(> .sv-x) .sv-pact { padding-right: 16px; border-right: 1px solid var(--sv-line); }
+/* narrow: the actions drop to their own line under the name; the × keeps its corner */
+@media (max-width: 720px) {
+  .sv-ph:has(> .sv-x) .sv-pact { padding-right: 0; border-right: 0; }
+  .sv-ph:has(> .sv-pid .sv-pact) > .sv-x { top: 14px; }
+}
 .sv-tabs { display: flex; align-items: center; gap: 4px; padding: 0 22px 0 14px; min-height: 36px; }
 .sv .sv-tabs > button:not(.sv-btn) { font: 500 11.5px var(--sv-mono); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 8px 9px; color: var(--sv-ink2); }
 .sv .sv-tabs > button:not(.sv-btn):hover { color: var(--sv-ink); }
@@ -647,7 +657,8 @@ a.sv-soc:hover { background: var(--sv-sel); }
 
 /* ---------- button discipline ----------
    decide = orange box, do = outlined box, remove = red-text box, open = mono text ending in ›
-   (never boxed), leave = underlined text ending in ↗, quiet = .sv-link, choose = pills, close = .sv-x.
+   (never boxed), leave = underlined text ending in ↗, quiet = .sv-link, choose = pills, close = .sv-x
+   (a quiet unboxed ×, split from any actions beside it by a hairline).
    A row that opens a person is itself the link: its name underlines on hover. */
 .sv .sv-open { margin-left: auto; flex: none; background: none; border: 0; padding: 0; font: 500 11px var(--sv-mono); color: var(--sv-ink); white-space: nowrap; cursor: pointer; }
 .sv .sv-open:hover { text-decoration: underline; text-underline-offset: 3px; }
