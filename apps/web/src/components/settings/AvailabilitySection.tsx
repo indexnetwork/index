@@ -118,6 +118,11 @@ export default function AvailabilitySection() {
     googleRow = {
       detail: "not configured on this server",
       title: NOT_CONFIGURED_HINT,
+      action: (
+        <button type="button" className="wb-btn" disabled>
+          connect
+        </button>
+      ),
     };
   } else if (connections && googleConfigured && googleConnection) {
     googleRow = {
