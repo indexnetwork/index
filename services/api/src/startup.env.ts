@@ -57,7 +57,7 @@ const envSchema = z.object({
   BETTER_AUTH_SECRET: requiredUnlessTest,
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
-  GOOGLE_REDIRECT_VIA_WEB: optionalBoolean,
+  AUTH_VIA_WEB_APP: optionalBoolean,
   TRUSTED_ORIGINS: z.string().optional(),
   STAFF_EMAILS: z.string().optional(),
 
