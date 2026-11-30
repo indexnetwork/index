@@ -6,6 +6,7 @@ import { auth } from '../lib/betterauth/auth.instance';
 import { executeSendEmail } from '../lib/email/transport.helper';
 import { introductionsOffLink } from '../lib/app-link';
 import { escapeHtml } from '../lib/escapeHtml';
+import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
 import { findSeatAvatar } from '../lib/introducer/avatar';
@@ -102,10 +103,14 @@ export type ImportOutcome =
   | { kind: 'google_error'; status: number };
 
 export interface IntroducerStatus {
-  google: { linked: boolean; contactsScope: boolean; gmailScope: boolean };
+  google: { linked: boolean; contactsScope: boolean; gmailScope: boolean; calendarScope: boolean };
   contacts: { total: number; onIndex: number; lastImportAt: string | null };
-  /** What pairs are drawn from: the closest contacts in play, and the network when it's the pool network. */
-  pool: { contacts: number; network: string | null };
+  /**
+   * What pairs are drawn from: the contacts in play, and the network when it's
+   * the pool network. `ranked` when they're ranked by how often you email or
+   * meet them; without it they're just saved contacts first.
+   */
+  pool: { contacts: number; network: string | null; ranked: boolean };
 }
 
 /**
@@ -316,6 +321,7 @@ export class IntroducerService {
         // is spent once that hour is up, so ask the member to connect again.
         contactsScope: !!account?.usable && CONTACT_SCOPES.every((s) => granted.includes(s)),
         gmailScope: !!account?.usable && granted.includes(GMAIL_SCOPE),
+        calendarScope: !!account?.usable && granted.includes(CALENDAR_SCOPE),
       },
       contacts: {
         total: counts.total,
@@ -400,8 +406,13 @@ export class IntroducerService {
     add(other.people, 'google_other');
 
     await this.adapter.replaceContacts(userId, [...rows.values()]);
-    // Gmail is optional: without it, saved contacts rank before people you've only emailed.
-    const frequency = process.env.INTRODUCER_GMAIL === '1' && status.google.gmailScope ? await sentFrequency(accessToken) : null;
+    // Closeness is how often you email (Gmail) and meet (Calendar) each person.
+    // Both are optional: without them, saved contacts rank before people you've only emailed.
+    const [sent, met] = await Promise.all([
+      process.env.INTRODUCER_GMAIL === '1' && status.google.gmailScope ? sentFrequency(accessToken) : null,
+      process.env.INTRODUCER_CALENDAR === '1' && status.google.calendarScope ? meetingFrequency(accessToken) : null,
+    ]);
+    const frequency = addCounts(sent, met);
     await this.adapter.rankContacts(userId, frequency);
     const counts = await this.adapter.contactCounts(userId);
     logger.info('Contacts synced', { userId, total: counts.total, onIndex: counts.onIndex });

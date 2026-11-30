@@ -17,6 +17,7 @@ import { ContactsSetup } from "@/components/ContactsImport";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useCompact } from "@/hooks/useCompact";
 import { useContactsImport } from "@/hooks/useContactsImport";
+import { calendarClosenessOn } from "@/services/introducer";
 import { useAuthenticatedAPI } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { since } from "@/lib/since";
@@ -621,11 +622,17 @@ export default function IntroducePage() {
   const waiting = (proposals ?? []).filter((p) => p.status !== "opening" && !hiding.has(p.contact.id) && !hidingMembers.has(p.member.userId) && isTheirs(p));
   const ready = !!status?.contacts.lastImportAt;
   // Where pairs come from: your closest contacts, and the one network when pairs come from one.
+  // "Closest" only once they're ranked by how often you email or meet them.
   const poolLine = status?.pool
-    ? `from your ${status.pool.contacts} closest contacts${status.pool.network ? ` · ${status.pool.network}` : ""} ›`
+    ? `from ${status.pool.ranked ? `your ${status.pool.contacts} closest contacts` : `${status.pool.contacts} of your contacts`}${status.pool.network ? ` · ${status.pool.network}` : ""} ›`
     : `from ${status?.contacts.total ?? 0} contacts ›`;
+  // Closeness comes from your calendar: offer it until Google allows it.
+  const askCalendar = ready && !!status && calendarClosenessOn() && !status.google.calendarScope;
+  const calendarLink = (className: string) => askCalendar
+    ? <button type="button" className={className} onClick={() => void contactsImport.connect()}>rank by who you meet ›</button>
+    : null;
   const contactsLink = ready && status
-    ? <button type="button" className="idk-open" onClick={toContacts}>{poolLine}</button>
+    ? <>{calendarLink("idk-open")}<button type="button" className="idk-open" onClick={toContacts}>{poolLine}</button></>
     : null;
 
   // A desktop inside the app: a page like home's with the pairs, and a window on
@@ -645,6 +652,7 @@ export default function IntroducePage() {
       <>
         <span>{ready ? `${shown.length} pair${shown.length === 1 ? "" : "s"} you could introduce` : "your contacts come first"}</span>
         <span className="sp" />
+        {calendarLink("sv-open")}
         {ready && status && <button type="button" className="sv-open" onClick={toContacts}>{poolLine}</button>}
       </>
     );

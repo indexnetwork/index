@@ -149,7 +149,7 @@ export const contacts = pgTable('contacts', {
   title: text('title'),
   /** 'google_contacts' (saved) or 'google_other' (people you've emailed). */
   source: text('source').notNull(),
-  /** How many times the owner has emailed this address (Gmail sent mail); 0 when unknown. */
+  /** How many times the owner has emailed (Gmail sent mail) or met (Calendar) this address; 0 when unknown. */
   frequency: integer('frequency').notNull().default(0),
   /**
    * Position among the owner's most frequent contacts, 1 to 500. Only ranked

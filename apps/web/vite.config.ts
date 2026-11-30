@@ -27,8 +27,11 @@ export default defineConfig(({ mode, command }) => {
 
   return {
     envDir,
-    // The Introduce Gmail flag is read as process.env.NEXT_PUBLIC_INTRODUCER_GMAIL; inline it at build time.
-    define: { "process.env.NEXT_PUBLIC_INTRODUCER_GMAIL": JSON.stringify(env.NEXT_PUBLIC_INTRODUCER_GMAIL ?? "") },
+    // The Introduce Gmail and Calendar flags are read as process.env.NEXT_PUBLIC_INTRODUCER_*; inline them at build time.
+    define: {
+      "process.env.NEXT_PUBLIC_INTRODUCER_GMAIL": JSON.stringify(env.NEXT_PUBLIC_INTRODUCER_GMAIL ?? ""),
+      "process.env.NEXT_PUBLIC_INTRODUCER_CALENDAR": JSON.stringify(env.NEXT_PUBLIC_INTRODUCER_CALENDAR ?? ""),
+    },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

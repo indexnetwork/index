@@ -315,7 +315,7 @@ export class IntroducerDatabaseAdapter {
    * excluded, stopped, on Index or a team inbox) by frequency, saved before
    * emailed-only, oldest first. Everyone else gets no rank. One statement,
    * so it is atomic.
-   * @param frequency Sent messages per lowercased address; null keeps the frequency stored before.
+   * @param frequency Emails sent plus meetings per lowercased address; null keeps the frequency stored before.
    */
   async rankContacts(ownerUserId: string, frequency: Map<string, number> | null): Promise<void> {
     const entries = frequency ? [...frequency.entries()] : [];
@@ -348,15 +348,20 @@ export class IntroducerDatabaseAdapter {
     `);
   }
 
-  /** What the owner's pairs are drawn from: how many closest contacts, and the pool network's name when they're in it. */
-  async poolSummary(ownerUserId: string): Promise<{ contacts: number; network: string | null }> {
+  /**
+   * What the owner's pairs are drawn from: how many closest contacts, whether
+   * any was ranked by how often they email or meet (else it's saved contacts
+   * first, in no real order), and the pool network's name when they're in it.
+   */
+  async poolSummary(ownerUserId: string): Promise<{ contacts: number; network: string | null; ranked: boolean }> {
     const [row] = rowsOf(await db.execute(sql`
       select (select count(*)::int from contacts c where c.owner_user_id = ${ownerUserId} and c.rank <= ${TOP_CONTACTS}
                 and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null) as contacts,
+             exists (select 1 from contacts c where c.owner_user_id = ${ownerUserId} and c.rank <= ${TOP_CONTACTS} and c.frequency > 0) as ranked,
              (select n.title from network_members m join networks n on n.id = m.network_id and n.deleted_at is null
                where m.network_id = ${POOL_NETWORK_ID} and m.user_id = ${ownerUserId} and m.deleted_at is null) as network
     `));
-    return { contacts: Number(row?.contacts ?? 0), network: (row?.network as string | null) ?? null };
+    return { contacts: Number(row?.contacts ?? 0), network: (row?.network as string | null) ?? null, ranked: row?.ranked === true };
   }
 
   async contactCounts(ownerUserId: string): Promise<{ total: number; onIndex: number; lastImportAt: Date | null }> {
