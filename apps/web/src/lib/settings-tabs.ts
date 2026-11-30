@@ -2,7 +2,7 @@
  * Settings' panes, each at its own path: /settings/<tab>, the same shape as a
  * network's /networks/<id>/<tab>. Bare /settings opens the default pane.
  */
-export const SETTINGS_TABS = ["agents", "connections", "notifications", "access", "advanced"] as const;
+export const SETTINGS_TABS = ["agents", "notifications", "access", "advanced"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const DEFAULT_SETTINGS_TAB: SettingsTab = "agents";
 
@@ -28,6 +28,12 @@ export function legacySettingsRedirect(pathTab: string | undefined, search: URLS
     return `/profile/edit?${rest.toString()}`;
   }
   if (tab === "profile") return "/profile/edit";
+  if (pathTab === "connections") {
+    const rest = new URLSearchParams(search);
+    rest.delete("tab");
+    const query = rest.toString();
+    return query ? `/settings/access?${query}` : "/settings/access";
+  }
   if (pathTab === undefined) return settingsPath(isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB);
   if (!isSettingsTab(pathTab)) return settingsPath();
   if (tab !== null) return settingsPath(pathTab);

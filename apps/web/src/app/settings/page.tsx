@@ -349,14 +349,9 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
 
       {activeTab === "agents" && <AgentsPage embedded />}
 
-      {activeTab === "connections" && (
-        <div className="st-stack">
-          <CalendarConnectionsSection />
-        </div>
-      )}
-
       {activeTab === "access" && (
         <div className="st-stack">
+          <CalendarConnectionsSection />
           <ApiKeysSection />
           <DevicesSection />
         </div>
@@ -516,7 +511,7 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
           )}
           {body}
         </div>
-        {/* Agents, connections, access and advanced act as you go: no footer to save. */}
+        {/* Agents, access and advanced act as you go: no footer to save. */}
         {savable && <div style={{
           borderTop: firstRun ? "none" : "1px solid var(--wb-hairline)", padding: "11px 24px",
           // First run: the main button on the left, as on every onboarding card.

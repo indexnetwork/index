@@ -822,7 +822,7 @@ export default function ChatView({ userId, userName, userAvatar, initialGroupId,
           {suggesting ? "reading calendar…" : "suggest times"}
         </button>
         {hasConnection === false && (
-          <Link to="/settings/connections" className="st-link" style={{ fontFamily: "var(--mac-mono)", fontSize: 11, color: "#000" }}>
+          <Link to="/settings/access" className="st-link" style={{ fontFamily: "var(--mac-mono)", fontSize: 11, color: "#000" }}>
             connect a calendar
           </Link>
         )}
