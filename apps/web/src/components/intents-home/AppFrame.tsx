@@ -103,7 +103,6 @@ function AppRail({ here }: { here: RailKey }) {
         </ul>
         {item("intents", "intents", "/intents")}
         {item("chat", "conversations", "/chat", unread)}
-        {item("introduce", "introduce", "/introduce")}
 
         <div className="ih-foot">
           <ConnectAgent />
