@@ -10,7 +10,7 @@ import { Placeholder } from "@/components/ui/Placeholder";
 /** Expand one Radar match's read-only A2A thread without affecting its runtime. */
 export default function NegotiationConversation({ intentId, opportunityId, expanded, onToggle, look }: {
   intentId?: string; opportunityId: string; expanded: boolean; onToggle(): void;
-  /** "turns": just the turns, as a log on a timeline (yours a filled square, theirs hollow), for the person pane. */
+  /** "turns": just the turns on a dashed line, in a grey box (yours a black square, theirs white), for the person pane. */
   look?: "turns";
 }) {
   const { user } = useAuthContext();
@@ -59,19 +59,24 @@ export default function NegotiationConversation({ intentId, opportunityId, expan
       {error && <p role="alert" className="sv-dimp">couldn&apos;t load this agent log.</p>}
       {!detail && !error && <Placeholder.Thread label="loading the agent log" />}
       {detail && detail.turns.length === 0 && <p className="sv-dimp">no turns yet.</p>}
-      {detail?.turns.map((turn) => {
-        const own = turn.seatUserId === user?.id;
-        return (
-          <div key={turn.turnIndex} className={own ? "le own" : "le"}>
-            <div className="lh">
-              <span className="lw">{own ? "your agent" : theirId ? <Link to={`/u/${theirId}`} title="view profile">{first}&apos;s agent</Link> : `${first}'s agent`}</span>
-              <span className="la">{turn.action}</span>
-              {turn.createdAt && <time dateTime={turn.createdAt} title={new Date(turn.createdAt).toLocaleString()}>{formatChatClock(turn.createdAt)}</time>}
-            </div>
-            <div className="lm">{turn.message}</div>
-          </div>
-        );
-      })}
+      {!!detail?.turns.length && <>
+        <p className="lead">agents spoke for both of you</p>
+        <div className="rail">
+          {detail.turns.map((turn) => {
+            const own = turn.seatUserId === user?.id;
+            return (
+              <div key={turn.turnIndex} className={own ? "le own" : "le"}>
+                <div className="lh">
+                  {own ? "you.agent" : theirId ? <Link to={`/u/${theirId}`} title={`${first}'s agent`}>their.agent</Link> : "their.agent"}
+                  {" · "}{turn.action}
+                  {turn.createdAt && <time dateTime={turn.createdAt} title={new Date(turn.createdAt).toLocaleString()}> · {formatChatClock(turn.createdAt)}</time>}
+                </div>
+                <div className="lm">{turn.message}</div>
+              </div>
+            );
+          })}
+        </div>
+      </>}
     </div>;
   }
 

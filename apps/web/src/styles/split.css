@@ -90,6 +90,10 @@
 .sv-card.sv-static { cursor: default; }
 .sv-card.sv-static:hover { background: none; }
 .sv-card-body { min-width: 0; flex: 1; }
+/* an introduced card: who introduced you sits on its own line above, like a forwarded message */
+.sv-card.intro { flex-wrap: wrap; row-gap: 8px; }
+.sv-cintro { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font: 400 11px var(--sv-mono); color: var(--sv-ink2); }
+.sv-cintro a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .sv-card b, .sv-name { font-weight: 700; font-size: 14px; }
 .sv-blurb { color: var(--sv-ink2); margin: 2px 0 9px; font-size: 13px; }
 .sv-via { font: 400 11px var(--sv-mono); color: var(--sv-dim); }
@@ -176,7 +180,17 @@
 .sv-pn a { text-decoration: none; }
 .sv-pu { font: 400 12.5px var(--sv-mono); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-pu .loc { color: var(--sv-ink2); letter-spacing: 0.5px; }
-.sv .sv-x { position: absolute; top: 14px; right: 16px; width: 26px; height: 26px; padding: 0; border: 1px solid var(--sv-ink); background: var(--sv-paper); box-shadow: var(--sv-sh-btn); font: 500 13px var(--sv-sans); color: var(--sv-ink); }
+/* close: a quiet ×, never a box, so it never reads as a third answer beside accept and pass */
+.sv .sv-x { position: absolute; top: 14px; right: 16px; width: 26px; height: 26px; padding: 0; border: 0; background: none; box-shadow: none; font: 400 19px var(--sv-sans); color: var(--sv-ink2); cursor: pointer; }
+.sv .sv-x:hover { color: var(--sv-ink); }
+/* actions beside the name sit level with the ×, a hairline between them */
+.sv-ph:has(> .sv-pid .sv-pact) > .sv-x { top: 29px; }
+.sv-ph:has(> .sv-x) .sv-pact { padding-right: 16px; border-right: 1px solid var(--sv-line); }
+/* narrow: the actions drop to their own line under the name; the × keeps its corner */
+@media (max-width: 720px) {
+  .sv-ph:has(> .sv-x) .sv-pact { padding-right: 0; border-right: 0; }
+  .sv-ph:has(> .sv-pid .sv-pact) > .sv-x { top: 14px; }
+}
 .sv-tabs { display: flex; align-items: center; gap: 4px; padding: 0 22px 0 14px; min-height: 36px; }
 .sv .sv-tabs > button:not(.sv-btn) { font: 500 11.5px var(--sv-mono); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 8px 9px; color: var(--sv-ink2); }
 .sv .sv-tabs > button:not(.sv-btn):hover { color: var(--sv-ink); }
@@ -197,20 +211,19 @@
 .sv-soc svg { width: 13px; height: 13px; flex-shrink: 0; }
 a.sv-soc:hover { background: var(--sv-sel); }
 
-/* opportunities between you two: one row each; open shows why and the agents' log */
+/* opportunities between you two: one white row each; open shows why and the agents' turns */
 .sv-olist { display: grid; gap: 8px; }
-/* "Bob's agent and yours are still talking": their face, a line, your agent's square. */
-.sv-agtalk { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 13.5px; color: var(--sv-ink2); }
-.sv-agfaces { flex: none; display: flex; align-items: center; }
-.sv-agfaces .sv-mine { width: 20px; height: 20px; font-size: 8px; }
-.sv-agline { width: 14px; border-top: 1px dashed var(--sv-dim); margin: 0 3px; }
 .sv-orow { border: 1px solid var(--sv-ink); background: var(--sv-paper); overflow: hidden; }
-.sv .sv-orh { display: flex; gap: 12px; align-items: baseline; padding: 11px 14px; width: 100%; text-align: left; background: none; border: 0; }
+.sv-orh { padding: 11px 14px 12px; cursor: pointer; }
 .sv-orh:hover { background: var(--sv-tint); }
-.sv-orow.open .sv-orh { background: var(--sv-hover); }
-.sv-oh { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.45; }
-.sv-oc { font: 400 12px var(--sv-mono); color: var(--sv-dim); }
-.sv-olog { border-top: 1px solid var(--sv-line); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.sv .sv-otog { display: block; width: 100%; padding: 0; text-align: left; background: none; border: 0; }
+.sv-ost { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font: 400 11px var(--sv-mono); color: var(--sv-dim); }
+.sv-ost .sv-status { color: var(--sv-ink); }
+.sv-ost time { margin-left: auto; }
+.sv-oc { width: 10px; text-align: right; }
+.sv-oh { display: block; font: 600 14px/1.4 var(--sv-sans); }
+.sv-orow.closed .sv-oh { color: var(--sv-ink2); }
+.sv-olog { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 .sv-olog .sv-via { color: var(--sv-ink2); }
 /* the missed and not-a-fit rows fold under one line of text, never a box */
 .sv .sv-ofold { justify-self: start; background: none; border: 0; padding: 6px 0; font: 500 11px var(--sv-mono); color: var(--sv-ink2); cursor: pointer; }
@@ -336,26 +349,27 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-sum > .sv-h4:first-child { margin-top: 10px; }
 .sv-sum > h4.sv-h4:nth-of-type(4) { margin-top: 30px; }
 .sv-soc { padding: 6px 10px; }
-.sv-os { font: 400 11px var(--sv-mono); color: var(--sv-dim); white-space: nowrap; }
-.sv-dot { display: inline-block; width: 8px; height: 8px; border: 1px solid var(--sv-ink); background: var(--sv-talks); margin-right: 4px; vertical-align: 0; animation: sv-blink 1.4s ease-in-out infinite; }
 .sv-alh { font: 400 11px var(--sv-mono); color: var(--sv-ink2); }
 .sv-alh a { color: inherit; text-decoration: underline; }
-.sv-body p.sv-owhy { margin: 0 0 2px; font-size: 14px; line-height: 1.5; }
-/* the agent log: entries on a dashed timeline, mono like a log, no boxes.
-   your agent's turns hang off a filled square, theirs off a hollow one. */
-.sv-alog { position: relative; display: flex; flex-direction: column; gap: 14px; margin-top: 4px; padding-left: 18px; }
-.sv-alog::before { content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; border-left: 1px dashed var(--sv-edge); }
+.sv-body p.sv-owhy { margin: 0; font-size: 14px; line-height: 1.5; }
+/* who introduced you two: their face and name as text, then their note in their words */
+.sv-intro { display: flex; flex-direction: column; margin-top: 7px; }
+.sv-intro .sv-alh { display: flex; align-items: center; gap: 6px; }
+.sv-body p.sv-inote { margin: 0; padding: 6px 0 0 22px; font-size: 13.5px; line-height: 1.5; color: var(--sv-ink2); white-space: pre-line; }
+/* the agents' turns: a grey box, entries on a dashed line, never cut short.
+   your agent's turns hang off a black square, theirs off a white one. */
+.sv-alog { padding: 11px 13px 12px; border-radius: 3px; background: var(--sv-sel); }
+.sv-body .sv-alog p { margin: 0; }
+.sv-body .sv-alog p.lead { margin-bottom: 10px; font: 400 11px var(--sv-mono); color: var(--sv-ink2); }
+.sv-alog .rail { position: relative; display: flex; flex-direction: column; gap: 13px; padding-left: 19px; }
+.sv-alog .rail::before { content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; border-left: 1px dashed #b5b2a8; }
 .sv-alog .le { position: relative; }
-.sv-alog .le::before { content: ""; position: absolute; left: -18px; top: 3px; width: 7px; height: 7px; border: 1px solid var(--sv-ink); background: var(--sv-paper); }
+.sv-alog .le::before { content: ""; position: absolute; left: -19px; top: 4px; width: 7px; height: 7px; border: 1px solid var(--sv-ink); background: var(--sv-paper); }
 .sv-alog .le.own::before { background: var(--sv-ink); }
-.sv-alog .lh { display: flex; gap: 10px; align-items: baseline; font: 400 10.5px var(--sv-mono); letter-spacing: 0.06em; }
-.sv-alog .lw { color: var(--sv-ink); font-weight: 500; }
-.sv-alog .lw a { color: inherit; text-decoration: none; }
-.sv-alog .lw a:hover { text-decoration: underline; }
-.sv-alog .la { color: var(--sv-dim); text-transform: uppercase; letter-spacing: 0.14em; }
-.sv-alog time { margin-left: auto; color: var(--sv-dim); white-space: nowrap; }
-.sv-alog .lm { margin-top: 5px; font: 400 12.5px/1.65 var(--sv-mono); color: var(--sv-ink2); white-space: pre-wrap; word-break: break-word; }
-.sv-alog .le.own .lm { color: var(--sv-ink); }
+.sv-alog .lh { font: 400 11px/15px var(--sv-mono); color: var(--sv-ink); }
+.sv-alog .lh a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.sv-alog .lh time { color: var(--sv-dim); }
+.sv-alog .lm { margin-top: 4px; font: 400 13px/1.45 var(--sv-sans); color: var(--sv-ink); white-space: pre-wrap; word-break: break-word; }
 
 /* the chat tab before it opens: the warm box says when, accept and pass are its foot */
 .sv-well { flex: 1 0 auto; padding: 14px 16px 16px; background: var(--sv-well); border: 1px solid var(--sv-well-line); border-bottom: 0; border-radius: 4px 4px 0 0; }
@@ -473,10 +487,24 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-iagent { width: clamp(240px, 42%, 300px); }
 
 /* introduce: a page like home's, pairs on the left, what's running in a column beside them */
-.sv-intro-cols { display: grid; grid-template-columns: minmax(0, 1fr) 272px; align-items: start; }
 .sv-intro-pairs { min-width: 0; }
-.sv-intro-run { border-left: 1px solid var(--sv-line); align-self: stretch; }
-.sv-pairav { display: flex; gap: 4px; flex: none; align-self: flex-start; }
+/* Introduce's right window: what's running, scrolling under its heading, the privacy note at the foot. */
+.sv-runwin { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sv-runwin-list { flex: 1; min-height: 0; overflow-y: auto; }
+.sv-runwin .sv-run-foot { flex: none; border-top: 1px solid var(--sv-line); }
+/* A name or face on Introduce that opens the person on the right. */
+.sv .sv-whobtn { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; text-align: inherit; }
+.sv .sv-whobtn:not(.idk-face):hover { text-decoration: underline; }
+/* a pair card's names line: a small face before each name, so nothing needs a face column */
+.sv-pairnames { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 4px; line-height: 20px; }
+.sv-pairnames > b { display: flex; }
+.sv .sv-facename { display: inline-flex; align-items: center; gap: 6px; }
+.sv .sv-facename > :first-child { flex: none; }
+.sv .sv-facename:hover { text-decoration: none; }
+.sv .sv-facename:hover > span:not(.sv-notonindex) { text-decoration: underline; }
+/* someone not on Index yet: a mini ghost after their name */
+.sv .sv-notonindex { display: inline-flex; margin-left: -2px; color: var(--sv-dim); }
+.sv-pairswap { color: var(--sv-dim); }
 .sv-pair { padding: 14px 20px 16px; }
 .sv-pair .sv-blurb { margin: 3px 0 12px; line-height: 1.45; }
 .sv-pair-lab { display: flex; justify-content: space-between; margin-bottom: 4px; font: 700 10px var(--sv-mono); letter-spacing: 1.5px; text-transform: uppercase; color: var(--sv-dim); }
@@ -629,7 +657,8 @@ a.sv-soc:hover { background: var(--sv-sel); }
 
 /* ---------- button discipline ----------
    decide = orange box, do = outlined box, remove = red-text box, open = mono text ending in ›
-   (never boxed), leave = underlined text ending in ↗, quiet = .sv-link, choose = pills, close = .sv-x.
+   (never boxed), leave = underlined text ending in ↗, quiet = .sv-link, choose = pills, close = .sv-x
+   (a quiet unboxed ×, split from any actions beside it by a hairline).
    A row that opens a person is itself the link: its name underlines on hover. */
 .sv .sv-open { margin-left: auto; flex: none; background: none; border: 0; padding: 0; font: 500 11px var(--sv-mono); color: var(--sv-ink); white-space: nowrap; cursor: pointer; }
 .sv .sv-open:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -647,12 +676,21 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-page-col > button.pl-more:not(#_) { display: block; margin: 0; padding: 12px 20px; border: 0; box-shadow: none; background: none; font: 500 11px var(--sv-mono); color: var(--sv-ink2); text-decoration: underline; }
 .sv-page-col > button.pl-more:not(#_):hover { background: none; color: var(--sv-ink); }
 
-/* Home "in progress": one line with the faces your agent is talking with. */
+/* Home "in progress" rows: the agents' newest move, whole, and a link into its log. */
+.sv .sv-row-wrap { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.45; }
+.sv .sv-row-log { align-self: center; }
+.sv .sv-row-log[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 3px; }
+/* Folded, in progress is one line with the faces; the line opens the rows. */
 .sv-strip { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--sv-line); font-size: 13.5px; }
 .sv-strip-t { flex: 1; min-width: 0; }
 .sv-strip-go { cursor: pointer; }
 .sv-strip-go:hover { background: var(--sv-tint); }
 .sv-strip-go:hover .sv-strip-t { text-decoration: underline; text-underline-offset: 3px; }
+/* Faces are square tiles: a hairline at the edge so a light photo still reads as a tile, then a paper gap where they overlap. */
 .sv-stack { display: flex; flex: none; }
-.sv-stack > * { box-shadow: 0 0 0 2px var(--sv-paper); }
+.sv-stack > * { border-radius: 3px; box-shadow: 0 0 0 1px var(--sv-line), 0 0 0 3px var(--sv-paper); }
 .sv-stack > * + * { margin-left: -6px; }
+
+/* A page title's place mark (PlaceTitle): a black icon in front of the name. */
+.sv-place { display: inline-flex; align-items: center; gap: 8px; }
+.sv-place-ic { display: block; flex: none; color: #000; }

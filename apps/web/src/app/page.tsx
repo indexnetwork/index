@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
 
 import { useAuthContext } from "@/contexts/AuthContext";
-import { needsOnboarding } from "@/services/onboarding";
+import { firstRunFirst, needsOnboarding } from "@/services/onboarding";
 import { takePendingPairRedirect } from "@/lib/pending-pair";
 import { clearAfterFirstRun, readAfterFirstRun } from "@/lib/after-first-run";
 import DiscoverHome from "@/components/DiscoverHome";
@@ -33,8 +33,9 @@ function RootPage() {
   }, [afterFirstRun, navigate]);
 
   if (isAuthenticated) {
-    // Same durable gate as the Mac app: an unconfirmed profile reviews it first.
-    if (needsOnboarding(user)) return <Navigate to="/onboarding" replace />;
+    // Same durable gate as the Mac app: an unconfirmed profile reviews it first,
+    // unless an introduction is waiting on them; home shows it with accept and pass.
+    if (firstRunFirst(user)) return <Navigate to="/onboarding" replace />;
     // Onboarding ends here. Someone who signed up from a profile's "pair agents"
     // goes back to that profile, which finishes the pair.
     const pendingPairPath = takePendingPairRedirect();

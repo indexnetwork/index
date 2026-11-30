@@ -26,6 +26,8 @@ export interface NegotiationSummary {
   turnCount: number;
   createdAt: string;
   updatedAt: string;
+  /** The newest turn; null before the first. The list endpoint includes it. */
+  lastTurn?: Pick<NegotiationTurn, 'seatUserId' | 'action' | 'message' | 'createdAt'> | null;
   counterparty: {
     userId: string;
     intentId: string | null;

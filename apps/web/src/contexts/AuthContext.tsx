@@ -90,7 +90,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (browserTimezone && response.user.timezone !== browserTimezone) {
           authService.updateProfile({ timezone: browserTimezone })
             .then(updatedUser => {
-              setUser(updatedUser);
+              // Keep what only /auth/me says (a waiting introduction, pending
+              // consents); the profile update returns the user row alone.
+              setUser((prev: User | null) => (prev ? { ...prev, ...updatedUser } : updatedUser));
             })
             .catch(err => {
               logger.error('Failed to update timezone', { error: err });

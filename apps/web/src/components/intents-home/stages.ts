@@ -50,25 +50,26 @@ export const personKey = (item: RadarCardItem) => item.userId || item.peer?.user
 
 /**
  * Home's people counts, one per person across intents at their best stage:
- * who is waiting on you (less anyone you just accepted or passed on) and who
- * your agent is still talking with. Home and the sidebar both count this way.
+ * who is waiting on you (less anyone you just accepted or passed on), and who
+ * your agent is still talking with for any intent, even someone also waiting
+ * on you for another. Home and the sidebar both count this way.
  */
 export function countPeople(entriesByIntent: Record<string, Entry[]>, decided: Record<string, unknown> = {}) {
   const best = new Map<string, Stage>();
+  const talkingWith = new Set<string>();
   for (const entries of Object.values(entriesByIntent)) {
     for (const entry of entries) {
       const key = personKey(entry.item);
       const now = best.get(key);
       if (!now || RANK[entry.stage] < RANK[now]) best.set(key, entry.stage);
+      if (entry.stage === "talks") talkingWith.add(key);
     }
   }
   let waiting = 0;
-  let talking = 0;
   for (const [key, stage] of best) {
     if (stage === "awaiting" && !decided[key]) waiting++;
-    if (stage === "talks") talking++;
   }
-  return { waiting, talking };
+  return { waiting, talking: talkingWith.size };
 }
 
 export function intentRank(status?: string) {

@@ -198,3 +198,4 @@
 .idk-person { color: inherit; text-decoration: none; }
 .idk-person:hover { text-decoration: underline; }
 .idk-face { display: flex; }
+.idk-notonindex { display: inline-flex; vertical-align: -1px; color: #777; }

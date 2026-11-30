@@ -15,7 +15,7 @@ import { publishUserEvent, type UserEvent } from '../lib/user-events';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
-import { introducerDatabaseAdapter, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow } from '../adapters/introducer.database.adapter';
+import { introducerDatabaseAdapter, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction } from '../adapters/introducer.database.adapter';
 
 const logger = log.service.from('IntroducerService');
 
@@ -976,7 +976,12 @@ export class IntroducerService {
 
   // ─── after the agents ──────────────────────────────────────────────────────
 
-  /** The member said yes: tell the contact, as the introducer, once. */
+  /** The introduction still waiting on this user as the introduced contact, if any. */
+  async waitingIntroduction(userId: string): Promise<WaitingIntroduction | null> {
+    return this.adapter.waitingIntroduction(userId);
+  }
+
+  /** The agents agreed: tell the contact, as the introducer, once. The member's yes is not waited for. */
   private async outreach(): Promise<void> {
     for (const row of await this.adapter.outreachDue(20)) {
       try {
@@ -1019,23 +1024,34 @@ export class IntroducerService {
   // ─── reporting back ────────────────────────────────────────────────────────
 
   /**
-   * File a seat's note to the introducer: an opportunity event of type
-   * `report`. Once per seat, after its negotiation settled, and only when the
-   * seat owner's `introducerReports` setting is `note`. The introducer never
-   * learns which side sent it.
+   * Why this seat may not report on this opportunity now, or null when it may.
+   * The hosted agent asks before writing a note, so a seat that cannot send
+   * one costs no model run.
    *
    * @param opportunityId - The opportunity.
    * @param userId - The seat's owner.
-   * @param data - The event's data: `{ note }`.
+   * @returns The refusal, or null.
    */
-  async fileReport(opportunityId: string, userId: string, data: Record<string, unknown> | null): Promise<ReportResult> {
+  async reportRefusal(opportunityId: string, userId: string): Promise<{ error: string; status: number } | null> {
+    const checked = await this.checkReport(opportunityId, userId, null);
+    return 'error' in checked ? checked : null;
+  }
+
+  /**
+   * Every check a report passes, in the order a caller is told about them.
+   *
+   * @param note - The cleaned note, or null to check the seat alone.
+   * @returns The refusal, or the introducer to tell.
+   */
+  private async checkReport(opportunityId: string, userId: string, note: string | null): Promise<{ error: string; status: number } | { introducerUserId: string }> {
     const target = await this.adapter.reportTarget(opportunityId);
     if (!target || !target.actorIds.includes(userId)) return { error: 'Opportunity not found', status: 404 };
     if (!target.introducerUserId) return { error: 'Nobody introduced this pair, so there is nobody to report to', status: 409 };
     if (target.status === 'negotiating') return { error: 'Report once the negotiation has settled', status: 409 };
-    const note = typeof data?.note === 'string' ? data.note.replace(/\s+/g, ' ').trim() : '';
-    if (!note) return { error: 'data.note is required: one short line for the person who introduced you', status: 400 };
-    if (note.length > REPORT_NOTE_MAX) return { error: `data.note must be at most ${REPORT_NOTE_MAX} characters`, status: 400 };
+    if (note !== null) {
+      if (!note) return { error: 'data.note is required: one short line for the person who introduced you', status: 400 };
+      if (note.length > REPORT_NOTE_MAX) return { error: `data.note must be at most ${REPORT_NOTE_MAX} characters`, status: 400 };
+    }
 
     const setting = (await this.adapter.reportSettings([userId])).get(userId);
     if (setting !== 'note') {
@@ -1049,6 +1065,23 @@ export class IntroducerService {
     if (await this.adapter.hasReported(opportunityId, userId)) {
       return { error: 'You already reported on this introduction', status: 409 };
     }
+    return { introducerUserId: target.introducerUserId };
+  }
+
+  /**
+   * File a seat's note to the introducer: an opportunity event of type
+   * `report`. Once per seat, after its negotiation settled, and only when the
+   * seat owner's `introducerReports` setting is `note`. The introducer never
+   * learns which side sent it.
+   *
+   * @param opportunityId - The opportunity.
+   * @param userId - The seat's owner.
+   * @param data - The event's data: `{ note }`.
+   */
+  async fileReport(opportunityId: string, userId: string, data: Record<string, unknown> | null): Promise<ReportResult> {
+    const note = typeof data?.note === 'string' ? data.note.replace(/\s+/g, ' ').trim() : '';
+    const target = await this.checkReport(opportunityId, userId, note);
+    if ('error' in target) return target;
 
     let id: string;
     try {
@@ -1173,8 +1206,8 @@ function profileLinks(urls: string[]): { label: string; value: string }[] {
   return rows;
 }
 
-/** The first email the contact gets: from the person who introduced them, after the member said yes. */
-function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null }) {
+/** The first email the contact gets: from the person who introduced them, once the agents agreed. */
+function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null; memberSaidYes: boolean }) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const intro = oneLine(row.introducerName);
   const member = oneLine(row.memberName);
@@ -1184,12 +1217,14 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
   const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
   const url = escapeHtml(link);
   const work = row.memberIntent.trim() ? clip(row.memberIntent, 300) : '';
+  // "said yes" only when it is true at send time.
+  const yes = row.memberSaidYes ? `, and ${firstName(member)} said yes` : '';
   const contextHtml = row.context ? `<blockquote style="margin: 12px 0; padding-left: 12px; border-left: 3px solid #ddd;">${escapeHtml(row.context)}</blockquote>` : '';
   return {
     subject: `${intro} introduced you to ${member}`,
     html: `<div style="font-family: Arial, sans-serif;">
   <p>${escapeHtml(hello)}</p>
-  <p><strong>${escapeHtml(intro)}</strong> thinks you should meet <strong>${escapeHtml(member)}</strong>, and ${escapeHtml(firstName(member))} said yes.</p>
+  <p><strong>${escapeHtml(intro)}</strong> thinks you should meet <strong>${escapeHtml(member)}</strong>${escapeHtml(yes)}.</p>
   ${contextHtml}
   ${work ? `<p>${escapeHtml(firstName(member))} is working on: ${escapeHtml(work)}</p>` : ''}
   <p><a href="${url}">Sign in with this email to see it and reply</a></p>
@@ -1197,7 +1232,7 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
 </div>`,
     text: `${hello}
 
-${intro} thinks you should meet ${member}, and ${firstName(member)} said yes.
+${intro} thinks you should meet ${member}${yes}.
 ${row.context ? `\n"${row.context}"\n` : ''}${work ? `\n${firstName(member)} is working on: ${work}` : ''}
 
 Sign in with this email to see it and reply: ${link}

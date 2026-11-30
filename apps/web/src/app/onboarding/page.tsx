@@ -5,8 +5,12 @@ import { ProfileSettings } from "@/app/settings/page";
 import { Btn, Stage, Window } from "@/components/workbench/Workbench";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { needsOnboarding, onboardingService, type PublicProfileLookup } from "@/services/onboarding";
+import { clearAfterFirstRun, readAfterFirstRun } from "@/lib/after-first-run";
 
 type Step = "name" | "looking-up" | "review" | "how";
+
+/** Who they were introduced to and by, handed over by the page where they accepted. */
+interface Introduced { memberId: string; memberName: string; introducerName: string }
 
 const LOOKUP_LINES = ["looking you up…", "reading what's already public…", "almost there"];
 
@@ -24,9 +28,12 @@ const HOW_STEPS = [
 export default function OnboardingPage() {
   const navigate = useNavigate();
   const { user, isAuthenticated, isLoading, signOut } = useAuthContext();
+  const state = useLocation().state as { step?: Step; introduced?: Introduced } | null;
   // Coming back from the first intent (the step after these) lands on how-it-works.
-  const cameBack = (useLocation().state as { step?: Step } | null)?.step === "how";
-  const [step, setStep] = useState<Step>(cameBack ? "how" : "name");
+  const cameBack = state?.step === "how";
+  // Introduced to someone and just said yes: only the review, then the chat.
+  const introduced = state?.introduced ?? null;
+  const [step, setStep] = useState<Step>(cameBack ? "how" : introduced ? "review" : "name");
   // Once the review is confirmed, going back shows the saved profile, not the lookup's note.
   const [confirmed, setConfirmed] = useState(cameBack);
   const [moved, setMoved] = useState(cameBack);
@@ -58,6 +65,14 @@ export default function OnboardingPage() {
   let body;
   if (step === "looking-up") body = <LookingUp />;
   else if (step === "how") body = <HowItWorks onDone={() => navigate("/i/new", { replace: true })} onBack={() => setStep("review")} onSignOut={onSignOut} />;
+  else if (step === "review" && introduced) {
+    // The account already holds what was found when they were introduced: no lookup, no step back.
+    body = <ProfileSettings firstRun={{ lookup: null, name: user?.name ?? "", introduced, onDone: () => {
+      const next = readAfterFirstRun() ?? `/u/${introduced.memberId}`;
+      clearAfterFirstRun();
+      navigate(next, { replace: true });
+    } }} />;
+  }
   else if (step === "review") body = <ProfileSettings firstRun={{ lookup, name, returning: confirmed, onBack: () => setStep("name"), onDone: () => { setConfirmed(true); setStep("how"); } }} />;
   else {
     body = (

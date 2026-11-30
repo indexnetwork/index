@@ -88,6 +88,14 @@ export interface IntroductionRow {
   b: { userId: string; name: string; avatar: string | null; intentText: string };
 }
 
+/** An introduction still waiting on the contact it was made to: they haven't said yes or pass. */
+export interface WaitingIntroduction {
+  opportunityId: string;
+  memberId: string;
+  memberName: string;
+  introducerName: string;
+}
+
 /** An introduction a member said yes to, whose contact has not heard yet. */
 export interface OutreachRow {
   opportunityId: string;
@@ -96,11 +104,13 @@ export interface OutreachRow {
   /** The seat's own name (`users.name`), never the introducer's address-book label. */
   seatName: string | null;
   introducerName: string;
-  /** The member who said yes; the email's link signs in straight to them. */
+  /** The member the contact was paired with; the email's link signs in straight to them. */
   memberId: string;
   memberName: string;
   memberIntent: string;
   context: string;
+  /** The member already said yes when the email went out. */
+  memberSaidYes: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -923,15 +933,17 @@ export class IntroducerDatabaseAdapter {
    */
   async judgeInput(proposalId: string, email: string): Promise<{
     introducer: { name: string; intro: string | null; intents: string[] };
-    member: { name: string; intro: string | null; intent: string };
+    member: { name: string; intro: string | null; intent: string; network: string };
     contact: { name: string; headline: string; socials: string[] };
   } | null> {
     const result = await db.execute(sql`
       select iu.id as introducer_id, iu.name as introducer_name, iu.intro as introducer_intro,
              mu.name as member_name, mu.intro as member_intro,
              case when i.is_private then null else coalesce(nullif(i.summary, ''), i.payload) end as intent_text,
-             g.id as ghost_id, g.name as ghost_name, g.intro as ghost_intro
+             g.id as ghost_id, g.name as ghost_name, g.intro as ghost_intro,
+             n.title as network_title
       from opportunity_proposals p
+      join networks n on n.id = p.network_id
       join intents i on i.id = p.intent_id
       join users mu on mu.id = i.user_id
       join users iu on iu.id = p.introducer_user_id
@@ -956,7 +968,7 @@ export class IntroducerDatabaseAdapter {
         name: String(row.introducer_name), intro: (row.introducer_intro as string | null) ?? null,
         intents: rowsOf(introducerIntents).map((r) => String(r.text)).filter(Boolean),
       },
-      member: { name: String(row.member_name), intro: (row.member_intro as string | null) ?? null, intent: String(row.intent_text) },
+      member: { name: String(row.member_name), intro: (row.member_intro as string | null) ?? null, intent: String(row.intent_text), network: String(row.network_title ?? '') },
       contact: { name: String(row.ghost_name), headline: String(row.ghost_intro ?? ''), socials: socials.map((s) => s.value) },
     };
   }
@@ -1069,19 +1081,22 @@ export class IntroducerDatabaseAdapter {
              intro.name as introducer_name, mu.id as member_id, mu.name as member_name,
              -- An intent made private after the member said yes is never emailed.
              case when mi.is_private then '' else coalesce(nullif(mi.summary, ''), mi.payload) end as member_intent,
-             coalesce(o.metadata->'introducer'->>'context', '') as context
+             coalesce(o.metadata->'introducer'->>'context', '') as context,
+             exists (
+               select 1 from opportunity_events e
+               where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
+             ) as member_said_yes
       from opportunity_proposals s
       join opportunities o on o.id = s.opportunity_id
       join users seat on seat.id = s.actors->1->>'userId' and not seat.email_verified and seat.deleted_at is null
       join users intro on intro.id = s.introducer_user_id
       join intents mi on mi.id = s.intent_id
       join users mu on mu.id = mi.user_id
+      -- Sent once the agents agree; the member's yes is not waited for.
+      -- A pass or an expiry before the cron runs is never emailed.
       where s.status = 'opened'
+        and o.status = 'pending'
         and o.metadata->>'introOutreachAt' is null
-        and exists (
-          select 1 from opportunity_events e
-          where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
-        )
       limit ${limit}
     `);
     return rowsOf(result).map((r) => ({
@@ -1094,7 +1109,40 @@ export class IntroducerDatabaseAdapter {
       memberName: String(r.member_name),
       memberIntent: String(r.member_intent),
       context: String(r.context),
+      memberSaidYes: r.member_said_yes === true,
     }));
+  }
+
+  /**
+   * The newest introduction waiting on this user as the introduced contact:
+   * they sit on it `via` an introducer, the agents agreed, and they haven't
+   * answered. Null when there is none.
+   */
+  async waitingIntroduction(userId: string): Promise<WaitingIntroduction | null> {
+    const [r] = rowsOf(await db.execute(sql`
+      select o.id as opportunity_id, mu.id as member_id, mu.name as member_name, iu.name as introducer_name
+      from opportunities o
+      cross join lateral jsonb_array_elements(o.actors) me
+      cross join lateral jsonb_array_elements(o.actors) other
+      join users mu on mu.id = other->>'userId' and mu.deleted_at is null
+      join users iu on iu.id = me->>'via'
+      where me->>'userId' = ${userId} and me ? 'via'
+        and other->>'userId' <> ${userId} and other->>'role' = 'party'
+        and o.status = 'pending'
+        and not exists (
+          select 1 from opportunity_events e
+          where e.opportunity_id = o.id and e.actor_user_id = ${userId} and e.type in ('committed', 'declined')
+        )
+      order by o.updated_at desc
+      limit 1
+    `));
+    if (!r) return null;
+    return {
+      opportunityId: String(r.opportunity_id),
+      memberId: String(r.member_id),
+      memberName: String(r.member_name ?? ''),
+      introducerName: String(r.introducer_name ?? ''),
+    };
   }
 
   async markOpportunity(opportunityId: string, key: 'introOutreachAt'): Promise<void> {
@@ -1142,18 +1190,19 @@ export class IntroducerDatabaseAdapter {
   }
 
   /**
-   * What each person lets their introducers learn. A person with no setting,
-   * including a contact who has not signed up, shares the status.
+   * What each person lets their introducers learn. A person with no setting
+   * shares the status and a note: their agent writes one when the talks settle.
+   * A contact who has not signed up has no agent of their own to write it.
    */
   async reportSettings(userIds: string[]): Promise<Map<string, IntroducerReportSetting>> {
-    const settings = new Map<string, IntroducerReportSetting>(userIds.map((id) => [id, 'status']));
+    const settings = new Map<string, IntroducerReportSetting>(userIds.map((id) => [id, 'note']));
     if (!userIds.length) return settings;
     const rows = await db.select({ userId: schema.userNotificationSettings.userId, preferences: schema.userNotificationSettings.preferences })
       .from(schema.userNotificationSettings)
       .where(inArray(schema.userNotificationSettings.userId, userIds));
     for (const row of rows) {
       const value = (row.preferences as { introducerReports?: unknown } | null)?.introducerReports;
-      if (value === 'note' || value === 'none') settings.set(row.userId, value);
+      if (value === 'status' || value === 'none') settings.set(row.userId, value);
     }
     return settings;
   }

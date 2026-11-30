@@ -6,6 +6,7 @@ import type { AuthenticatedUser } from '../guards/auth.guard';
 import { userService } from '../services/user.service';
 import { consentService } from '../services/consent.service';
 import { onboardingService } from '../services/onboarding.service';
+import { introducerService } from '../services/introducer.service';
 import { log } from '../lib/log';
 import { emailPasswordEnabled } from '../lib/betterauth/betterauth';
 
@@ -93,11 +94,21 @@ export class AuthController {
 
     const { hasProfile: _hasProfile, notificationPreferences, ...userFields } = fullUser;
     const pendingConsents = await consentService.pending(user.id);
+    // Someone introduced through Introduce, not set up yet: the app takes them
+    // to the introduction first, not to first run.
+    const introduction = (fullUser.onboarding as { profileConfirmedAt?: string } | null | undefined)?.profileConfirmedAt
+      ? null
+      // Never what stops the app loading: without it they just get first run.
+      : await introducerService.waitingIntroduction(user.id).catch((error) => {
+        logger.error('Waiting introduction lookup failed', { userId: user.id, error: String(error) });
+        return null;
+      });
     return Response.json({
       user: {
         ...userFields,
         notificationPreferences,
         pendingConsents,
+        introduction,
       },
       features: {
         // Legacy shipped-mac-client compat: older mac builds hide the agent

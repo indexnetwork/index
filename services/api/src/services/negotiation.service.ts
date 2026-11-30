@@ -40,7 +40,7 @@ export class NegotiationService {
    */
   async list(
     userId: string,
-    options: { intentId?: string; open?: boolean; counterpartyUserId?: string; limit?: number; offset?: number } = {},
+    options: { intentId?: string; open?: boolean; counterpartyUserId?: string; limit?: number; offset?: number; withLastTurn?: boolean } = {},
   ): Promise<NegotiationView[]> {
     return this.negotiations.listForUser(userId, options);
   }

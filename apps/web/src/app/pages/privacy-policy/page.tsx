@@ -79,6 +79,79 @@ export const SECTIONS: LegalSection[] = [
     ),
   },
   {
+    id: "google-user-data",
+    title: "google user data",
+    body: (
+      <>
+        <p>
+          Index uses Google in two places. Each asks for its own permission on
+          Google&apos;s consent screen, and the second one is optional.
+        </p>
+        <ul className="legal-list">
+          <li>
+            <strong>Sign in with Google</strong> — we receive your name, email
+            address, and profile picture. We use them to create your account and
+            sign you in.
+          </li>
+          <li>
+            <strong>Your Google Contacts, on Introduce</strong> — only if you
+            click connect on the Introduce page. With your permission we read the
+            names, email addresses, organizations, job titles, and photos of
+            your saved contacts and of your &ldquo;other contacts&rdquo; (people
+            Google lists because you emailed them). We read them again once a
+            day while you stay connected.
+          </li>
+        </ul>
+        <p>We use your contacts only to run Introduce for you:</p>
+        <ul className="legal-list">
+          <li>
+            We compare each contact with intents from members of networks you
+            belong to, and show you who could help whom. Only you see these
+            suggestions.
+          </li>
+          <li>
+            To know who a contact is, we send their name, email address, and
+            organization to Parallel Web Systems, which searches public web
+            pages for that person&apos;s public profile. To check a suggestion
+            fits, we send the contact&apos;s name, organization, title, and
+            that public profile to AI models through OpenRouter.
+          </li>
+          <li>
+            When you choose to open an introduction, the member on the other side
+            sees the person you introduced, and we email that person once, in
+            your name, to tell them about it. Nobody is contacted unless you open
+            the introduction.
+          </li>
+        </ul>
+        <p>
+          We do not sell Google user data, use it for advertising, or use it to
+          train AI or machine learning models. Our staff do not read it unless
+          you ask us to, it is needed for security, or the law requires it.
+          Index&apos;s use and transfer of information received from Google APIs
+          adheres to the{" "}
+          <a href="https://developers.google.com/terms/api-services-user-data-policy">
+            Google API Services User Data Policy
+          </a>
+          , including the Limited Use requirements.
+        </p>
+        <p>
+          On Introduce you can remove a single contact, or delete all imported
+          contacts and the suggestions made from them; nothing is read from
+          Google again until you import again. You can withdraw Index&apos;s
+          access at any time at{" "}
+          <a href="https://myaccount.google.com/permissions">
+            myaccount.google.com/permissions
+          </a>
+          . Deleting your Index account deletes your imported contacts. The
+          public profile found for a contact is kept apart from your contact
+          list, so the same person isn&apos;t searched for twice; email{" "}
+          <a href="mailto:hello@index.network">hello@index.network</a> and we
+          delete it.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "legal-bases",
     title: "legal bases (gdpr)",
     body: (
@@ -118,6 +191,12 @@ export const SECTIONS: LegalSection[] = [
             <strong>Matching</strong> — OpenRouter, which receives intent text
             so we can compute embeddings and find relevant people. It does not
             receive your password or your agent conversation.
+          </li>
+          <li>
+            <strong>Research</strong> — Parallel Web Systems, which receives the
+            name, email address, and organization of a Google contact you
+            imported on Introduce, so it can find that person&apos;s public
+            profile. See google user data.
           </li>
           <li>
             <strong>Other members</strong> — people in a network you join can

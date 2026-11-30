@@ -1,18 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import UserAvatar from "@/components/UserAvatar";
 import NegotiationConversation from "@/components/NegotiationConversation";
 import { Placeholder } from "@/components/ui/Placeholder";
-import { useNetworks, useOpportunities, useUsers } from "@/contexts/APIContext";
+import { useNetworks, useOpportunities } from "@/contexts/APIContext";
+import { useProfile } from "@/components/intents-home/useProfile";
 import { useConversation } from "@/contexts/ConversationContext";
-import { useIntentsData } from "@/contexts/IntentsDataContext";
 import { radarBucketForOpportunity } from "@/lib/radar-buckets";
 import { networkPath } from "@/lib/network-path";
 import { resolveSocials } from "@/lib/socials";
 import { SOCIAL_ICONS } from "@/components/SocialIcons";
 import type { OpportunityLifecycleStatus, RadarCardItem } from "@/services/opportunities";
-import { intentLabel } from "@/components/intents-home/stages";
 
 export type PersonTab = "summary" | "chat";
 
@@ -24,33 +23,6 @@ export interface PanePerson {
   notOnIndex?: boolean;
   /** Used for the avatar's colour when there is no user yet. */
   fallbackId?: string;
-}
-
-interface Profile {
-  username?: string | null;
-  intro?: string | null;
-  location?: string | null;
-  socials?: Array<{ label: string; value: string }> | null;
-}
-
-/** Profiles once loaded, so the header and the summary don't each fetch one. */
-const profileCache = new Map<string, Promise<Profile>>();
-function useProfile(userId?: string): Profile | null {
-  const users = useUsers();
-  const [state, setState] = useState<{ id: string; profile: Profile } | null>(null);
-  useEffect(() => {
-    if (!userId) return;
-    let active = true;
-    let pending = profileCache.get(userId);
-    if (!pending) {
-      pending = users.getUserProfile(userId).then((p) => p as Profile);
-      pending.catch(() => profileCache.delete(userId));
-      profileCache.set(userId, pending);
-    }
-    pending.then((profile) => { if (active) setState({ id: userId, profile }); }).catch(() => {});
-    return () => { active = false; };
-  }, [userId, users]);
-  return state && state.id === userId ? state.profile : null;
 }
 
 /**
@@ -101,7 +73,7 @@ export function PersonHead({ person, handle, location, linked = true, actions, o
  * profile and every opportunity between you two; chat is the conversation in
  * a warm box joined to its composer.
  */
-export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, linked, summary, foot, chat }: {
+export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, linked, summary, actions, foot, chat }: {
   person: PanePerson;
   tab: PersonTab;
   onTab: (tab: PersonTab) => void;
@@ -113,6 +85,8 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
   /** Photo and name open their profile (off on the profile itself). */
   linked?: boolean;
   summary: ReactNode;
+  /** Top right, beside the name: accept and pass while it's waiting on you. */
+  actions?: ReactNode;
   foot?: ReactNode;
   chat: ReactNode;
 }) {
@@ -125,7 +99,7 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
 
   return (
     <div className="sv-person" aria-label={`you and ${first}`}>
-      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} location={profile?.location} linked={linked} onClose={onClose}>
+      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} location={profile?.location} linked={linked} actions={actions} onClose={onClose}>
         <div className="sv-tabs" role="tablist" aria-label={`${first}: summary or chat`}>
           <button type="button" role="tab" data-sv-key="tab-summary" aria-current={!showChat} onClick={() => onTab("summary")}>summary</button>
           <button type="button" role="tab" data-sv-key="tab-chat" aria-current={showChat} onClick={() => onTab("chat")}>
@@ -136,7 +110,7 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
 
       {chatOpened && !chatOff && <div className="sv-chat" role="tabpanel" hidden={!showChat}>{chat}</div>}
       {showChat && chatOff && (
-        // Not open yet: the same warm box, saying when it opens, with accept and pass as its foot.
+        // Not open yet: the same warm box, saying when it opens.
         <div className="sv-chat" role="tabpanel">
           <div className="sv-well"><div className="sv-wait">{chatOff}</div></div>
           {foot && <div className="sv-wellbar">{foot}</div>}
@@ -181,41 +155,74 @@ const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact"
 
 const shortDate = (iso?: string) => iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toLowerCase() : "";
 
+type Introducer = NonNullable<RadarCardItem["introducer"]>;
+
+/** Who introduced you two, as a line of text with their face; their note to both of you sits under it. */
+function IntroducedBy({ introducer, note = true }: { introducer: Introducer; note?: boolean }) {
+  return (
+    <div className="sv-intro">
+      <div className="sv-alh">
+        <UserAvatar id={introducer.userId} name={introducer.name} avatar={introducer.avatar} size={16} />
+        <span><Link to={`/u/${introducer.userId}`} onClick={(e) => e.stopPropagation()}>{introducer.name.split(" ")[0]}</Link> introduced you</span>
+      </div>
+      {note && introducer.context && <p className="sv-inote">{introducer.context}</p>}
+    </div>
+  );
+}
+
 /**
  * The summary: bio, elsewhere, networks you share, then every opportunity
- * between you two as a row (headline · status ›). The one this pane opened
- * for starts open, showing why your agent found them and the agents' log.
+ * between you two as a row: status and date, headline, who introduced you.
+ * Every row starts closed; opening one adds their note, why your agent found
+ * them and the agents' turns.
  */
-export function PersonSummary({ userId, name, avatar, focusId, why, intentId, none, fresh }: {
+export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, fresh, introducer, onAwaiting }: {
   userId?: string;
-  /** Their name and photo, for the note that their agent and yours are talking. */
-  name?: string;
-  avatar?: string | null;
-  /** The opportunity this pane is for: its row starts open. */
+  /** Not on Index yet: their opportunities show, a profile doesn't. */
+  notOnIndex?: boolean;
+  /** The opportunity this pane is for: it gets `why`, and isn't folded away. */
   focusId?: string;
-  /** Why your agent surfaced them, for the focused row (or on its own when there's no user yet). */
+  /** An opportunity whose agent log starts unfolded, scrolled into view. */
+  openId?: string;
+  /** Why your agent surfaced them, for the focusId row (or on its own when there's no row). */
   why?: string;
-  intentId?: string;
   /** What "opportunities" says when there's nothing between you two yet. */
   none?: ReactNode;
   /** Skip the cached opportunities, e.g. right after pairing. */
   fresh?: boolean;
+  /** Who introduced you two, shown on its own when there's no user to list opportunities for. */
+  introducer?: Introducer;
+  /** Told which opportunities with this person are waiting on you, once they load and whenever that changes. */
+  onAwaiting?: (items: RadarCardItem[], userId: string) => void;
 }) {
-  const profile = useProfile(userId);
+  const profileId = notOnIndex ? undefined : userId;
+  const profile = useProfile(profileId);
   const networksApi = useNetworks();
   const opportunitiesApi = useOpportunities();
   const { conversations } = useConversation();
-  const { intents } = useIntentsData();
   const [nets, setNets] = useState<{ id: string; list: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }> } | null>(null);
   const [opps, setOpps] = useState<{ id: string; list: RadarCardItem[] } | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  /** The row clicked open, if any. */
+  const [open, setOpen] = useState<string | null>(openId ?? null);
+  // Asked for again (an "agent log" link on Home), it unfolds again.
+  const [askedId, setAskedId] = useState(openId);
+  if (openId !== askedId) {
+    setAskedId(openId);
+    if (openId) setOpen(openId);
+  }
+  // The asked-for log comes into view once its row is on screen.
+  const scrolled = useRef<string | null>(null);
+  const showAsked = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !openId || scrolled.current === openId) return;
+    scrolled.current = openId;
+    node.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [openId]);
   /** Closed rows folded or not, for whose pane; another person's starts from the default. */
   const [fold, setFold] = useState<{ id: string; open: boolean } | null>(null);
 
   useEffect(() => {
     if (!userId) return;
     let active = true;
-    networksApi.getSharedNetworks(userId).then((list) => { if (active) setNets({ id: userId, list }); }).catch(() => { if (active) setNets({ id: userId, list: [] }); });
     // Rows come first from stored cards, blank where none is written yet; writing
     // those up takes seconds, so the effect below fills in the ones on screen.
     opportunitiesApi.getRadarView({ peerUserId: userId, statuses: PAIR_STATUSES, noCache: fresh, presentation: "skeleton" })
@@ -223,24 +230,32 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
       .then((res) => { if (active) setOpps({ id: userId, list: res.items }); })
       .catch(() => { if (active) setOpps({ id: userId, list: [] }); });
     return () => { active = false; };
-  }, [userId, networksApi, opportunitiesApi, fresh]);
+  }, [userId, opportunitiesApi, fresh]);
 
-  const shared = nets && nets.id === userId ? nets.list : null;
+  useEffect(() => {
+    if (!profileId) return;
+    let active = true;
+    networksApi.getSharedNetworks(profileId).then((list) => { if (active) setNets({ id: profileId, list }); }).catch(() => { if (active) setNets({ id: profileId, list: [] }); });
+    return () => { active = false; };
+  }, [profileId, networksApi]);
+
+  const shared = nets && nets.id === profileId ? nets.list : null;
   const list = opps && opps.id === userId ? opps.list : null;
   const socials = resolveSocials(profile?.socials ?? []);
   const hasChat = !!userId && conversations.some((conv) => (conv.participants ?? []).some((p) => p.participantType === "user" && p.participantId === userId));
-  const intentTitle = intentLabel(intents.find((intent) => intent.id === intentId));
   // Live rows first; missed and not-a-fit ones fold under one line, unless the
   // one this pane is for is among them. Sorting is stable, so each group keeps
   // the server's most-recently-changed-first order.
   const rows = (list ?? []).map((item) => ({ item, status: statusOf(item, hasChat) }))
     .sort((a, b) => STATUS_RANK[a.status.cls] - STATUS_RANK[b.status.cls]);
+  // The page around this pane puts accept and pass under the ones waiting on you.
+  useEffect(() => {
+    if (!list || !userId || !onAwaiting) return;
+    onAwaiting(list.filter((item) => statusOf(item, hasChat).cls === "waiting"), userId);
+  }, [list, userId, hasChat, onAwaiting]);
   const live = rows.filter((row) => row.status.cls !== "paused");
   const closed = rows.filter((row) => row.status.cls === "paused");
   const showClosed = fold && fold.id === userId ? fold.open : closed.some((row) => row.item.opportunityId === focusId);
-  // Everything live is still between the agents: say who is talking, before the rows.
-  const talking = !!userId && live.length > 0 && live.every((row) => row.status.cls === "talks");
-  const first = name?.split(" ")[0];
 
   // Write up the blank rows on screen: live ones at once, closed ones only once
   // unfolded, so a pair with dozens of missed rows doesn't write them all. Each
@@ -267,18 +282,21 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
     const headline = item.headline || item.mainText;
     const reason = item.opportunityId === focusId && why ? why : (item.personalizedSummary || (item.mainText !== headline ? item.mainText : ""));
     return (
-      <div key={item.opportunityId} className={`sv-orow${isOpen ? " open" : ""}`}>
-        <button type="button" className="sv-orh" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : item.opportunityId)}>
-          <span className="sv-oh">{headline || (item.presentationPending ? <Placeholder.Text lines={1} label="writing this up" style={{ width: "70%" }} /> : "an opportunity")}</span>
-          <span className="sv-os">{status.cls === "talks" && item.opportunityId === focusId && <span className="sv-dot" />}{status.label}</span>
-          <span className="sv-oc">{isOpen ? "▾" : "›"}</span>
-        </button>
+      <div key={item.opportunityId} ref={item.opportunityId === openId ? showAsked : undefined} className={`sv-orow${isOpen ? " open" : ""}${status.cls === "paused" ? " closed" : ""}`}>
+        {/* The whole head toggles; the button is what the keyboard reaches, and a link can't sit inside it. */}
+        <div className="sv-orh" onClick={() => setOpen(isOpen ? null : item.opportunityId)}>
+          <button type="button" className="sv-otog" aria-expanded={isOpen}>
+            <span className="sv-ost">
+              <span className={`sv-status ${status.cls}`}>{status.label}</span>
+              <time dateTime={item.createdAt}>{shortDate(item.createdAt)}</time>
+              <span className="sv-oc" aria-hidden>{isOpen ? "▾" : "›"}</span>
+            </span>
+            <span className="sv-oh">{headline || (item.presentationPending ? <Placeholder.Text lines={1} label="writing this up" style={{ width: "70%" }} /> : "an opportunity")}</span>
+          </button>
+          {item.introducer && <IntroducedBy introducer={item.introducer} note={isOpen} />}
+        </div>
         {isOpen && (
           <div className="sv-olog">
-            <div className="sv-alh">
-              {item.opportunityId === focusId && intentTitle ? <>for <Link to={`/i/${intentId}`}>{intentTitle}</Link></> : item.mutualIntentsLabel}
-              {item.createdAt && ` · ${shortDate(item.createdAt)}`}
-            </div>
             {reason && <p className="sv-owhy">{reason}</p>}
             <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />
           </div>
@@ -289,7 +307,7 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
 
   return (
     <>
-      {userId && (
+      {profileId && (
         <>
           <h4 className="sv-h4">bio</h4>
           {profile ? (profile.intro ? <p>{profile.intro}</p> : <p className="sv-dimp">no bio yet.</p>) : <Placeholder.Text lines={2} label="loading bio" />}
@@ -317,16 +335,7 @@ export function PersonSummary({ userId, name, avatar, focusId, why, intentId, no
       )}
 
       <h4 className="sv-h4">opportunities</h4>
-      {talking && (
-        <div className="sv-agtalk">
-          <span className="sv-agfaces" aria-hidden>
-            <UserAvatar id={userId} name={name ?? ""} avatar={avatar ?? null} size={20} />
-            <span className="sv-agline" />
-            <span className="sv-mine">ix</span>
-          </span>
-          <span>{first ? `${first}'s agent and yours are` : "your agents are"} still talking. chat opens here once you both accept.</span>
-        </div>
-      )}
+      {!userId && introducer && <IntroducedBy introducer={introducer} />}
       {!userId ? (
         why ? <p>{why}</p> : <p className="sv-dimp">I&apos;m still writing this up.</p>
       ) : !list ? (

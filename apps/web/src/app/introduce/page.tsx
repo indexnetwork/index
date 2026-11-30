@@ -1,10 +1,15 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, Navigate, useNavigate } from "react-router";
+import { Ghost } from "lucide-react";
 
 import PageHead from "@/components/intents-home/PageHead";
-import { ListHead, PageView } from "@/components/intents-home/SplitView";
+import { ListHead, PageView, PlaceTitle } from "@/components/intents-home/SplitView";
 import { useUndo } from "@/components/intents-home/undo";
-import { useInAppFrame } from "@/components/intents-home/appFrameContext";
+import { InAppFrameContext, useInAppFrame, useRightSlot } from "@/components/intents-home/appFrameContext";
+import { PersonPane, PersonSummary, type PersonTab } from "@/components/intents-home/PersonPane";
+import { useProfile } from "@/components/intents-home/useProfile";
+import ChatView from "@/components/chat/ChatView";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import UserAvatar from "@/components/UserAvatar";
 import IntroducePersonPicker from "@/components/IntroducePersonPicker";
@@ -78,7 +83,7 @@ function Running({ runs, opening, freshId }: { runs: IntroductionProgress[]; ope
               <span className="p">{first(r.a.name)} ⇄ {first(r.b.name)}</span>
               <span className={`pl-status ${PHASE[r.phase].cls}`}>{PHASE[r.phase].label}</span>
               <span className="t">{since(r.createdAt)}</span>
-              {r.reports.map((n) => <span key={n.at} className="note">“{n.note}”</span>)}
+              {r.reports.map((n) => <span key={n.at} className="note">{n.note}</span>)}
             </li>
           ))}
         </ul>
@@ -149,7 +154,6 @@ function ProposalCard({ proposal, onOpen, onSkip, onNever }: {
           </PersonLink>
           <div style={{ minWidth: 0 }}>
             <div className="idk-line" title={proposal.member.intentText}><b><PersonLink userId={proposal.member.userId} name={proposal.member.name}>{first(proposal.member.name)}</PersonLink></b> {proposal.member.line}</div>
-            <small>{proposal.networkTitle}</small>
           </div>
         </div>
         <div className="idk-link">⇄</div>
@@ -158,8 +162,7 @@ function ProposalCard({ proposal, onOpen, onSkip, onNever }: {
             <UserAvatar id={proposal.contact.id} name={proposal.contact.name} avatar={proposal.contact.avatar} size={30} />
           </PersonLink>
           <div style={{ minWidth: 0 }}>
-            <div className="idk-line" title={proposal.contact.detail ?? undefined}><b><PersonLink userId={proposal.contact.ghostUserId} name={proposal.contact.name}>{first(proposal.contact.name)}</PersonLink></b> {proposal.contact.line}</div>
-            <small>your contact<span className="idk-tag dash">not on Index</span></small>
+            <div className="idk-line" title={proposal.contact.detail ?? undefined}><b><PersonLink userId={proposal.contact.ghostUserId} name={proposal.contact.name}>{first(proposal.contact.name)}</PersonLink></b> <span className="idk-notonindex" title="not on Index" aria-label="not on Index" role="img"><Ghost size={12} strokeWidth={2} aria-hidden /></span> {proposal.contact.line}</div>
           </div>
         </div>
       </div>
@@ -197,17 +200,45 @@ function ProposalCard({ proposal, onOpen, onSkip, onNever }: {
   );
 }
 
-/** Both faces side by side: the member's, and your contact's photo or the default face. */
-function PairFace({ proposal, size = 36 }: { proposal: OpportunityProposal; size?: number }) {
+/** Someone on a pair or a running intro, opened on the right like a person on home. */
+interface SidePerson {
+  /** Who this is, so the same person isn't opened twice. */
+  key: string;
+  userId: string | null;
+  name: string;
+  avatar: string | null;
+  /** Seeds the avatar's colour when there's no user. */
+  avatarId: string;
+  /** Known from the pair; otherwise read from their profile. */
+  notOnIndex?: boolean;
+  /** What this page knows about them, on top of their summary. */
+  about?: { label: string; text: string };
+}
+
+const memberSide = (p: OpportunityProposal): SidePerson => ({
+  key: `u:${p.member.userId}`, userId: p.member.userId, name: p.member.name, avatar: p.member.avatar, avatarId: p.member.userId,
+  notOnIndex: false, about: { label: "looking for", text: p.member.intentText || p.member.line },
+});
+
+const contactSide = (p: OpportunityProposal): SidePerson => ({
+  key: p.contact.ghostUserId ? `u:${p.contact.ghostUserId}` : `c:${p.contact.id}`,
+  userId: p.contact.ghostUserId, name: p.contact.name, avatar: p.contact.avatar, avatarId: p.contact.id,
+  notOnIndex: true, about: { label: "your contact", text: p.contact.detail || p.contact.line },
+});
+
+/** A name or face that opens that person on the right. */
+function Opens({ who, onPerson, className = "sv-whobtn", children }: { who: SidePerson; onPerson: (who: SidePerson) => void; className?: string; children: ReactNode }) {
+  return <button type="button" className={className} title={`open ${who.name}`} onClick={() => onPerson(who)}>{children}</button>;
+}
+
+/** A face and the name beside it, as one button that opens that person on the right. */
+function FaceName({ who, onPerson }: { who: SidePerson; onPerson: (who: SidePerson) => void }) {
   return (
-    <div className="sv-pairav">
-      <PersonLink userId={proposal.member.userId} name={proposal.member.name} className="idk-face">
-        <UserAvatar id={proposal.member.userId} name={proposal.member.name} avatar={proposal.member.avatar} size={size} />
-      </PersonLink>
-      <PersonLink userId={proposal.contact.ghostUserId} name={proposal.contact.name} className="idk-face">
-        <UserAvatar id={proposal.contact.id} name={proposal.contact.name} avatar={proposal.contact.avatar} size={size} />
-      </PersonLink>
-    </div>
+    <Opens who={who} onPerson={onPerson} className="sv-whobtn sv-facename">
+      <UserAvatar id={who.avatarId} name={who.name} avatar={who.avatar} size={20} />
+      <span>{who.name}</span>
+      {who.notOnIndex && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"><Ghost size={12} strokeWidth={2} aria-hidden /></span>}
+    </Opens>
   );
 }
 
@@ -218,8 +249,10 @@ const lc = (text: string) => {
 };
 
 /** A pair, drawn like home's cards: who and who, the intro you'll send, wake or skip. */
-function PairCard({ proposal, onOpen, onSkip, onNever }: {
+function PairCard({ proposal, onOpen, onSkip, onNever, onPerson }: {
   proposal: OpportunityProposal;
+  /** A name or face opens that person on the right. */
+  onPerson: (who: SidePerson) => void;
   onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
   onSkip: (p: OpportunityProposal) => void;
   /** Never suggest one side of this pair again. */
@@ -233,12 +266,15 @@ function PairCard({ proposal, onOpen, onSkip, onNever }: {
   return (
     <div className="sv-card sv-static sv-pair idk-has-never" data-sv-item={proposal.id}>
       {!opening && <NeverMenu proposal={proposal} disabled={busy} onNever={onNever} />}
-      <PairFace proposal={proposal} />
       <div className="sv-card-body">
-        <div className="idk-never-room"><b><PersonLink userId={proposal.member.userId} name={proposal.member.name}>{proposal.member.name}</PersonLink> ⇄ <PersonLink userId={proposal.contact.ghostUserId} name={proposal.contact.name}>{proposal.contact.name}</PersonLink></b><span className="sv-via"> · via {proposal.networkTitle}</span></div>
+        <div className="idk-never-room sv-pairnames">
+          <b><FaceName who={memberSide(proposal)} onPerson={onPerson} /></b>
+          <span className="sv-pairswap" aria-hidden>⇄</span>
+          <b><FaceName who={contactSide(proposal)} onPerson={onPerson} /></b>
+        </div>
         <div className="sv-blurb">
           <div title={proposal.member.intentText}>{A} {lc(proposal.member.line)}</div>
-          <div title={proposal.contact.detail ?? undefined}>{B} {lc(proposal.contact.line)}<span className="sv-via"> · your contact, not on index</span></div>
+          <div title={proposal.contact.detail ?? undefined}>{B} {lc(proposal.contact.line)}</div>
         </div>
         {opening ? (
           <div className="sv-pair-lab" role="status"><span>waking both agents · see running</span></div>
@@ -272,40 +308,88 @@ function PairCard({ proposal, onOpen, onSkip, onNever }: {
   );
 }
 
-/** The introductions you woke, one row each, as a column beside the pairs. */
-function RunColumn({ runs, opening, freshId }: {
+/**
+ * The introductions you woke, one row each, in the window on the right. Each
+ * name opens that person there, in this list's place, until it's closed.
+ */
+function RunWindow({ runs, opening, freshId, onPerson }: {
   runs: IntroductionProgress[];
   opening: OpportunityProposal[];
   freshId: string | null;
+  onPerson: (who: SidePerson) => void;
 }) {
   const ordered = [...runs.filter((r) => !isFinal(r)), ...runs.filter(isFinal)];
   const live = opening.length + runs.filter((r) => !isFinal(r)).length;
+  const runSide = (r: IntroductionProgress, who: IntroductionProgress["a"]): SidePerson => ({
+    key: `u:${who.userId}`, userId: who.userId, name: who.name, avatar: who.avatar, avatarId: who.userId,
+    about: { label: `your intro · ${PHASE[r.phase].label}`, text: r.context || phaseLine(r) },
+  });
   return (
-    <aside className="sv-intro-run" aria-live="polite">
+    <div className="sv-runwin" aria-live="polite">
       <ListHead id="running">running · {live}</ListHead>
-      {ordered.length + opening.length === 0 ? (
-        <div className="sv-empty">Nothing running. Wake a pair and it shows up here.</div>
-      ) : (
+      <div className="sv-runwin-list">
+        {ordered.length + opening.length === 0 ? (
+          <div className="sv-empty">Nothing running. Wake a pair and it shows up here.</div>
+        ) : (
+          <>
+            {opening.map((p) => (
+              <div key={p.id} className="sv-runrow" title={`Looking ${first(p.contact.name)} up and seating their agent. This takes a minute or two.`}>
+                <span className="p"><Opens who={memberSide(p)} onPerson={onPerson}>{first(p.member.name)}</Opens> ⇄ <Opens who={contactSide(p)} onPerson={onPerson}>{first(p.contact.name)}</Opens></span>
+                <span className="pl-status pending">waking</span>
+                <span className="t">now</span>
+              </div>
+            ))}
+            {ordered.map((r) => (
+              <div key={r.opportunityId} className={`sv-runrow${isFinal(r) ? " done" : ""}${r.opportunityId === freshId ? " fresh" : ""}`} title={phaseLine(r)}>
+                <span className="p"><Opens who={runSide(r, r.a)} onPerson={onPerson}>{first(r.a.name)}</Opens> ⇄ <Opens who={runSide(r, r.b)} onPerson={onPerson}>{first(r.b.name)}</Opens></span>
+                <span className={`pl-status ${PHASE[r.phase].cls}`}>{PHASE[r.phase].label}</span>
+                <span className="t">{since(r.createdAt)}</span>
+                {r.reports.map((n) => <span key={n.at} className="note">{n.note}</span>)}
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+      <div className="sv-run-foot">🔒 You see where each ends up and any note either side sends back, never what the agents say.</div>
+    </div>
+  );
+}
+
+/**
+ * A person picked on Introduce, in the window on the right: the same pane
+ * home opens (summary · chat), with what this page knows about them on top.
+ */
+function PersonSide({ who, onClose }: { who: SidePerson; onClose: () => void }) {
+  const profile = useProfile(who.userId ?? undefined);
+  const [tab, setTab] = useState<PersonTab>("summary");
+  const [chatCount, setChatCount] = useState(0);
+  const notOnIndex = who.notOnIndex ?? profile?.emailVerified === false;
+  const canChat = !!who.userId && !notOnIndex;
+  return (
+    <PersonPane
+      person={{ name: who.name, userId: who.userId ?? undefined, avatar: who.avatar, notOnIndex, fallbackId: who.avatarId }}
+      tab={tab}
+      onTab={setTab}
+      chatOff={canChat ? undefined : `${first(who.name)} isn't on index yet. the chat opens here once they join.`}
+      chatCount={canChat ? chatCount || undefined : undefined}
+      onClose={onClose}
+      summary={(
         <>
-          {opening.map((p) => (
-            <div key={p.id} className="sv-runrow" title={`Looking ${first(p.contact.name)} up and seating their agent. This takes a minute or two.`}>
-              <span className="p">{first(p.member.name)} ⇄ {first(p.contact.name)}</span>
-              <span className="pl-status pending">waking</span>
-              <span className="t">now</span>
-            </div>
-          ))}
-          {ordered.map((r) => (
-            <div key={r.opportunityId} className={`sv-runrow${isFinal(r) ? " done" : ""}${r.opportunityId === freshId ? " fresh" : ""}`} title={phaseLine(r)}>
-              <span className="p">{first(r.a.name)} ⇄ {first(r.b.name)}</span>
-              <span className={`pl-status ${PHASE[r.phase].cls}`}>{PHASE[r.phase].label}</span>
-              <span className="t">{since(r.createdAt)}</span>
-              {r.reports.map((n) => <span key={n.at} className="note">“{n.note}”</span>)}
-            </div>
-          ))}
+          {who.about?.text && (
+            <>
+              <h4 className="sv-h4">{who.about.label}</h4>
+              <p>{who.about.text}</p>
+            </>
+          )}
+          {who.userId && <PersonSummary userId={who.userId} notOnIndex={notOnIndex} />}
         </>
       )}
-      <div className="sv-run-foot">🔒 You see where each ends up and any note either side sends back, never what the agents say.</div>
-    </aside>
+      chat={canChat && who.userId ? (
+        <InAppFrameContext.Provider value>
+          <ChatView key={who.userId} userId={who.userId} userName={who.name} userAvatar={who.avatar ?? undefined} onClose={() => setTab("summary")} bare onCount={setChatCount} />
+        </InAppFrameContext.Provider>
+      ) : null}
+    />
   );
 }
 
@@ -336,6 +420,22 @@ export default function IntroducePage() {
   const service = useMemo(() => createIntroducerService(api), [api]);
   const plain = useInAppFrame();
   const compact = useCompact();
+  const rightSlot = useRightSlot();
+  // The person opened on the right, in the running list's place; closing brings the list back.
+  const [side, setSide] = useState<SidePerson | null>(null);
+  useEffect(() => {
+    if (!side) return;
+    // Esc closes them, unless you're halfway through typing something.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT") && (target as HTMLTextAreaElement).value.trim() !== "") return;
+      event.preventDefault();
+      setSide(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [side]);
   const navigate = useNavigate();
 
   const [status, setStatus] = useState<IntroducerStatus | null>(null);
@@ -524,10 +624,14 @@ export default function IntroducePage() {
     ? <button type="button" className="idk-open" onClick={toContacts}>from {status.contacts.total} contacts ›</button>
     : null;
 
-  // A desktop inside the app: a page like home's, pairs on the left and what's running beside them.
+  // A desktop inside the app: a page like home's with the pairs, and a window on
+  // the right like home's: what's running, or the person you picked.
   if (plain && !compact) {
     const shown = waiting.filter((p) => !skipping.has(p.id));
+    // Waking or skipping a pair is done with it: whoever was open on the right closes, and running shows again.
+    const wake = (p: OpportunityProposal, context: string) => { setSide(null); return open(p, context); };
     const skipLater = (p: OpportunityProposal) => {
+      setSide(null);
       setSkipping((all) => new Set(all).add(p.id));
       later(`skipped ${first(p.member.name)} ⇄ ${first(p.contact.name)}`, () => skip(p), () => {
         setSkipping((all) => { const next = new Set(all); next.delete(p.id); return next; });
@@ -541,7 +645,8 @@ export default function IntroducePage() {
       </>
     );
     return (
-      <PageView title="Introduce" sub={sub}>
+      <>
+      <PageView title={<PlaceTitle place="introduce">Introduce</PlaceTitle>} sub={sub}>
         {!status ? (
           <div className="sv-empty sv-page-gap">{error ?? "loading…"}</div>
         ) : !ready ? (
@@ -561,12 +666,24 @@ export default function IntroducePage() {
                 <div className="sv-empty">{noPairsFor(person, "sv-btn go")}</div>
               ) : shown.length === 0 ? (
                 <div className="sv-empty">No pairs yet. Index matches your contacts in the background, against what people in your networks post. New pairs show up here as they come in.</div>
-              ) : shown.map((p) => <PairCard key={p.id} proposal={p} onOpen={open} onSkip={skipLater} onNever={neverSuggest} />)}
+              ) : shown.map((p) => <PairCard key={p.id} proposal={p} onOpen={wake} onSkip={skipLater} onNever={neverSuggest} onPerson={setSide} />)}
             </section>
-            <RunColumn runs={runs} opening={opening} freshId={freshId} />
           </div>
         )}
       </PageView>
+      {rightSlot && ready && createPortal(
+        <section className="ih-agentwin sv-matchwin" aria-label={side ? `you and ${first(side.name)}` : "running introductions"}>
+          <div className="sv">
+            <section className="sv-pane" data-zone="pane">
+              {side
+                ? <PersonSide key={side.key} who={side} onClose={() => setSide(null)} />
+                : <RunWindow runs={runs} opening={opening} freshId={freshId} onPerson={setSide} />}
+            </section>
+          </div>
+        </section>,
+        rightSlot,
+      )}
+      </>
     );
   }
 
@@ -613,7 +730,7 @@ export default function IntroducePage() {
     return (
       <div className="ih-view pl">
         <div className="pl-col">
-          <PageHead title="Introduce" status={headStatus} />
+          <PageHead title={<PlaceTitle place="introduce">Introduce</PlaceTitle>} status={headStatus} />
           <div className="pl-page">{desk}</div>
         </div>
       </div>

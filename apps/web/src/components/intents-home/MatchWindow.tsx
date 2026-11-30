@@ -10,17 +10,20 @@ import { useUndo } from "@/components/intents-home/undo";
 import { useOpportunities } from "@/contexts/APIContext";
 import { useConversation } from "@/contexts/ConversationContext";
 import { useIntentsData } from "@/contexts/IntentsDataContext";
+import { useAuthContext } from "@/contexts/AuthContext";
+import { openReview, reviewAfterYes } from "@/services/onboarding";
 import type { OpportunityDetailResponse } from "@/services/opportunities";
 
 /**
  * One match on the right of a list: the person on top, then "summary · chat".
  * Summary is who they are and every opportunity between you two (this one
- * open: why your agent found them and the agents' log); chat is the
- * conversation, once you both said yes. Accept and pass sit at the foot
+ * open: why your agent found them and the agents' turns); chat is the
+ * conversation, once you both said yes. Accept and pass sit top right
  * while it's waiting on you; a pass waits a few seconds behind "undo".
  */
 export default function MatchWindow() {
   const navigate = useNavigate();
+  const { user } = useAuthContext();
   const { log: match, setLog, decisions, decide } = useAgentWindow();
   const { entriesByIntent, opportunityActionLoading, handleOpportunityAction, loadRadar } = useIntentsData();
   const opportunities = useOpportunities();
@@ -68,7 +71,7 @@ export default function MatchWindow() {
     .some((p) => p.participantType === "user" && p.participantId === match.userId));
   const accepted = stage === "chat" || chatExists || (key ? decisions[key] === "accepted" : false);
   const chatOff = accepted && match.userId && !match.notOnIndex ? undefined
-    : stage === "awaiting" ? `accept below and your chat with ${first} starts right here.`
+    : stage === "awaiting" ? `accept and your chat with ${first} starts right here.`
     : match.notOnIndex || !match.userId ? `${first} isn't on index yet. the chat opens here once they join.`
     : stage === "closed" ? "this one is closed."
     : "opens here once you both accept.";
@@ -79,8 +82,12 @@ export default function MatchWindow() {
   const act = (action: "accepted" | "rejected") => {
     // The list leaves a line where they were, whichever side the decision came from.
     if (key) decide(key, action);
+    // Someone introduced, not set up yet: the review comes first, once the accept is in.
+    const review = action === "accepted" && match.userId && !match.notOnIndex
+      ? reviewAfterYes(user, { id: match.userId, name: match.name }, item?.introducer?.name)
+      : null;
     // Accepting opens the chat at once; the accept finishes behind it.
-    const chatting = action === "accepted" && !!match.userId && !match.notOnIndex;
+    const chatting = !review && action === "accepted" && !!match.userId && !match.notOnIndex;
     if (chatting) setLog({ ...match, view: "chat" });
     const pending = entries.filter((e) => e.stage === "awaiting" && !opportunityActionLoading[e.item.opportunityId]);
     const send = () => void Promise.all(pending.map((entry) => handleOpportunityAction(entry.item.opportunityId, action, match.userId, {
@@ -88,20 +95,21 @@ export default function MatchWindow() {
       scope: entry.intentId.startsWith("opportunity:") ? undefined : { intentId: entry.intentId },
     }).then((ok) => { void loadRadar(entry.intentId); return ok; }))).then((results) => {
       // It didn't go through: back to the summary, with the error already shown.
-      if (results.includes(false)) { if (key) decide(key, null); if (chatting) setLog(match); }
+      if (results.includes(false)) { if (key) decide(key, null); if (chatting) setLog(match); return; }
+      if (review) { setLog(null); openReview(navigate, review); }
     });
     if (action === "accepted") { send(); return; }
     setLog(null);
     later(`passed on ${first}`, send, () => { if (key) decide(key, null); setLog(match); });
   };
 
-  const foot = stage === "awaiting" && !accepted ? (
+  const actions = stage === "awaiting" && !accepted ? (
     <>
       <button aria-busy={busy} type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act("accepted")}>{busy ? "accepting" : "accept"}</button>
       <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act("rejected")}>pass</button>
-      <span className="hint">accepting opens the chat right here</span>
     </>
-  ) : stage === "chat" && match.notOnIndex && lead ? (
+  ) : undefined;
+  const foot = stage === "chat" && match.notOnIndex && lead ? (
     <button type="button" className="sv-btn" onClick={() => navigate(lead.intentId.startsWith("opportunity:") ? `/u/${match.userId}` : `/i/${lead.intentId}`)}>send invite</button>
   ) : stage === "closed" ? (
     <span className="note">this one is closed.</span>
@@ -116,8 +124,9 @@ export default function MatchWindow() {
       chatOff={chatOff}
       chatCount={chatOff ? undefined : chatCount}
       onClose={close}
+      actions={actions}
       foot={foot}
-      summary={<PersonSummary userId={match.notOnIndex ? undefined : match.userId} name={match.name} avatar={match.avatar} focusId={match.opportunityId} why={surfaced} intentId={lead?.intentId.startsWith("opportunity:") ? undefined : lead?.intentId} />}
+      summary={<PersonSummary userId={match.userId} notOnIndex={match.notOnIndex} focusId={match.opportunityId} openId={match.view === "log" ? match.opportunityId : undefined} why={surfaced} introducer={item?.introducer} />}
       chat={match.userId && (
         <InAppFrameContext.Provider value>
           <ChatView key={match.userId} userId={match.userId} userName={match.name} userAvatar={match.avatar ?? undefined} onClose={close} bare onCount={setChatCount} />
