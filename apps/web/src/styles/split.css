@@ -233,6 +233,8 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-bar { flex: none; display: flex; gap: 10px; align-items: center; padding: 12px 22px 14px; border-top: 1px solid var(--sv-line); background: var(--sv-paper); }
 .sv-bar .hint { font: 400 11px var(--sv-mono); color: var(--sv-dim); }
 .sv-bar.note { color: var(--sv-ink2); font-size: 13px; }
+/* someone not on Index, introduced: Index sends the introduction, so the row says so instead of offering an invite */
+.sv-emailed { margin: 10px 0 0; font: 400 11.5px var(--sv-mono); color: var(--sv-ink2); }
 
 /* the chat: an inset warm well whose closed bottom is the composer (ChatView inside) */
 .sv-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 22px 16px; }
