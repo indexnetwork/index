@@ -4,6 +4,7 @@ import { Navigate, useNavigate, useParams } from "react-router";
 import AppHandoff from "@/components/AppHandoff";
 import IntentNegotiatorChat from "@/components/IntentNegotiatorChat";
 import IntentsHome from "@/components/intents-home/IntentsHome";
+import { IntroEmailed } from "@/components/intents-home/IntroEmailed";
 import NegotiationConversation from "@/components/NegotiationConversation";
 import ChatView from "@/components/chat/ChatView";
 import UserAvatar from "@/components/UserAvatar";
@@ -635,7 +636,7 @@ function IntentDetail() {
             </div>
           </Window>
         ) : openPerson ? (
-          <Window title={personPaneTitle(bucketOf(openPerson), pane, openPerson.peer?.emailVerified === false)} onClose={closePerson}>
+          <Window title={personPaneTitle(bucketOf(openPerson), pane, openPerson.peer?.emailVerified === false && !openPerson.introducer)} onClose={closePerson}>
             {personPane}
           </Window>
         ) : (
@@ -679,7 +680,8 @@ function IntentDetail() {
 function personPaneTitle(bucket: ReturnType<typeof radarBucketForOpportunity>, pane: "stage" | "profile" | "negotiation", notOnIndex = false) {
   if (pane === "profile") return "profile";
   if (pane === "negotiation") return "agent log";
-  // Someone not on Index has no chat; their accepted stage is the invite.
+  // Someone not on Index has no chat; their accepted stage is the invite
+  // (callers pass false when an introducer's email reaches them instead).
   if (bucket === "accepted" && notOnIndex) return "invite";
   return personWindowTitle(bucket);
 }
@@ -882,7 +884,7 @@ function PersonPane({
                 : <>The two agents are working out whether you and {name} should meet. This isn&apos;t a chat with {name}.</>}
             </div>
           </div>
-          {bucket === "accepted" && <Btn small onClick={() => onPane("stage")}>{notOnIndex ? "invite ›" : "chat ›"}</Btn>}
+          {bucket === "accepted" && !(notOnIndex && item.introducer) && <Btn small onClick={() => onPane("stage")}>{notOnIndex ? "invite ›" : "chat ›"}</Btn>}
         </div>
         <NegotiationConversation intentId={intentId} opportunityId={item.opportunityId} expanded onToggle={onClose} />
       </div>
@@ -890,7 +892,8 @@ function PersonPane({
   }
   // No Index account means nobody on the other end of a chat, so the
   // accepted stage is an invite the user sends themselves.
-  if (!showingProfile && bucket === "accepted" && notOnIndex) {
+  // Introduced by someone: Index sends the introduction itself, so there's nothing to write.
+  if (!showingProfile && bucket === "accepted" && notOnIndex && !item.introducer) {
     return (
       <InvitePane
         key={item.opportunityId}
@@ -903,7 +906,8 @@ function PersonPane({
       />
     );
   }
-  if (!showingProfile && bucket === "accepted" && item.userId) {
+  // A chat only with someone on Index: messages to a person who isn't would go to them by email.
+  if (!showingProfile && bucket === "accepted" && item.userId && !notOnIndex) {
     return (
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateRows: "auto 1fr" }}>
         <PersonHead name={name} photo={item.avatar} userId={item.userId} unverified={item.peer?.emailVerified === false} onOpenProfile={openProfile} action={intentId && (
@@ -956,6 +960,8 @@ function PersonPane({
             <Btn primary small onClick={onAccept}>accept</Btn>
             <Btn small onClick={onPass}>pass</Btn>
           </>
+        ) : bucket === "accepted" && notOnIndex && item.introducer ? (
+          <IntroEmailed name={name} className="" />
         ) : bucket === "accepted" ? (
           <Btn small onClick={() => onPane("stage")}>{notOnIndex ? "invite ›" : "chat ›"}</Btn>
         ) : bucket === "closed" ? (

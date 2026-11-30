@@ -149,7 +149,7 @@ export const contacts = pgTable('contacts', {
   title: text('title'),
   /** 'google_contacts' (saved) or 'google_other' (people you've emailed). */
   source: text('source').notNull(),
-  /** How many times the owner has emailed this address (Gmail sent mail); 0 when unknown. */
+  /** How many times the owner has emailed (Gmail sent mail) or met (Calendar) this address; 0 when unknown. */
   frequency: integer('frequency').notNull().default(0),
   /**
    * Position among the owner's most frequent contacts, 1 to 500. Only ranked
@@ -202,6 +202,18 @@ export const contactResearch = pgTable('contact_research', {
 });
 
 export type ContactResearch = typeof contactResearch.$inferSelect;
+
+/**
+ * Addresses that asked Index never to introduce them: no research, no
+ * ghost, no introduction email, from any introducer. Lowercased. Only the
+ * address is kept, so a later contact sync can't bring them back.
+ */
+export const doNotContact = pgTable('do_not_contact', {
+  email: text('email').primaryKey(),
+  /** How they asked: the email's link, its one-click header, or the team by hand. */
+  source: text('source').$type<'link' | 'one_click' | 'staff'>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * Members an introducer said never to suggest: no pair on their desk is made

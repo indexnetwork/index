@@ -13,6 +13,7 @@ import { useConversation } from "@/contexts/ConversationContext";
 import { useIntentsData } from "@/contexts/IntentsDataContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { isNotFoundError } from "@/lib/api";
+import { IntroEmailed } from "@/components/intents-home/IntroEmailed";
 import { INVITE_URL, buildInviteMessage, emailFromSocials, inviteEmailHref, inviteSubject, inviteXHref } from "@/lib/invite";
 import { resolveSocials } from "@/lib/socials";
 import type { RadarCardItem } from "@/services/opportunities";
@@ -201,11 +202,11 @@ export default function IntentsHome({ selectedId }: { selectedId: string }) {
               <button type="button" className="sv-btn go" disabled={busy} onClick={() => act(person, "accepted")}>accept</button>
               <button type="button" className="sv-btn" disabled={busy} onClick={() => act(person, "rejected")}>pass</button>
             </div>
-          ) : stage === "chat" && person.notOnIndex && (
+          ) : stage === "chat" && person.notOnIndex && (lead.item.introducer ? <IntroEmailed name={person.name} /> : (
             <div className="sv-actions">
               <button type="button" className="sv-btn" aria-pressed={inviting} onClick={() => setInviteFor(inviting ? null : person.key)}>send invite</button>
             </div>
-          )}
+          ))}
           {inviting && (
             <InviteLog key={lead.item.opportunityId} item={lead.item} name={person.name} intent={current?.payload} senderName={user?.name} />
           )}

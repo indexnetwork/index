@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import ChatView from "@/components/chat/ChatView";
 import { InAppFrameContext } from "@/components/intents-home/appFrameContext";
 import { useAgentWindow } from "@/components/intents-home/agentWindowContext";
+import { IntroEmailed } from "@/components/intents-home/IntroEmailed";
 import { PersonPane, PersonSummary, type PersonTab } from "@/components/intents-home/PersonPane";
 import { personKey, type Entry } from "@/components/intents-home/stages";
 import { useUndo } from "@/components/intents-home/undo";
@@ -109,7 +110,9 @@ export default function MatchWindow() {
       <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act("rejected")}>pass</button>
     </>
   ) : undefined;
-  const foot = stage === "chat" && match.notOnIndex && lead ? (
+  const foot = stage === "chat" && match.notOnIndex && lead && lead.item.introducer ? (
+    <IntroEmailed name={match.name} className="note" />
+  ) : stage === "chat" && match.notOnIndex && lead ? (
     <button type="button" className="sv-btn" onClick={() => navigate(lead.intentId.startsWith("opportunity:") ? `/u/${match.userId}` : `/i/${lead.intentId}`)}>send invite</button>
   ) : stage === "closed" ? (
     <span className="note">this one is closed.</span>

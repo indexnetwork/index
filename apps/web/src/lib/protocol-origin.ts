@@ -14,9 +14,24 @@ export function storedProtocolOrigin() {
   }
 }
 
-/** The protocol origin requests use. A saved choice wins over the build. */
-export function protocolOrigin() {
+/**
+ * The API's own public address, for things handed to other programs (the MCP
+ * server URL, CLI setup). A saved choice wins over the build.
+ */
+export function publicProtocolOrigin() {
   return storedProtocolOrigin() || String(import.meta.env.VITE_PROTOCOL_URL || "").replace(/\/+$/, "");
+}
+
+/**
+ * The origin this page's own requests use. A saved choice wins over the build.
+ * With VITE_API_SAME_ORIGIN=true the web server proxies /api, so requests stay
+ * on this page's origin: no cross-site reads, which proxies like Zscaler break.
+ */
+export function protocolOrigin() {
+  const stored = storedProtocolOrigin();
+  if (stored) return stored;
+  if (import.meta.env.VITE_API_SAME_ORIGIN === "true") return "";
+  return publicProtocolOrigin();
 }
 
 export function rememberProtocolOrigin(origin: string) {
@@ -29,7 +44,7 @@ export function forgetProtocolOrigin() {
 
 /** What the settings pane shows, including the local dev server the proxy hides. */
 export function visibleProtocolOrigin() {
-  const chosen = protocolOrigin();
+  const chosen = publicProtocolOrigin();
   if (chosen) return chosen;
   const host = window.location.hostname;
   if (host === "localhost" || host === "127.0.0.1") return "http://localhost:3001";

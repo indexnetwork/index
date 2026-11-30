@@ -13,6 +13,7 @@ import { focusedGroup, intentsToRefresh } from "@/components/intents-home/person
 import { usePersonalQuestions } from "@/components/intents-home/usePersonalQuestions";
 import UserAvatar from "@/components/UserAvatar";
 import { IntroducedLine } from "@/components/intents-home/IntroducedLine";
+import { IntroEmailed } from "@/components/intents-home/IntroEmailed";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { openReview, reviewAfterYes } from "@/services/onboarding";
 import { useOptionalConversation } from "@/contexts/ConversationContext";
@@ -376,6 +377,8 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
                       <button type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act(person, "accepted")}>accept</button>
                       <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act(person, "rejected")}>pass</button>
                     </div>
+                  ) : decision === "accepted" && person.notOnIndex && lead.item.introducer ? (
+                    <IntroEmailed name={person.name} />
                   ) : decision === "accepted" && person.notOnIndex && (
                     <div className="sv-actions">
                       <button type="button" className="sv-btn" onClick={() => navigate(lead.intentId.startsWith("opportunity:") ? `/u/${person.userId}` : `/i/${lead.intentId}`)}>send invite</button>

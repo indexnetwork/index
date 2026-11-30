@@ -1,9 +1,9 @@
-import { protocolOrigin } from "./protocol-origin";
+import { publicProtocolOrigin } from "./protocol-origin";
 
 const DEFAULT_PROTOCOL_URL = import.meta.env.DEV
   ? "http://localhost:3001"
   : "https://protocol.index.network";
-const PROTOCOL_URL = protocolOrigin() || DEFAULT_PROTOCOL_URL;
+const PROTOCOL_URL = publicProtocolOrigin() || DEFAULT_PROTOCOL_URL;
 
 function shellQuote(value: string): string {
   return "'" + value.replace(/'/g, "'\"'\"'") + "'";

@@ -18,8 +18,12 @@ export interface Judgment {
   memberLine: string;
   contactLine: string;
   draft: string;
-  /** 0 to 100. */
-  rank: number;
+  /** 0 to 100: how much the member gains. */
+  memberGains: number;
+  /** 0 to 100: how much the contact gains. */
+  contactGains: number;
+  /** The pair's value: the lower of the two gains, since an intro is only as good as it is for the side that gains less. */
+  value: number;
 }
 
 let model: Model | null = null;
@@ -31,7 +35,7 @@ function judgeModel(): Model {
   return model;
 }
 
-type Verdict = Omit<Judgment, 'rank'> & { rank: number };
+type Verdict = Omit<Judgment, 'value'>;
 
 const judgmentSchema = jsonSchema<Verdict>({
   type: 'object',
@@ -42,9 +46,10 @@ const judgmentSchema = jsonSchema<Verdict>({
     memberLine: { type: 'string', description: 'At most 80 characters completing "<member first name> …" with what they need, e.g. "needs a payments design partner". Lowercase, no period.' },
     contactLine: { type: 'string', description: 'At most 80 characters completing "<contact first name> …" with who they are for this pair, from their headline and links only, e.g. "runs checkout at Stripe". Lowercase, no period.' },
     draft: { type: 'string', description: "At most 280 characters, two or three short sentences, the introducer writing in the first person to both people, first names: a playful nudge naming what each gets, ending with one personal joke about the introducer's relationship with them. Claim nothing about the contact beyond their headline and links. No flattery, no emoji." },
-    rank: { type: 'number', description: '0 to 100: how much each of them gains. Under 50 when one side gains little.' },
+    memberGains: { type: 'number', description: '0 to 100: how much the member gains from meeting the contact. Under 50 when it is little.' },
+    contactGains: { type: 'number', description: '0 to 100: how much the contact gains from meeting the member. Under 50 when it is little.' },
   },
-  required: ['mutual', 'memberGets', 'contactGets', 'memberLine', 'contactLine', 'draft', 'rank'],
+  required: ['mutual', 'memberGets', 'contactGets', 'memberLine', 'contactLine', 'draft', 'memberGains', 'contactGains'],
   additionalProperties: false,
 });
 
@@ -77,6 +82,7 @@ function promptFor(input: JudgeInput): string {
     `- Set mutual to true only when both memberGets and contactGets are concrete: something ${firstName(member.name)} can use now, and something ${firstName(contact.name)} would plausibly want.`,
     `- Do not guess what ${firstName(contact.name)} wants from a shared topic alone. A shared topic is not a reason for either of them.`,
     `- Claim nothing about ${firstName(contact.name)} beyond the headline and links above.`,
+    `- Score memberGains and contactGains on their own, each from 0 to 100: how much ${firstName(member.name)} gains, and how much ${firstName(contact.name)} gains. Be strict with the side that gains less.`,
     '- When mutual is false, still fill every field with your best short text.',
     `- The draft is short and playful, written by ${who} in the first person ("I", never "${who}") to both of them, like a text from a friend: two or three short sentences, first names, naming what each of them gets.`,
     `- The draft always ends with one personal joke about ${who}'s relationship with them: ${who} as their friend, fan or self-appointed matchmaker. Tease ${who}, never either of them. Warm and a little cheeky, never cringe.`,
@@ -100,7 +106,7 @@ export async function judgePair(input: JudgeInput): Promise<Judgment | null> {
     logger.warn('Judging a pair failed', { error: String(error) });
     return null;
   }
-  if (!output || typeof output.mutual !== 'boolean' || !Number.isFinite(output.rank)) return null;
+  if (!output || typeof output.mutual !== 'boolean' || !Number.isFinite(output.memberGains) || !Number.isFinite(output.contactGains)) return null;
   const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
   const memberGets = text(output.memberGets);
   const contactGets = text(output.contactGets);
@@ -108,9 +114,12 @@ export async function judgePair(input: JudgeInput): Promise<Judgment | null> {
   const contactLine = clip(text(output.contactLine), 80);
   const draft = clip(text(output.draft), 400);
   if (output.mutual && (!memberGets || !contactGets || !memberLine || !contactLine || !draft)) return null;
+  const gains = (n: number) => Math.round(Math.min(100, Math.max(0, n)));
+  const memberGains = gains(output.memberGains);
+  const contactGains = gains(output.contactGains);
   return {
     mutual: output.mutual,
     memberGets, contactGets, memberLine, contactLine, draft,
-    rank: Math.min(100, Math.max(0, output.rank)),
+    memberGains, contactGains, value: Math.min(memberGains, contactGains),
   };
 }

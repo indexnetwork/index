@@ -15,6 +15,23 @@ export const JWT_AUDIENCE = API_URL;
 
 export const WEB_APP_URL = process.env.WEB_APP_URL || 'https://index.network';
 
+/**
+ * Browser sign-in runs on the web app's origin, which proxies /api (the web
+ * app's VITE_API_SAME_ORIGIN). Flip both together: either alone breaks Google
+ * sign-in, because the OAuth state cookie and the callback land on different
+ * hosts.
+ */
+const AUTH_VIA_WEB_APP = process.env.AUTH_VIA_WEB_APP === "true";
+
+/** The same auth URL on the web app's origin, which proxies /api. */
+function onWebApp(url: string): string {
+  const target = new URL(url);
+  const web = new URL(WEB_APP_URL);
+  target.protocol = web.protocol;
+  target.host = web.host;
+  return target.toString();
+}
+
 /** Seconds an emailed sign-in link stays valid. */
 const MAGIC_LINK_EXPIRES_IN = 600;
 
@@ -137,6 +154,14 @@ export function createAuth(deps: AuthDeps) {
       before: createAuthMiddleware(async (ctx) => {
         // A bound email link is spent only by the browser that asked for it,
         // so a mail scanner clicking it leaves the token for the recipient.
+        // MCP clients start at the advertised authorize URL on the API's own
+        // host, where a browser may still hold a session from before the
+        // switch. Run it on the web app's origin so the current session decides.
+        if (AUTH_VIA_WEB_APP && ctx.path === "/mcp/authorize" && ctx.request) {
+          const webHost = new URL(WEB_APP_URL).host;
+          if (ctx.request.headers.get("x-forwarded-host") !== webHost) throw ctx.redirect(onWebApp(ctx.request.url));
+          return;
+        }
         if (ctx.path === "/magic-link/verify") {
           if (!(await mayRedeemLink(ctx))) throw ctx.redirect(otherBrowserRedirect(ctx, WEB_APP_URL));
           return;
@@ -153,7 +178,7 @@ export function createAuth(deps: AuthDeps) {
       sendOnSignUp: false,
       sendOnSignIn: false,
       sendVerificationEmail: async ({ user, url }) => {
-        await deps.sendVerificationEmail(user.email, url);
+        await deps.sendVerificationEmail(user.email, AUTH_VIA_WEB_APP ? onWebApp(url) : url);
       },
     },
     user: {
@@ -171,6 +196,10 @@ export function createAuth(deps: AuthDeps) {
               // Ask for a refresh token. Google access tokens last an hour, and
               // the contacts sync reads Google again long after sign-in.
               accessType: "offline",
+              // Return through the web app so the session cookie lands there.
+              ...(AUTH_VIA_WEB_APP
+                ? { redirectURI: `${WEB_APP_URL}/api/auth/callback/google` }
+                : {}),
             },
           }
         : {}),

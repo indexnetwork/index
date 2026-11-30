@@ -1,8 +1,14 @@
 import type { useAuthenticatedAPI } from '../lib/api';
 
 export interface IntroducerStatus {
-  google: { linked: boolean; contactsScope: boolean; gmailScope: boolean };
+  google: { linked: boolean; contactsScope: boolean; gmailScope: boolean; calendarScope: boolean };
   contacts: { total: number; onIndex: number; lastImportAt: string | null };
+  /**
+   * What pairs are drawn from: your contacts in play, and the network when pairs
+   * come from one network only. `ranked` when they're ranked by how often you
+   * email or meet them, so they really are your closest.
+   */
+  pool?: { contacts: number; network: string | null; ranked: boolean };
 }
 
 /**
@@ -97,9 +103,20 @@ export const CONTACT_SCOPES = [
 
 const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.metadata';
 
-/** Scopes to request when connecting: Gmail (sent-mail frequency only) is added when its flag is on. */
-export const requestedScopes = (): string[] =>
-  process.env.NEXT_PUBLIC_INTRODUCER_GMAIL === '1' ? [...CONTACT_SCOPES, GMAIL_SCOPE] : CONTACT_SCOPES;
+const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.readonly';
+
+/** Whether Introduce ranks contacts by who you meet; Google must allow Calendar first. */
+export const calendarClosenessOn = (): boolean => process.env.NEXT_PUBLIC_INTRODUCER_CALENDAR === '1';
+
+/**
+ * Scopes to request when connecting: Gmail (sent-mail frequency only) and
+ * Calendar (who you meet, for closeness) are added when their flags are on.
+ */
+export const requestedScopes = (): string[] => [
+  ...CONTACT_SCOPES,
+  ...(process.env.NEXT_PUBLIC_INTRODUCER_GMAIL === '1' ? [GMAIL_SCOPE] : []),
+  ...(calendarClosenessOn() ? [CALENDAR_SCOPE] : []),
+];
 
 export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
   status: () => api.get<IntroducerStatus>('/introducer/status'),

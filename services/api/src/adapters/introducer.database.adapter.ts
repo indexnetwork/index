@@ -1,6 +1,7 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 
 import db from '../lib/drizzle/drizzle';
+import { applyOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import * as schema from '../schemas/database.schema';
 import type { IntroducerReportSetting, OpportunityProposalActor, OpportunityProposalStatus } from '../schemas/database.schema';
 
@@ -45,6 +46,8 @@ export interface ProposalRow {
   status: OpportunityProposalStatus;
   failure: string | null;
   confidence: number;
+  /** Where it sits on the desk: value × closeness × freshness. Zero outside the desk query. */
+  score: number;
   detection: Record<string, unknown>;
   actors: OpportunityProposalActor[];
   interpretation: Record<string, unknown>;
@@ -88,6 +91,22 @@ export interface IntroductionRow {
   b: { userId: string; name: string; avatar: string | null; intentText: string };
 }
 
+/** A contact said yes to an introduction; the member hasn't been told yet. */
+export interface AnsweredRow {
+  opportunityId: string;
+  memberId: string;
+  memberEmail: string;
+  memberName: string;
+  contactId: string;
+  contactName: string;
+  introducerName: string;
+  /** The member had already said yes, so the chat is open. */
+  memberSaidYes: boolean;
+}
+
+/** What an introducer sees for a pair that can't go ahead because the contact stopped. Never why. */
+export const CANT_INTRODUCE = "They can't be introduced through Index.";
+
 /** An introduction still waiting on the contact it was made to: they haven't said yes or pass. */
 export interface WaitingIntroduction {
   opportunityId: string;
@@ -123,6 +142,7 @@ function toProposalRow(r: Row): ProposalRow {
     status: String(r.status) as OpportunityProposalStatus,
     failure: (r.failure as string | null) ?? null,
     confidence: Number(r.confidence),
+    score: Number(r.score ?? 0),
     detection: r.detection as Record<string, unknown>,
     actors: r.actors as OpportunityProposalActor[],
     interpretation: r.interpretation as Record<string, unknown>,
@@ -156,8 +176,54 @@ const FREEMAIL = [
 /** A shared inbox is a team, not a person; the regex matches the local part. */
 const SHARED_INBOX = '^(info|hello|contact|team|press|office|support|hi|careers|jobs|media|pr|partners|invest|investment|investments|admin|enquiries|inquiries|sales|founders|noreply|no-reply|notifications|billing|help|community|events|marketing|ops|hr|legal|accounts|newsletter)$';
 
-/** Contacts per introducer that are embedded, matched and researched. */
-const TOP_CONTACTS = 500;
+/** The pool: an introducer's closest contacts, the only ones embedded, matched and researched. */
+export const TOP_CONTACTS = 30;
+
+/**
+ * Index Early Birds. An introducer who is a member pairs only from this
+ * network; anyone else pairs from every network they share.
+ */
+export const POOL_NETWORK_ID = process.env.INTRODUCER_NETWORK_ID || '5afc0751-84df-47ce-b519-88121e8aae38';
+
+/** Whether `network` is in the pool of the introducer `user`: the pool network if they're in it, else any of theirs. */
+function inPoolNetwork(network: SQL, user: SQL): SQL {
+  return sql`(${network} = ${POOL_NETWORK_ID} or not exists (
+    select 1 from network_members pm join networks pn on pn.id = pm.network_id and pn.deleted_at is null
+    where pm.network_id = ${POOL_NETWORK_ID} and pm.user_id = ${user} and pm.deleted_at is null))`;
+}
+
+/** A pair made for someone the introducer picked; it stays on the desk whatever the pool. */
+export const PICKED = 'introducer-pick';
+
+/**
+ * A pair still in its introducer's pool (aliases p proposal, c its contact):
+ * one of their closest contacts and an intent in their pool network, or one
+ * they asked for by picking a person.
+ */
+const IN_POOL = sql`(p.detection->>'createdBy' = ${PICKED}
+  or (c.rank <= ${TOP_CONTACTS} and ${inPoolNetwork(sql`p.network_id`, sql`p.introducer_user_id`)}))`;
+
+/**
+ * Where a pair sits on the desk (aliases p, c, i its intent): what the side
+ * that gains less gets (the judge's value, 0 to 1), times how close the
+ * contact is (1 for the closest, 0.7 for the 30th or anyone outside the
+ * pool), times how fresh the intent is (1 up to 14 days old, 0.7 from 90).
+ */
+const DESK_SCORE = sql`(p.confidence::float8
+  * (case when c.rank is null or c.rank > ${TOP_CONTACTS} then 0.7 else 1 - 0.3 * (c.rank - 1)::float8 / ${TOP_CONTACTS - 1} end)
+  * greatest(0.7, least(1.0, 1 - 0.3 * (extract(epoch from now() - i.created_at) / 86400 - 14) / 76)))`;
+
+/** Machine and help-desk senders, by how their address starts: support-123@, noreply+x@, updates@. */
+const MACHINE_INBOX = '^(support|noreply|no-reply|donotreply|do-not-reply|notifications?|updates?|alerts?|digest|mailer|bounces?|destek)([^a-z]|$)';
+
+/** A person's own address (alias c): a real name, not the address itself, not a team inbox or a machine sender. */
+const PERSON_CONTACT = sql`c.name is not null and position('@' in c.name) = 0
+  and c.name <> split_part(c.email, '@', 1)
+  and split_part(c.email, '@', 1) !~* ${SHARED_INBOX}
+  and split_part(c.email, '@', 1) !~* ${MACHINE_INBOX}`;
+
+/** A proposed pair the judge passed (alias p): judged both ways, and worth at least 50 to the side that gains less. */
+const JUDGED = sql`(p.metadata ? 'judgment' and p.confidence::float8 >= 0.5)`;
 
 /** Public, live intents whose owners verified their email: the only side the matcher reads. */
 /** A contact's researched seat (aliases `r` contact_research, `g` users): still unclaimed and not opted out. */
@@ -173,6 +239,9 @@ const LIVE_PUBLIC_INTENT = sql`
  * introducer are both current members of the pair's network. Aliases: p proposal,
  * i its intent, u the intent's owner.
  */
+/** The contact's address hasn't asked Index to stop introducing them. */
+const NOT_STOPPED = sql`not exists (select 1 from do_not_contact dnc where dnc.email = lower(c.email))`;
+
 const VISIBLE_MEMBER_SIDE = sql`
   ${LIVE_PUBLIC_INTENT}
   and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.network_id = p.network_id and inw.visibility = 'networks_only')
@@ -186,7 +255,7 @@ const VISIBLE_MEMBER_SIDE = sql`
  * contact, u the intent's owner.
  */
 const OPEN_CONTACT_SIDE = sql`
-  c.excluded_at is null and c.removed_at is null and c.matched_user_id is null
+  c.excluded_at is null and ${NOT_STOPPED} and c.removed_at is null and c.matched_user_id is null
   and not exists (select 1 from introducer_exclusions x where x.introducer_user_id = p.introducer_user_id and x.excluded_user_id = u.id)`;
 
 /**
@@ -242,22 +311,25 @@ export class IntroducerDatabaseAdapter {
   }
 
   /**
-   * Keep only the owner's 500 most frequent contacts in play: store each
-   * contact's sent-mail frequency, then number the top 500 (not removed,
-   * excluded or on Index) by frequency, saved before emailed-only, oldest
-   * first. Everyone else gets no rank. One statement, so it is atomic.
-   * @param frequency Sent messages per lowercased address; null counts as 0 for all.
+   * Keep only the owner's 30 closest contacts in play: store each contact's
+   * sent-mail frequency, then number the top 30 people (not removed,
+   * excluded, stopped, on Index or a team inbox) by frequency, saved before
+   * emailed-only, oldest first. Everyone else gets no rank. One statement,
+   * so it is atomic.
+   * @param frequency Emails sent plus meetings per lowercased address; null keeps the frequency stored before.
    */
   async rankContacts(ownerUserId: string, frequency: Map<string, number> | null): Promise<void> {
     const entries = frequency ? [...frequency.entries()] : [];
     const freq = entries.length
       ? sql`(select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from (values ${sql.join(entries.map(([email, n]) => sql`(${email}::text, ${n}::int)`), sql`, `)}) as t(k, v))`
       : sql`'{}'::jsonb`;
+    const counted = frequency ? sql`coalesce((freq.m ->> c.email)::int, 0)` : sql`c.frequency`;
     await db.execute(sql`
       with freq as (select ${freq} as m),
       scored as (
-        select c.id, coalesce((freq.m ->> c.email)::int, 0) as frequency,
-               (c.removed_at is null and c.excluded_at is null and c.matched_user_id is null) as eligible,
+        select c.id, ${counted} as frequency,
+               coalesce(c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
+                 and ${PERSON_CONTACT}, false) as eligible,
                c.source, c.created_at
         from contacts c, freq
         where c.owner_user_id = ${ownerUserId}
@@ -275,6 +347,22 @@ export class IntroducerDatabaseAdapter {
       from ranked r
       where c.id = r.id
     `);
+  }
+
+  /**
+   * What the owner's pairs are drawn from: how many closest contacts, whether
+   * any was ranked by how often they email or meet (else it's saved contacts
+   * first, in no real order), and the pool network's name when they're in it.
+   */
+  async poolSummary(ownerUserId: string): Promise<{ contacts: number; network: string | null; ranked: boolean }> {
+    const [row] = rowsOf(await db.execute(sql`
+      select (select count(*)::int from contacts c where c.owner_user_id = ${ownerUserId} and c.rank <= ${TOP_CONTACTS}
+                and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null) as contacts,
+             exists (select 1 from contacts c where c.owner_user_id = ${ownerUserId} and c.rank <= ${TOP_CONTACTS} and c.frequency > 0) as ranked,
+             (select n.title from network_members m join networks n on n.id = m.network_id and n.deleted_at is null
+               where m.network_id = ${POOL_NETWORK_ID} and m.user_id = ${ownerUserId} and m.deleted_at is null) as network
+    `));
+    return { contacts: Number(row?.contacts ?? 0), network: (row?.network as string | null) ?? null, ranked: row?.ranked === true };
   }
 
   async contactCounts(ownerUserId: string): Promise<{ total: number; onIndex: number; lastImportAt: Date | null }> {
@@ -326,7 +414,7 @@ export class IntroducerDatabaseAdapter {
         isNull(contacts.matchedUserId),
         isNull(contacts.excludedAt),
         isNull(contacts.embedding),
-        isNotNull(contacts.rank),
+        sql`${contacts.rank} <= ${TOP_CONTACTS}`,
         // A person: a real name and a personal address, not a team inbox.
         sql`${contacts.name} is not null and position('@' in ${contacts.name}) = 0
              and ${contacts.name} <> split_part(${contacts.email}, '@', 1)
@@ -361,6 +449,7 @@ export class IntroducerDatabaseAdapter {
         join networks n on n.id = inw.network_id and n.deleted_at is null
         where inw.intent_id = ${intentId} and inw.visibility = 'networks_only'
           and m.user_id <> (select user_id from it)
+          and ${inPoolNetwork(sql`inw.network_id`, sql`m.user_id`)}
         order by m.user_id, m.network_id
       )
       select c.id as contact_id, c.email, c.name, c.organization, c.title,
@@ -368,7 +457,7 @@ export class IntroducerDatabaseAdapter {
              it.id as intent_id, it.user_id as member_id, it.member_name, it.text,
              1 - (c.embedding <=> it.embedding) as score
       from it
-      join contacts c on c.embedding is not null and c.rank is not null and c.matched_user_id is null and c.excluded_at is null
+      join contacts c on c.embedding is not null and c.rank <= ${TOP_CONTACTS} and c.matched_user_id is null and c.excluded_at is null and ${NOT_STOPPED}
       join introducers intr on intr.user_id = c.owner_user_id
       where not exists (
         select 1 from opportunity_proposals s
@@ -385,8 +474,8 @@ export class IntroducerDatabaseAdapter {
   }
 
   /**
-   * For some of one member's contacts: the closest public intents the member
-   * can see, a few per contact. Runs after a contact sync.
+   * For some of one member's contacts: the closest public intents in the
+   * member's pool network, a few per contact. Runs after a contact sync.
    */
   async candidatesForContacts(ownerUserId: string, contactIds: string[], perContact: number): Promise<MatchCandidate[]> {
     if (!contactIds.length) return [];
@@ -395,6 +484,7 @@ export class IntroducerDatabaseAdapter {
         select m.network_id from network_members m
         join networks n on n.id = m.network_id and n.deleted_at is null
         where m.user_id = ${ownerUserId} and m.deleted_at is null
+          and ${inPoolNetwork(sql`m.network_id`, sql`m.user_id`)}
       )
       select c.id as contact_id, c.email, c.name, c.organization, c.title,
              c.owner_user_id, x.network_id,
@@ -418,7 +508,7 @@ export class IntroducerDatabaseAdapter {
       ) x
       where c.owner_user_id = ${ownerUserId}
         and c.id in (${sql.join(contactIds.map((id) => sql`${id}`), sql`, `)})
-        and c.embedding is not null and c.rank is not null and c.excluded_at is null
+        and c.embedding is not null and c.rank <= ${TOP_CONTACTS} and c.excluded_at is null and ${NOT_STOPPED}
         and not exists (
           select 1 from opportunity_proposals s
           where s.introducer_user_id = c.owner_user_id and s.intent_id = x.intent_id and s.contact_id = c.id
@@ -428,19 +518,25 @@ export class IntroducerDatabaseAdapter {
   }
 
   /**
-   * One member's contacts that research already found: a live, unclaimed
-   * seat per email, still open to suggest (not excluded, removed, or on Index).
+   * One member's pool: their closest contacts still open to suggest (not
+   * excluded, removed, stopped or on Index), closest first, with what
+   * research found about each when it has. Contacts research found nobody
+   * for are left out.
    */
-  async enrichedContacts(ownerUserId: string): Promise<(ContactCard & { headline: string; seatName: string })[]> {
+  async poolContacts(ownerUserId: string): Promise<(ContactCard & { headline: string; seatName: string })[]> {
     const result = await db.execute(sql`
-      select distinct on (lower(c.email)) c.id, c.email, c.name, c.organization, c.title,
-             g.name as seat_name, coalesce(g.intro, '') as headline
+      select c.id, c.email, c.name, c.organization, c.title,
+             coalesce(web.name, '') as seat_name, coalesce(web.intro, '') as headline
       from contacts c
-      join contact_research r on r.email = lower(c.email) and r.status = 'found'
-      join users g on ${RESEARCHED_SEAT}
-      where c.owner_user_id = ${ownerUserId}
-        and c.excluded_at is null and c.removed_at is null and c.matched_user_id is null
-      order by lower(c.email), c.created_at asc
+      left join lateral (
+        select g.name, g.intro from contact_research r join users g on ${RESEARCHED_SEAT}
+        where r.email = lower(c.email) and r.status = 'found'
+        limit 1
+      ) web on true
+      where c.owner_user_id = ${ownerUserId} and c.rank <= ${TOP_CONTACTS}
+        and c.excluded_at is null and ${NOT_STOPPED} and c.removed_at is null and c.matched_user_id is null
+        and not exists (select 1 from contact_research nf where nf.email = lower(c.email) and nf.status = 'not_found')
+      order by c.rank asc
     `);
     return rowsOf(result).map((r) => ({
       id: String(r.id), email: String(r.email), name: (r.name as string | null) ?? null,
@@ -452,14 +548,16 @@ export class IntroducerDatabaseAdapter {
   /**
    * For one contact, by a vector of what research found about them: the
    * closest public intents its owner can see, skipping pairs ever proposed.
+   * @param pooled Only intents in the owner's pool network; a person picked by hand reads every network.
    */
-  async candidatesForVector(ownerUserId: string, contact: ContactCard, vector: number[], limit: number): Promise<MatchCandidate[]> {
+  async candidatesForVector(ownerUserId: string, contact: ContactCard, vector: number[], limit: number, pooled: boolean): Promise<MatchCandidate[]> {
     const v = `[${vector.join(',')}]`;
     const result = await db.execute(sql`
       with nets as (
         select m.network_id from network_members m
         join networks n on n.id = m.network_id and n.deleted_at is null
         where m.user_id = ${ownerUserId} and m.deleted_at is null
+          ${pooled ? sql`and ${inPoolNetwork(sql`m.network_id`, sql`m.user_id`)}` : sql``}
       )
       select i.id as intent_id, i.user_id as member_id, u.name as member_name,
              coalesce(nullif(i.summary, ''), i.payload) as text,
@@ -506,7 +604,7 @@ export class IntroducerDatabaseAdapter {
         limit 1
       ) web on true
       where c.owner_user_id = ${ownerUserId}
-        and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null
+        and c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
         ${like ? sql`and (c.name ilike ${like} or c.email ilike ${like} or c.organization ilike ${like} or c.title ilike ${like})` : sql``}
       order by (web.intro is not null) desc, c.name asc nulls last, c.email asc
       limit ${limit}
@@ -552,7 +650,7 @@ export class IntroducerDatabaseAdapter {
       left join contact_research r on r.email = lower(c.email) and r.status = 'found'
       left join users g on ${RESEARCHED_SEAT}
       where c.id = ${contactId} and c.owner_user_id = ${ownerUserId}
-        and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null
+        and c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
       limit 1
     `));
     if (!r) return null;
@@ -591,7 +689,7 @@ export class IntroducerDatabaseAdapter {
         select c.id as contact_id, c.email, c.name, c.organization, c.title, 1 - (c.embedding <=> its.embedding) as score
         from contacts c
         where c.owner_user_id = ${ownerUserId} and c.embedding is not null
-          and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null
+          and c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
           and not exists (select 1 from opportunity_proposals s
                           where s.introducer_user_id = ${ownerUserId} and s.intent_id = its.intent_id and s.contact_id = c.id)
         order by c.embedding <=> its.embedding
@@ -618,6 +716,8 @@ export class IntroducerDatabaseAdapter {
   async insertProposals(rows: {
     introducerUserId: string; intentId: string; contactId: string; networkId: string; memberUserId: string;
     score: number; intentLine: string; contactLine: string; draft: string;
+    /** Set for a pair made for a person the introducer picked. */
+    picked?: boolean;
   }[]): Promise<void> {
     if (!rows.length) return;
     const now = new Date().toISOString();
@@ -626,7 +726,7 @@ export class IntroducerDatabaseAdapter {
       intentId: r.intentId,
       contactId: r.contactId,
       networkId: r.networkId,
-      detection: { source: 'introducer' as const, createdBy: 'introducer-matcher', triggeredBy: r.intentId, timestamp: now },
+      detection: { source: 'introducer' as const, createdBy: r.picked ? PICKED : 'introducer-matcher', triggeredBy: r.intentId, timestamp: now },
       actors: [
         { role: 'party' as const, userId: r.memberUserId, networkId: r.networkId, intent: r.intentId },
         { role: 'party' as const, contactId: r.contactId, via: r.introducerUserId },
@@ -641,10 +741,15 @@ export class IntroducerDatabaseAdapter {
 
   // ─── the desk ──────────────────────────────────────────────────────────────
 
-  /** The desk: proposals still to act on (proposed, opening, failed), best first. */
+  /**
+   * The desk: proposals still to act on (proposed, opening, failed). Proposed
+   * pairs come first, only those still in the pool, best desk score first;
+   * ties go to the closer contact, then the newer intent. The caller caps
+   * how often one person shows.
+   */
   async proposals(introducerUserId: string, id?: string): Promise<ProposalRow[]> {
     const result = await db.execute(sql`
-      select p.id, p.status, p.failure, p.confidence, p.detection, p.actors, p.interpretation, p.context, p.metadata,
+      select p.id, p.status, p.failure, p.confidence, ${DESK_SCORE} as score, p.detection, p.actors, p.interpretation, p.context, p.metadata,
              p.network_id, n.title as network_title, p.opportunity_id, p.created_at,
              u.id as member_id, u.name as member_name, u.avatar as member_avatar,
              i.id as intent_id, case when i.is_private then '' else coalesce(nullif(i.summary, ''), i.payload) end as intent_text,
@@ -663,14 +768,37 @@ export class IntroducerDatabaseAdapter {
       where p.introducer_user_id = ${introducerUserId}
         ${id ? sql`and p.id = ${id}` : sql`
         and p.status in ('proposed', 'opening', 'failed')
-        and c.excluded_at is null and c.matched_user_id is null
+        and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
         and not exists (select 1 from introducer_exclusions x
                         where x.introducer_user_id = p.introducer_user_id and x.excluded_user_id = u.id)
-        and (p.status <> 'proposed' or (${VISIBLE_MEMBER_SIDE}))`}
-      order by (p.status = 'proposed') desc, p.confidence desc
-      limit 50
+        and (p.status <> 'proposed' or (${VISIBLE_MEMBER_SIDE} and ${IN_POOL} and ${JUDGED}))`}
+      order by (p.status = 'proposed') desc, score desc, c.rank asc nulls last, i.created_at desc
+      limit 300
     `);
     return rowsOf(result).map(toProposalRow);
+  }
+
+  /**
+   * Pairs on the desk from before the judge: proposed straight from the
+   * screen, never judged. Those still in the pool go back to checking, so
+   * research and the judge read them like any new pair.
+   * @returns The contacts they were made from, one per email.
+   */
+  async requeueUnjudged(introducerUserId: string): Promise<ContactCard[]> {
+    const result = await db.execute(sql`
+      with moved as (
+        update opportunity_proposals p set status = 'checking', updated_at = now()
+        from contacts c
+        where c.id = p.contact_id and p.introducer_user_id = ${introducerUserId}
+          and p.status = 'proposed' and not (p.metadata ? 'judgment') and ${IN_POOL}
+        returning c.id, c.email, c.name, c.organization, c.title
+      )
+      select distinct on (lower(email)) id, email, name, organization, title from moved
+    `);
+    return rowsOf(result).map((r) => ({
+      id: String(r.id), email: String(r.email), name: (r.name as string | null) ?? null,
+      organization: (r.organization as string | null) ?? null, title: (r.title as string | null) ?? null,
+    }));
   }
 
   async setProposal(id: string, patch: Partial<{ status: OpportunityProposalStatus; failure: string | null }>): Promise<void> {
@@ -876,6 +1004,10 @@ export class IntroducerDatabaseAdapter {
     email: string; name: string; intro: string | null; socials: { label: string; value: string }[];
   }): Promise<{ userId: string } | null> {
     return db.transaction(async (tx) => {
+      // A stop that landed while research ran: no ghost, nothing kept.
+      const [stopped] = await tx.select({ email: schema.doNotContact.email }).from(schema.doNotContact)
+        .where(eq(schema.doNotContact.email, person.email.trim().toLowerCase())).limit(1);
+      if (stopped) return null;
       const [user] = await tx.insert(users)
         .values({ email: person.email, name: person.name, intro: person.intro, emailVerified: false })
         .onConflictDoNothing()
@@ -904,7 +1036,7 @@ export class IntroducerDatabaseAdapter {
       join users u on u.id = i.user_id
       join contacts c on c.id = p.contact_id
       left join contact_research r on r.email = lower(c.email)
-      where p.status = 'checking' and ${VISIBLE_MEMBER_SIDE} and ${OPEN_CONTACT_SIDE}
+      where p.status = 'checking' and ${VISIBLE_MEMBER_SIDE} and ${OPEN_CONTACT_SIDE} and ${IN_POOL}
         and (
           r.status = 'not_found'
           or (r.status = 'found' and (r.last_attempt_at is null or r.last_attempt_at < now() - interval '30 minutes'))
@@ -976,7 +1108,7 @@ export class IntroducerDatabaseAdapter {
   /** A judged pair worth both sides: shown on the desk. Only a pair still checking is changed. */
   async promoteProposal(id: string, pair: {
     confidence: number; card: { member: string; contact: string }; draft: string;
-    judgment: { memberGets: string; contactGets: string };
+    judgment: { memberGets: string; contactGets: string; memberGains: number; contactGains: number };
   }): Promise<void> {
     const reasoning = `${pair.card.member} ⇄ ${pair.card.contact}`;
     await db.execute(sql`
@@ -989,7 +1121,8 @@ export class IntroducerDatabaseAdapter {
                      coalesce(metadata->'introducer', '{}'::jsonb) || jsonb_build_object('context', ${pair.draft}::text))
           || jsonb_build_object(
                'card', jsonb_build_object('member', ${pair.card.member}::text, 'contact', ${pair.card.contact}::text),
-               'judgment', jsonb_build_object('memberGets', ${pair.judgment.memberGets}::text, 'contactGets', ${pair.judgment.contactGets}::text)),
+               'judgment', jsonb_build_object('memberGets', ${pair.judgment.memberGets}::text, 'contactGets', ${pair.judgment.contactGets}::text,
+                                              'memberGains', ${pair.judgment.memberGains}::int, 'contactGains', ${pair.judgment.contactGains}::int)),
         updated_at = now()
       where id = ${id} and status = 'checking'
     `);
@@ -1097,6 +1230,7 @@ export class IntroducerDatabaseAdapter {
       where s.status = 'opened'
         and o.status = 'pending'
         and o.metadata->>'introOutreachAt' is null
+        and not exists (select 1 from do_not_contact dnc where dnc.email = lower(seat.email))
       limit ${limit}
     `);
     return rowsOf(result).map((r) => ({
@@ -1145,7 +1279,120 @@ export class IntroducerDatabaseAdapter {
     };
   }
 
-  async markOpportunity(opportunityId: string, key: 'introOutreachAt'): Promise<void> {
+  // ─── stop ──────────────────────────────────────────────────────────────────
+
+  /** True when this address asked Index to stop introducing them. */
+  async isDoNotContact(email: string): Promise<boolean> {
+    const [row] = await db.select({ email: schema.doNotContact.email }).from(schema.doNotContact)
+      .where(eq(schema.doNotContact.email, email.trim().toLowerCase())).limit(1);
+    return !!row;
+  }
+
+  /**
+   * Stop introducing this address, for good. Its ghost (an account nobody
+   * claimed) is stripped to a tombstone: research, links and sessions go,
+   * the email is freed, and its open introductions end as no fit. Pairs still
+   * waiting on any introducer's desk are taken off. A claimed account is
+   * left alone: that person is on Index and can delete it themselves.
+   * Returns what was found for the address.
+   */
+  async stopContact(email: string, source: 'link' | 'one_click' | 'staff'): Promise<'stopped' | 'member'> {
+    const address = email.trim().toLowerCase();
+    return db.transaction(async (tx) => {
+      const [account] = await tx.select({ id: users.id, emailVerified: users.emailVerified, deletedAt: users.deletedAt })
+        .from(users).where(sql`lower(${users.email}) = ${address}`).limit(1);
+      if (account?.emailVerified && !account.deletedAt) return 'member';
+      await tx.insert(schema.doNotContact).values({ email: address, source }).onConflictDoNothing();
+      // Only a ghost is stripped; a deleted member's own account is left as their deletion left it.
+      if (account && !account.emailVerified) {
+        const ghost = account.id;
+        // End open introductions through the event log, as a decline does, so no later event revives them.
+        const open = rowsOf(await tx.execute(sql`
+          select id from opportunities
+          where status in ('negotiating', 'pending')
+            and exists (select 1 from jsonb_array_elements(actors) a where a->>'userId' = ${ghost})
+        `)).map((r) => String(r.id));
+        for (const id of open) await applyOpportunityEvent(tx, id, { type: 'declined', actorUserId: null });
+        // What research wrote about them and what their agent said: the reasoning, their turns, any intents.
+        await tx.execute(sql`
+          update opportunities set interpretation = jsonb_set(interpretation, '{reasoning}', '""'::jsonb)
+          where exists (select 1 from jsonb_array_elements(actors) a where a->>'userId' = ${ghost})
+        `);
+        await tx.execute(sql`delete from negotiation_turns where seat_user_id = ${ghost}`);
+        await tx.execute(sql`delete from intent_networks where intent_id in (select id from intents where user_id = ${ghost})`);
+        await tx.execute(sql`delete from intents where user_id = ${ghost}`);
+        await tx.delete(schema.userSocials).where(eq(schema.userSocials.userId, ghost));
+        await tx.delete(schema.userNotificationSettings).where(eq(schema.userNotificationSettings.userId, ghost));
+        await tx.delete(schema.sessions).where(eq(schema.sessions.userId, ghost));
+        await tx.delete(schema.accounts).where(eq(schema.accounts.userId, ghost));
+        await tx.update(users).set({
+          // Neutral, so nobody who sees the ended introduction learns they asked to stop.
+          name: 'Someone', intro: null, avatar: null, location: null,
+          email: `removed-${ghost}@removed.invalid`, deletedAt: account.deletedAt ?? new Date(), updatedAt: new Date(),
+        }).where(eq(users.id, ghost));
+      }
+      await tx.delete(schema.contactResearch).where(eq(schema.contactResearch.email, address));
+      await tx.execute(sql`
+        update opportunity_proposals p set status = 'unmatched', failure = ${CANT_INTRODUCE}
+        from contacts c
+        where c.id = p.contact_id and lower(c.email) = ${address} and p.status in ('proposed', 'checking')
+      `);
+      // The line research wrote about them, on every desk's pairs with them.
+      await tx.execute(sql`
+        update opportunity_proposals p
+        set metadata = (coalesce(p.metadata, '{}'::jsonb) #- '{card,contact}') #- '{judgment}',
+            interpretation = jsonb_set(p.interpretation, '{reasoning}', '""'::jsonb)
+        from contacts c
+        where c.id = p.contact_id and lower(c.email) = ${address}
+      `);
+      return 'stopped';
+    });
+  }
+
+  // ─── after the contact says yes ────────────────────────────────────────────
+
+  /**
+   * Introductions where the contact said yes and the member hasn't been told:
+   * one email to the member each. Only yeses from the last day, so nothing
+   * old is ever sent.
+   */
+  async answeredDue(limit: number): Promise<AnsweredRow[]> {
+    const result = await db.execute(sql`
+      select o.id as opportunity_id, o.status, mu.id as member_id, mu.email as member_email, mu.name as member_name,
+             cu.id as contact_id, cu.name as contact_name, iu.name as introducer_name,
+             exists (
+               select 1 from opportunity_events e
+               where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
+             ) as member_said_yes
+      from opportunity_proposals s
+      join opportunities o on o.id = s.opportunity_id
+      join users cu on cu.id = s.actors->1->>'userId' and cu.deleted_at is null
+      join users iu on iu.id = s.introducer_user_id
+      join intents mi on mi.id = s.intent_id
+      join users mu on mu.id = mi.user_id and mu.deleted_at is null
+      where s.status = 'opened'
+        and o.status in ('pending', 'accepted')
+        and o.metadata->>'introAnsweredAt' is null
+        and exists (
+          select 1 from opportunity_events e
+          where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = cu.id
+            and e.at > now() - interval '1 day'
+        )
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({
+      opportunityId: String(r.opportunity_id),
+      memberId: String(r.member_id),
+      memberEmail: String(r.member_email),
+      memberName: String(r.member_name ?? ''),
+      contactId: String(r.contact_id),
+      contactName: String(r.contact_name ?? ''),
+      introducerName: String(r.introducer_name ?? ''),
+      memberSaidYes: r.member_said_yes === true,
+    }));
+  }
+
+  async markOpportunity(opportunityId: string, key: 'introOutreachAt' | 'introAnsweredAt'): Promise<void> {
     await db.execute(sql`
       update opportunities
       set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(${key}::text, now()::text)
@@ -1162,7 +1409,12 @@ export class IntroducerDatabaseAdapter {
              o.metadata->'introducer'->>'context' as context,
              n.initiator_user_id as a_user, ua.name as a_name, ua.avatar as a_avatar,
              case when ia.is_private then '' else coalesce(nullif(ia.summary, ''), ia.payload) end as a_text,
-             n.responder_user_id as b_user, ub.name as b_name, ub.avatar as b_avatar,
+             n.responder_user_id as b_user,
+             -- A removed contact shows under the name in the introducer's own address book, never as removed.
+             case when ub.deleted_at is not null and not ub.email_verified
+               then coalesce((select c.name from opportunity_proposals s join contacts c on c.id = s.contact_id where s.opportunity_id = o.id limit 1), 'your contact')
+               else ub.name end as b_name,
+             ub.avatar as b_avatar,
              case when ib.id is null or ib.is_private then '' else coalesce(nullif(ib.summary, ''), ib.payload, '') end as b_text
       from opportunities o
       join negotiations n on n.opportunity_id = o.id
