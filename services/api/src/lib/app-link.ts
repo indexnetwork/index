@@ -57,3 +57,25 @@ export function isSignedAction(opportunityId: string, viewerId: string, action: 
   const given = Buffer.from(sig);
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
+
+function signIntroductionsOff(email: string): string {
+  return createHmac('sha256', secret()).update(`intro-off:${email.trim().toLowerCase()}`).digest('base64url');
+}
+
+/**
+ * Signed link that stops all introductions to this address, from any
+ * introducer, for good. It never expires: people find old emails.
+ * Nothing happens until the page is confirmed or a mail client posts to it.
+ */
+export function introductionsOffLink(email: string): string {
+  const address = email.trim().toLowerCase();
+  const query = new URLSearchParams({ email: address, sig: signIntroductionsOff(address) });
+  return `${resolveProtocolBaseUrl()}/api/unsubscribe/introductions?${query}`;
+}
+
+/** True when `sig` was minted for stopping introductions to this address. */
+export function isSignedIntroductionsOff(email: string, sig: string): boolean {
+  const expected = Buffer.from(signIntroductionsOff(email));
+  const given = Buffer.from(sig);
+  return expected.length === given.length && timingSafeEqual(expected, given);
+}

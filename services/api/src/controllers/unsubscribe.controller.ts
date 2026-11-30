@@ -1,6 +1,7 @@
-import { isSignedMorningOff } from '../lib/app-link';
+import { isSignedIntroductionsOff, isSignedMorningOff } from '../lib/app-link';
 import { escapeHtml } from '../lib/escapeHtml';
 import { Controller, Get, Post } from '../lib/router/router.decorators';
+import { introducerService } from '../services/introducer.service';
 import { userService } from '../services/user.service';
 
 /**
@@ -59,6 +60,21 @@ async function signed(req: Request): Promise<{ user: string; sig: string } | nul
   return user && isSignedMorningOff(user, sig) ? { user, sig } : null;
 }
 
+/** The address and signature of a stop-introductions link, from the query string or a posted form. */
+async function signedAddress(req: Request): Promise<{ email: string; sig: string } | null> {
+  const url = new URL(req.url);
+  let email = url.searchParams.get('email') ?? '';
+  let sig = url.searchParams.get('sig') ?? '';
+  if (!email || !sig) {
+    const form = new URLSearchParams(await req.text());
+    email = form.get('email') ?? '';
+    sig = form.get('sig') ?? '';
+  }
+  return email && isSignedIntroductionsOff(email, sig) ? { email, sig } : null;
+}
+
+const invalidIntroductions = () => page("this link doesn't work", 'it may be cut off. reply to the email you got and the team will remove you by hand.');
+
 /**
  * Turns the daily brief off from a signed link. The page itself changes
  * nothing; confirming, or a mail client's one-click unsubscribe, does.
@@ -78,6 +94,38 @@ export class UnsubscribeController {
   <button type="submit">turn off</button>
 </form>`,
     );
+  }
+
+  /**
+   * Stops introductions to an address, from the link in an introduction
+   * email. Loading the page changes nothing (mail scanners open links);
+   * confirming, or a mail client's one-click unsubscribe, does.
+   */
+  @Get('/introductions')
+  async showIntroductions(req: Request) {
+    const link = await signedAddress(req);
+    if (!link) return invalidIntroductions();
+    return page(
+      'stop introductions through index?',
+      'index will delete the short profile it wrote about you from public web pages, and no one will be able to introduce you through index again.',
+      `<form method="post" action="/api/unsubscribe/introductions">
+  <input type="hidden" name="email" value="${escapeHtml(link.email)}" />
+  <input type="hidden" name="sig" value="${escapeHtml(link.sig)}" />
+  <button type="submit">remove me</button>
+</form>`,
+    );
+  }
+
+  @Post('/introductions')
+  async stopIntroductions(req: Request) {
+    const oneClick = new URL(req.url).searchParams.has('sig');
+    const link = await signedAddress(req);
+    if (!link) return invalidIntroductions();
+    const outcome = await introducerService.stopContact(link.email, oneClick ? 'one_click' : 'link');
+    if (outcome === 'member') {
+      return page("you're on index now", 'this address has its own index account, so nothing was removed. to leave, delete your account in settings.');
+    }
+    return page("you're removed", "index deleted what it had about you, and no one can introduce you through index again.");
   }
 
   @Post('/morning')

@@ -88,6 +88,22 @@ export interface IntroductionRow {
   b: { userId: string; name: string; avatar: string | null; intentText: string };
 }
 
+/** A contact said yes to an introduction; the member hasn't been told yet. */
+export interface AnsweredRow {
+  opportunityId: string;
+  memberId: string;
+  memberEmail: string;
+  memberName: string;
+  contactId: string;
+  contactName: string;
+  introducerName: string;
+  /** The member had already said yes, so the chat is open. */
+  memberSaidYes: boolean;
+}
+
+/** What an introducer sees for a pair that can't go ahead because the contact stopped. Never why. */
+export const CANT_INTRODUCE = "They can't be introduced through Index.";
+
 /** An introduction still waiting on the contact it was made to: they haven't said yes or pass. */
 export interface WaitingIntroduction {
   opportunityId: string;
@@ -173,6 +189,9 @@ const LIVE_PUBLIC_INTENT = sql`
  * introducer are both current members of the pair's network. Aliases: p proposal,
  * i its intent, u the intent's owner.
  */
+/** The contact's address hasn't asked Index to stop introducing them. */
+const NOT_STOPPED = sql`not exists (select 1 from do_not_contact dnc where dnc.email = lower(c.email))`;
+
 const VISIBLE_MEMBER_SIDE = sql`
   ${LIVE_PUBLIC_INTENT}
   and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.network_id = p.network_id and inw.visibility = 'networks_only')
@@ -186,7 +205,7 @@ const VISIBLE_MEMBER_SIDE = sql`
  * contact, u the intent's owner.
  */
 const OPEN_CONTACT_SIDE = sql`
-  c.excluded_at is null and c.removed_at is null and c.matched_user_id is null
+  c.excluded_at is null and ${NOT_STOPPED} and c.removed_at is null and c.matched_user_id is null
   and not exists (select 1 from introducer_exclusions x where x.introducer_user_id = p.introducer_user_id and x.excluded_user_id = u.id)`;
 
 /**
@@ -257,7 +276,7 @@ export class IntroducerDatabaseAdapter {
       with freq as (select ${freq} as m),
       scored as (
         select c.id, coalesce((freq.m ->> c.email)::int, 0) as frequency,
-               (c.removed_at is null and c.excluded_at is null and c.matched_user_id is null) as eligible,
+               (c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null) as eligible,
                c.source, c.created_at
         from contacts c, freq
         where c.owner_user_id = ${ownerUserId}
@@ -368,7 +387,7 @@ export class IntroducerDatabaseAdapter {
              it.id as intent_id, it.user_id as member_id, it.member_name, it.text,
              1 - (c.embedding <=> it.embedding) as score
       from it
-      join contacts c on c.embedding is not null and c.rank is not null and c.matched_user_id is null and c.excluded_at is null
+      join contacts c on c.embedding is not null and c.rank is not null and c.matched_user_id is null and c.excluded_at is null and ${NOT_STOPPED}
       join introducers intr on intr.user_id = c.owner_user_id
       where not exists (
         select 1 from opportunity_proposals s
@@ -418,7 +437,7 @@ export class IntroducerDatabaseAdapter {
       ) x
       where c.owner_user_id = ${ownerUserId}
         and c.id in (${sql.join(contactIds.map((id) => sql`${id}`), sql`, `)})
-        and c.embedding is not null and c.rank is not null and c.excluded_at is null
+        and c.embedding is not null and c.rank is not null and c.excluded_at is null and ${NOT_STOPPED}
         and not exists (
           select 1 from opportunity_proposals s
           where s.introducer_user_id = c.owner_user_id and s.intent_id = x.intent_id and s.contact_id = c.id
@@ -439,7 +458,7 @@ export class IntroducerDatabaseAdapter {
       join contact_research r on r.email = lower(c.email) and r.status = 'found'
       join users g on ${RESEARCHED_SEAT}
       where c.owner_user_id = ${ownerUserId}
-        and c.excluded_at is null and c.removed_at is null and c.matched_user_id is null
+        and c.excluded_at is null and ${NOT_STOPPED} and c.removed_at is null and c.matched_user_id is null
       order by lower(c.email), c.created_at asc
     `);
     return rowsOf(result).map((r) => ({
@@ -506,7 +525,7 @@ export class IntroducerDatabaseAdapter {
         limit 1
       ) web on true
       where c.owner_user_id = ${ownerUserId}
-        and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null
+        and c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
         ${like ? sql`and (c.name ilike ${like} or c.email ilike ${like} or c.organization ilike ${like} or c.title ilike ${like})` : sql``}
       order by (web.intro is not null) desc, c.name asc nulls last, c.email asc
       limit ${limit}
@@ -552,7 +571,7 @@ export class IntroducerDatabaseAdapter {
       left join contact_research r on r.email = lower(c.email) and r.status = 'found'
       left join users g on ${RESEARCHED_SEAT}
       where c.id = ${contactId} and c.owner_user_id = ${ownerUserId}
-        and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null
+        and c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
       limit 1
     `));
     if (!r) return null;
@@ -591,7 +610,7 @@ export class IntroducerDatabaseAdapter {
         select c.id as contact_id, c.email, c.name, c.organization, c.title, 1 - (c.embedding <=> its.embedding) as score
         from contacts c
         where c.owner_user_id = ${ownerUserId} and c.embedding is not null
-          and c.removed_at is null and c.excluded_at is null and c.matched_user_id is null
+          and c.removed_at is null and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
           and not exists (select 1 from opportunity_proposals s
                           where s.introducer_user_id = ${ownerUserId} and s.intent_id = its.intent_id and s.contact_id = c.id)
         order by c.embedding <=> its.embedding
@@ -663,7 +682,7 @@ export class IntroducerDatabaseAdapter {
       where p.introducer_user_id = ${introducerUserId}
         ${id ? sql`and p.id = ${id}` : sql`
         and p.status in ('proposed', 'opening', 'failed')
-        and c.excluded_at is null and c.matched_user_id is null
+        and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null
         and not exists (select 1 from introducer_exclusions x
                         where x.introducer_user_id = p.introducer_user_id and x.excluded_user_id = u.id)
         and (p.status <> 'proposed' or (${VISIBLE_MEMBER_SIDE}))`}
@@ -1097,6 +1116,7 @@ export class IntroducerDatabaseAdapter {
       where s.status = 'opened'
         and o.status = 'pending'
         and o.metadata->>'introOutreachAt' is null
+        and not exists (select 1 from do_not_contact dnc where dnc.email = lower(seat.email))
       limit ${limit}
     `);
     return rowsOf(result).map((r) => ({
@@ -1145,7 +1165,101 @@ export class IntroducerDatabaseAdapter {
     };
   }
 
-  async markOpportunity(opportunityId: string, key: 'introOutreachAt'): Promise<void> {
+  // ─── stop ──────────────────────────────────────────────────────────────────
+
+  /** True when this address asked Index to stop introducing them. */
+  async isDoNotContact(email: string): Promise<boolean> {
+    const [row] = await db.select({ email: schema.doNotContact.email }).from(schema.doNotContact)
+      .where(eq(schema.doNotContact.email, email.trim().toLowerCase())).limit(1);
+    return !!row;
+  }
+
+  /**
+   * Stop introducing this address, for good. Its ghost (an account nobody
+   * claimed) is stripped to a tombstone: research, links and sessions go,
+   * the email is freed, and its open introductions end as no fit. Pairs still
+   * waiting on any introducer's desk are taken off. A claimed account is
+   * left alone: that person is on Index and can delete it themselves.
+   * Returns what was found for the address.
+   */
+  async stopContact(email: string, source: 'link' | 'one_click' | 'staff'): Promise<'stopped' | 'member'> {
+    const address = email.trim().toLowerCase();
+    return db.transaction(async (tx) => {
+      const [account] = await tx.select({ id: users.id, emailVerified: users.emailVerified, deletedAt: users.deletedAt })
+        .from(users).where(sql`lower(${users.email}) = ${address}`).limit(1);
+      if (account?.emailVerified && !account.deletedAt) return 'member';
+      await tx.insert(schema.doNotContact).values({ email: address, source }).onConflictDoNothing();
+      // Only a ghost is stripped; a deleted member's own account is left as their deletion left it.
+      if (account && !account.emailVerified) {
+        const ghost = account.id;
+        await tx.execute(sql`
+          update opportunities set status = 'rejected', updated_at = now()
+          where status in ('negotiating', 'pending')
+            and exists (select 1 from jsonb_array_elements(actors) a where a->>'userId' = ${ghost})
+        `);
+        await tx.delete(schema.userSocials).where(eq(schema.userSocials.userId, ghost));
+        await tx.delete(schema.userNotificationSettings).where(eq(schema.userNotificationSettings.userId, ghost));
+        await tx.delete(schema.sessions).where(eq(schema.sessions.userId, ghost));
+        await tx.delete(schema.accounts).where(eq(schema.accounts.userId, ghost));
+        await tx.update(users).set({
+          name: 'Removed contact', intro: null, avatar: null, location: null,
+          email: `removed-${ghost}@removed.invalid`, deletedAt: account.deletedAt ?? new Date(), updatedAt: new Date(),
+        }).where(eq(users.id, ghost));
+      }
+      await tx.delete(schema.contactResearch).where(eq(schema.contactResearch.email, address));
+      await tx.execute(sql`
+        update opportunity_proposals p set status = 'unmatched', failure = ${CANT_INTRODUCE}
+        from contacts c
+        where c.id = p.contact_id and lower(c.email) = ${address} and p.status in ('proposed', 'checking')
+      `);
+      return 'stopped';
+    });
+  }
+
+  // ─── after the contact says yes ────────────────────────────────────────────
+
+  /**
+   * Introductions where the contact said yes and the member hasn't been told:
+   * one email to the member each. Only yeses from the last week, so nothing
+   * old is ever sent.
+   */
+  async answeredDue(limit: number): Promise<AnsweredRow[]> {
+    const result = await db.execute(sql`
+      select o.id as opportunity_id, o.status, mu.id as member_id, mu.email as member_email, mu.name as member_name,
+             cu.id as contact_id, cu.name as contact_name, iu.name as introducer_name,
+             exists (
+               select 1 from opportunity_events e
+               where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
+             ) as member_said_yes
+      from opportunity_proposals s
+      join opportunities o on o.id = s.opportunity_id
+      join users cu on cu.id = s.actors->1->>'userId' and cu.deleted_at is null
+      join users iu on iu.id = s.introducer_user_id
+      join intents mi on mi.id = s.intent_id
+      join users mu on mu.id = mi.user_id and mu.deleted_at is null
+      where s.status = 'opened'
+        and o.status in ('pending', 'accepted')
+        and o.metadata->>'introAnsweredAt' is null
+        and exists (
+          select 1 from opportunity_events e
+          where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = cu.id
+            and e.at > now() - interval '7 days'
+        )
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({
+      opportunityId: String(r.opportunity_id),
+      memberId: String(r.member_id),
+      memberEmail: String(r.member_email),
+      memberName: String(r.member_name ?? ''),
+      contactId: String(r.contact_id),
+      contactName: String(r.contact_name ?? ''),
+      introducerName: String(r.introducer_name ?? ''),
+      memberSaidYes: r.member_said_yes === true,
+    }));
+  }
+
+  async markOpportunity(opportunityId: string, key: 'introOutreachAt' | 'introAnsweredAt'): Promise<void> {
     await db.execute(sql`
       update opportunities
       set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(${key}::text, now()::text)

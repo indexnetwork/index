@@ -204,6 +204,18 @@ export const contactResearch = pgTable('contact_research', {
 export type ContactResearch = typeof contactResearch.$inferSelect;
 
 /**
+ * Addresses that asked Index never to introduce them: no research, no
+ * ghost, no introduction email, from any introducer. Lowercased. Only the
+ * address is kept, so a later contact sync can't bring them back.
+ */
+export const doNotContact = pgTable('do_not_contact', {
+  email: text('email').primaryKey(),
+  /** How they asked: the email's link, its one-click header, or the team by hand. */
+  source: text('source').$type<'link' | 'one_click' | 'staff'>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * Members an introducer said never to suggest: no pair on their desk is made
  * from these people's intents. Private to the introducer.
  */

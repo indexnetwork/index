@@ -4,6 +4,7 @@ import { generateText, jsonSchema, Output } from 'ai';
 
 import { auth } from '../lib/betterauth/auth.instance';
 import { executeSendEmail } from '../lib/email/transport.helper';
+import { introductionsOffLink } from '../lib/app-link';
 import { escapeHtml } from '../lib/escapeHtml';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
@@ -15,7 +16,7 @@ import { publishUserEvent, type UserEvent } from '../lib/user-events';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
-import { introducerDatabaseAdapter, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction } from '../adapters/introducer.database.adapter';
+import { introducerDatabaseAdapter, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, CANT_INTRODUCE } from '../adapters/introducer.database.adapter';
 
 const logger = log.service.from('IntroducerService');
 
@@ -249,7 +250,8 @@ function googlePhoto(person: GooglePerson): { photo: string | null; photoSource:
 
 const FAILURES = {
   on_index: 'They joined Index since; their agent can find this on its own.',
-  opted_out: 'They asked Index not to contact them.',
+  // Never why: the person asked Index to stop, not to tell their contacts.
+  opted_out: CANT_INTRODUCE,
   not_found: "We couldn't find them online.",
   research_unavailable: "We couldn't look them up. Try again later.",
   not_visible: "That intent isn't public in a network you share any more.",
@@ -529,6 +531,7 @@ export class IntroducerService {
       // Research makes slow paid calls: it runs on its own, never holding up matching or outreach.
       void this.researchStep().catch((error) => logger.warn('Contact research step failed', { error: String(error) }));
       await this.outreach();
+      await this.answered();
     } finally {
       this.sweeping = false;
     }
@@ -579,6 +582,8 @@ export class IntroducerService {
         await this.adapter.setProposal(proposal.id, { status: 'unmatched', failure: FAILURES[reason] });
       }
     };
+    // Asked Index to stop: never researched, seated or introduced again.
+    if (await this.adapter.isDoNotContact(email)) return settle('opted_out');
     const existing = await this.adapter.accountByEmail(email);
     const status = await this.adapter.researchStatus(email);
     if (status === 'found') {
@@ -937,6 +942,7 @@ export class IntroducerService {
   private async seatAndOpen(introducerUserId: string, row: ProposalRow, context: string): Promise<void> {
     const fail = (reason: keyof typeof FAILURES) => this.adapter.setProposal(row.id, { status: 'failed', failure: FAILURES[reason] });
     const email = row.contact.email;
+    if (await this.adapter.isDoNotContact(email)) return fail('opted_out');
     const existing = await this.adapter.accountByEmail(email);
     if (existing?.emailVerified && !existing.deleted) return fail('on_index');
     if (existing?.deleted) return fail('opted_out');
@@ -985,7 +991,11 @@ export class IntroducerService {
   private async outreach(): Promise<void> {
     for (const row of await this.adapter.outreachDue(20)) {
       try {
-        const result = await executeSendEmail({ to: row.email, ...introEmail(row), userId: row.seatUserId }) as { skipped?: boolean };
+        const off = introductionsOffLink(row.email);
+        const result = await executeSendEmail({
+          to: row.email, ...introEmail(row, off), userId: row.seatUserId,
+          headers: { 'List-Unsubscribe': `<${off}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+        }) as { skipped?: boolean };
         if (result.skipped) continue;
         await this.adapter.markOpportunity(row.opportunityId, 'introOutreachAt');
         logger.info('Introduced contact emailed', { opportunityId: row.opportunityId });
@@ -993,6 +1003,30 @@ export class IntroducerService {
         logger.error('Introduction email failed', { opportunityId: row.opportunityId, error: String(error) });
       }
     }
+  }
+
+  /** The contact said yes: tell the member, once. */
+  private async answered(): Promise<void> {
+    for (const row of await this.adapter.answeredDue(20)) {
+      try {
+        const result = await executeSendEmail({ to: row.memberEmail, ...answeredEmail(row), userId: row.memberId }) as { skipped?: boolean };
+        if (result.skipped) continue;
+        await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt');
+        logger.info('Member told the contact said yes', { opportunityId: row.opportunityId });
+      } catch (error) {
+        logger.error('Contact-said-yes email failed', { opportunityId: row.opportunityId, error: String(error) });
+      }
+    }
+  }
+
+  /**
+   * Stop all introductions to an address, from its email's link. A ghost is
+   * removed; someone who has since joined Index is told to use settings.
+   */
+  async stopContact(email: string, source: 'link' | 'one_click' | 'staff'): Promise<'stopped' | 'member'> {
+    const outcome = await this.adapter.stopContact(email, source);
+    logger.info('Introductions stopped for an address', { source, outcome });
+    return outcome;
   }
 
   // ─── progress ──────────────────────────────────────────────────────────────
@@ -1207,7 +1241,7 @@ function profileLinks(urls: string[]): { label: string; value: string }[] {
 }
 
 /** The first email the contact gets: from the person who introduced them, once the agents agreed. */
-function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null; memberSaidYes: boolean }) {
+function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null; memberSaidYes: boolean }, offLink: string) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const intro = oneLine(row.introducerName);
   const member = oneLine(row.memberName);
@@ -1228,7 +1262,7 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
   ${contextHtml}
   ${work ? `<p>${escapeHtml(firstName(member))} is working on: ${escapeHtml(work)}</p>` : ''}
   <p><a href="${url}">Sign in with this email to see it and reply</a></p>
-  <p style="color: #666; font-size: 12px;">Not interested? Reply "stop" and Index will delete it and never contact you again.</p>
+  <p style="color: #666; font-size: 12px;">You're getting this because ${escapeHtml(intro)} has you in their contacts. To suggest it, Index wrote a short profile of you from public web pages. Not interested? <a href="${escapeHtml(offLink)}" style="color: #666;">Remove me</a>. Index deletes that profile, and no one can introduce you through Index again.</p>
 </div>`,
     text: `${hello}
 
@@ -1237,7 +1271,35 @@ ${row.context ? `\n"${row.context}"\n` : ''}${work ? `\n${firstName(member)} is 
 
 Sign in with this email to see it and reply: ${link}
 
-Not interested? Reply "stop" and Index will delete it and never contact you again.`,
+You're getting this because ${intro} has you in their contacts. To suggest it, Index wrote a short profile of you from public web pages. Not interested? Remove me: ${offLink}
+Index deletes that profile, and no one can introduce you through Index again.`,
+  };
+}
+
+/** To the member, once the contact said yes: who, through whom, and the one place to go. */
+function answeredEmail(row: AnsweredRow) {
+  const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
+  const contact = oneLine(row.contactName);
+  const first = firstName(contact);
+  const intro = oneLine(row.introducerName);
+  const link = `${WEB_APP_URL}/u/${encodeURIComponent(row.contactId)}`;
+  const url = escapeHtml(link);
+  const hello = row.memberName.trim() ? `Hi ${firstName(row.memberName)},` : 'Hi,';
+  const next = row.memberSaidYes
+    ? { line: `You both said yes, so your chat with ${first} is open.`, cta: `Say hi to ${first}` }
+    : { line: `It's your call now: yes opens a chat with ${first}.`, cta: `See ${first} and decide` };
+  return {
+    subject: `${contact} said yes to meeting you`,
+    html: `<div style="font-family: Arial, sans-serif;">
+  <p>${escapeHtml(hello)}</p>
+  <p><strong>${escapeHtml(contact)}</strong> said yes to ${escapeHtml(intro)}'s introduction. ${escapeHtml(next.line)}</p>
+  <p><a href="${url}">${escapeHtml(next.cta)}</a></p>
+</div>`,
+    text: `${hello}
+
+${contact} said yes to ${intro}'s introduction. ${next.line}
+
+${next.cta}: ${link}`,
   };
 }
 
