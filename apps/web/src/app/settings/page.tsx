@@ -42,6 +42,8 @@ export interface FirstRunReview {
   /** Back to the step before (the name). */
   onBack?: () => void;
   onDone: () => void;
+  /** Introduced to someone and just said yes: the review says who will see it. */
+  introduced?: { introducerName: string; memberName: string };
 }
 
 /** /settings/<tab>; old ?tab= links and bare /settings move to their path first. */
@@ -488,7 +490,9 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
       >
         {firstRun && (
           <div style={{ padding: compact ? "12px 16px" : "14px 24px", fontFamily: "var(--mac-sans)", fontSize: 13, color: "var(--ink)", flex: "0 0 auto" }}>
-            {firstRun.returning
+            {firstRun.introduced
+              ? `here's what i pulled together when ${firstRun.introduced.introducerName.trim() || "someone"} introduced you. ${firstRun.introduced.memberName.trim().split(" ")[0] || "the other person"} sees this, so make sure it's right.`
+              : firstRun.returning
               ? "here's your profile. change anything you like."
               : lookupFoundNothing(firstRun.lookup)
               ? "i couldn't find anything public about you, so fill this in yourself. it's what your agent works from."
