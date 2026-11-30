@@ -232,9 +232,10 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
   if (isOtherUser) {
     const first = profileData.name.split(" ")[0];
     const theirs = awaitingFor?.userId === profileData.id ? awaitingFor : null;
-    const awaiting = theirs?.items ?? [];
-    const waiting = awaiting.length > 0;
     const passed = passedOn === profileData.id;
+    // A pass still inside its undo window: the list reloads as waiting, but the answer is in.
+    const awaiting = passed ? [] : theirs?.items ?? [];
+    const waiting = awaiting.length > 0;
     const busy = awaiting.some((item) => opportunityActionLoading[item.opportunityId]);
     const decide = (action: "accepted" | "rejected") => {
       const rows = awaiting;
