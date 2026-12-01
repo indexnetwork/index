@@ -1,8 +1,33 @@
 import { useState } from "react";
 import { ConfirmButton } from "@/components/settings/SettingsList";
-import { pluginDetailLine, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
+import { accountNeedsReauth, pluginSummaryLine, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
 
-function AccountRow({
+function QuietConfirm({ label, onConfirm, danger }: { label: string; onConfirm: () => void; danger?: boolean }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`ag-link${danger ? " ag-danger" : ""}`}
+      onClick={() => { if (armed) { setArmed(false); onConfirm(); } else setArmed(true); }}
+      onBlur={() => setArmed(false)}
+    >
+      {armed ? "confirm" : label}
+    </button>
+  );
+}
+
+function IgSwitch({ on, onChange, label }: { on: boolean; onChange: () => void; label: string }) {
+  return (
+    <button type="button" className="ig-switch" role="switch" aria-checked={on} onClick={onChange}>
+      <span className="ig-switch-track" aria-hidden>
+        <span className="ig-switch-knob" />
+      </span>
+      <span className="ig-switch-label">{label}</span>
+    </button>
+  );
+}
+
+function ConnectionRow({
   account,
   highlighted,
   onDisconnect,
@@ -21,48 +46,33 @@ function AccountRow({
   connecting?: boolean;
   testing?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const showReauth = Boolean(onReauth) && accountNeedsReauth(account);
+  const reauthLabel = account.authType === "api_key" ? "update key" : "re-auth";
+  const who = account.email || account.name;
   return (
-    <div className={`ig-connector${highlighted ? " is-highlight" : ""}`}>
-      <div className="ig-connector-row">
-        <span className="ig-connector-text">
-          <span className="st-name">{account.name}</span>
-          <span className="st-detail" title={account.detail}>{account.detail}</span>
-        </span>
-        <button type="button" className="ag-link" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-          settings ▾
-        </button>
-      </div>
-      {open && (
-        <div className="ig-connector-actions">
-          <button
-            type="button"
-            className="ag-link"
-            role="switch"
-            aria-checked={account.availability}
-            onClick={onToggleAvailability}
-          >
-            {account.availability ? "availability on" : "availability off"}
+    <div className={`ig-connection${highlighted ? " is-highlight" : ""}`}>
+      <span className="ig-connection-id" title={who}>{who}</span>
+      <IgSwitch on={account.availability} onChange={onToggleAvailability} label="availability" />
+      <span className="ig-connection-actions">
+        {showReauth && (
+          <button type="button" className="ag-link" disabled={connecting} onClick={onReauth}>
+            {connecting ? "redirecting…" : reauthLabel}
           </button>
-          {onReauth && (
-            <button type="button" className="wb-btn" disabled={connecting} onClick={onReauth}>
-              {connecting ? "redirecting…" : "re-auth"}
-            </button>
-          )}
-          {onTest && (
-            <button type="button" className="wb-btn" disabled={testing} onClick={onTest}>
-              {testing ? "testing…" : "test"}
-            </button>
-          )}
-          <ConfirmButton label="disconnect" onConfirm={onDisconnect} />
-        </div>
-      )}
+        )}
+        {onTest && (
+          <button type="button" className="ag-link" disabled={testing} onClick={onTest}>
+            {testing ? "testing…" : "test"}
+          </button>
+        )}
+        <QuietConfirm label="disconnect" danger onConfirm={onDisconnect} />
+      </span>
     </div>
   );
 }
 
-function ConnectorBlock({
+function ConnectorSection({
   connector,
+  showLabel,
   highlightId,
   onConnect,
   onDisconnect,
@@ -74,6 +84,7 @@ function ConnectorBlock({
   connectDisabled,
 }: {
   connector: IntegrationConnector;
+  showLabel: boolean;
   highlightId?: string | null;
   onConnect: (opts?: { additional?: boolean }) => void;
   onDisconnect: (account: IntegrationAccount) => void;
@@ -84,59 +95,48 @@ function ConnectorBlock({
   testingId?: string | null;
   connectDisabled?: boolean;
 }) {
-  if (connector.accounts.length === 0) {
-    return (
-      <div className="ig-connector">
-        <div className="ig-connector-row">
-          <span className="ig-connector-text">
-            <span className="st-name">{connector.name}</span>
-            <span className="st-detail" title={connector.title}>{connector.detail}</span>
-          </span>
-          {connector.connectable ? (
-            <button
-              type="button"
-              className="wb-btn"
-              disabled={connectDisabled || connectingId === `${connector.id}:new`}
-              aria-busy={connectingId === `${connector.id}:new`}
-              title={connector.title}
-              onClick={() => onConnect()}
-            >
-              {connectingId === `${connector.id}:new` ? "redirecting…" : "connect"}
-            </button>
-          ) : (
-            <span className="st-tag">Not available yet</span>
-          )}
-        </div>
-      </div>
-    );
-  }
-
+  const connectingNew = connectingId === `${connector.id}:new`;
   return (
-    <div className="ig-connector-group">
+    <div className="ig-section">
+      {showLabel && <p className="ig-connector-label">{connector.name}</p>}
       {connector.accounts.map((account) => (
-        <AccountRow
+        <ConnectionRow
           key={account.id}
           account={account}
           highlighted={highlightId === account.id}
           onDisconnect={() => onDisconnect(account)}
-          onTest={onTest && (account.connectorId === "google-calendar" || account.connectorId === "dev-test-calendar") ? () => onTest(account) : undefined}
+          onTest={onTest ? () => onTest(account) : undefined}
           onReauth={connector.connectable && onReauth ? () => onReauth(account) : undefined}
           onToggleAvailability={() => onToggleAvailability(account)}
           connecting={connectingId === account.id}
           testing={testingId === account.id}
         />
       ))}
-      {connector.connectable && (
-        <div className="ig-connector-row ig-add-account">
-          <span className="st-detail">{connector.name}</span>
-          <button
-            type="button"
-            className="ag-link"
-            disabled={connectDisabled || connectingId === `${connector.id}:new`}
-            onClick={() => onConnect({ additional: true })}
-          >
-            {connectingId === `${connector.id}:new` ? "redirecting…" : "add account"}
+      {connector.accounts.length === 0 && (
+        <div className="ig-connection">
+          <span className="ig-connection-id st-detail">{connector.connectable ? "no account connected" : "not available yet"}</span>
+          {connector.connectable ? (
+            <button
+              type="button"
+              className="wb-btn"
+              disabled={connectDisabled || connectingNew}
+              aria-busy={connectingNew}
+              title={connector.title}
+              onClick={() => onConnect()}
+            >
+              {connectingNew ? "redirecting…" : "connect"}
+            </button>
+          ) : (
+            <span className="st-tag">Not available yet</span>
+          )}
+        </div>
+      )}
+      {connector.accounts.length > 0 && (
+        <div className="ig-add-account">
+          <button type="button" className="ag-link" disabled>
+            + add account
           </button>
+          <span className="ig-add-note">one account per plugin for now</span>
         </div>
       )}
     </div>
@@ -176,41 +176,35 @@ export function PluginRow({
   testingId?: string | null;
   connectDisabledFor?: (connector: IntegrationConnector) => boolean;
 }) {
-  const connected = plugin.connectors.some((connector) => connector.accounts.length > 0);
-  const [open, setOpen] = useState(defaultOpen || Boolean(highlightId && (plugin.id === highlightId || plugin.connectors.some((connector) => connector.accounts.some((account) => account.id === highlightId)))));
-  const accountCount = plugin.connectors.reduce((sum, connector) => sum + connector.accounts.length, 0);
-  const connectionWord = accountCount === 1 ? "connection" : "connections";
   const highlighted = highlightId === plugin.id || plugin.connectors.some((connector) => connector.accounts.some((account) => account.id === highlightId));
+  const [open, setOpen] = useState(defaultOpen || highlighted);
+  const installed = plugin.installed || !catalog;
+  const multiConnector = plugin.connectors.length > 1;
+  const connectorWord = plugin.connectors.length === 1 ? "connector" : "connectors";
 
   return (
     <li className={`st-item ig-plugin${highlighted ? " is-highlight" : ""}${plugin.installed && !plugin.enabled ? " is-disabled" : ""}${!plugin.connectable ? " is-unavailable" : ""}`}>
       <div className="ig-plugin-body">
         <div className="ig-plugin-head">
-          {catalog && <span className="ig-mono" aria-hidden>{plugin.monogram}</span>}
+          <span className="ig-mono" aria-hidden>{plugin.monogram}</span>
           <span className="st-item-text">
             <span className="st-item-head">
               <span className="st-name">{plugin.name}</span>
-              {connected && (
-                <span className="st-tag">{accountCount} {connectionWord}</span>
+              {plugin.dev && (
+                <span className="st-tag">Dev only</span>
               )}
               {plugin.installed && !plugin.enabled && (
                 <span className="st-tag">disabled</span>
               )}
-              {plugin.dev && (
-                <span className="st-tag">Dev only</span>
-              )}
               {!plugin.connectable && (
                 <span className="st-tag">Not available yet</span>
               )}
-              {!plugin.installed && catalog && plugin.connectable && (
-                <span className="st-tag">by {plugin.by}</span>
-              )}
             </span>
-            <span className="st-detail">{catalog && plugin.installed ? pluginDetailLine(plugin) : plugin.connectors.map((c) => c.name).join(" · ")}</span>
+            <span className="st-detail">{installed && plugin.installed ? pluginSummaryLine(plugin) : plugin.description}</span>
           </span>
-          {plugin.installed || !catalog ? (
-            <button type="button" className="ag-link" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-              settings ▾
+          {installed && plugin.installed ? (
+            <button type="button" className="ag-link ig-manage" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+              manage {open ? "▴" : "▾"}
             </button>
           ) : (
             <button type="button" className="wb-btn" disabled={!plugin.connectable} title={plugin.connectable ? undefined : "Not available yet"} onClick={() => onAdd?.(plugin)}>
@@ -221,9 +215,10 @@ export function PluginRow({
         {open && plugin.installed && (
           <div className="ig-tray">
             {plugin.connectors.map((connector) => (
-              <ConnectorBlock
+              <ConnectorSection
                 key={connector.id}
                 connector={connector}
+                showLabel={multiConnector}
                 highlightId={highlightId}
                 onConnect={(opts) => onConnect(connector, opts)}
                 onDisconnect={onDisconnect}
@@ -236,18 +231,10 @@ export function PluginRow({
               />
             ))}
             <div className="ag-tray-foot">
-              <span>plugin by {plugin.by} · {plugin.connectors.length} {plugin.connectors.length === 1 ? "connector" : "connectors"}</span>
+              <span>by {plugin.by} · {plugin.connectors.length} {connectorWord}</span>
               <span className="ig-tray-actions">
                 {onSetEnabled && (
-                  <button
-                    type="button"
-                    className="ag-link"
-                    role="switch"
-                    aria-checked={plugin.enabled}
-                    onClick={() => onSetEnabled(plugin, !plugin.enabled)}
-                  >
-                    {plugin.enabled ? "enabled" : "disabled"}
-                  </button>
+                  <IgSwitch on={plugin.enabled} onChange={() => onSetEnabled(plugin, !plugin.enabled)} label="enabled" />
                 )}
                 <ConfirmButton label="remove plugin" onConfirm={() => onRemove(plugin)} />
               </span>

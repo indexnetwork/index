@@ -144,7 +144,6 @@ function IntegrationsCatalog() {
             key={plugin.id}
             plugin={plugin}
             catalog
-            defaultOpen={plugin.id === "dev-test-calendar"}
             onConnect={(connector, opts) => void onConnect(connector, opts)}
             onDisconnect={(account) => void onDisconnect(account)}
             onAdd={(item) => onAdd(item)}

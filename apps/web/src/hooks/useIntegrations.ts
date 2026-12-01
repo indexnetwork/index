@@ -1,26 +1,30 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useAvailability } from "@/contexts/APIContext";
-import { listEnabledPluginManifests, matchesPluginSearch, type PluginConnectorManifest, type PluginManifest } from "@indexnetwork/protocol";
+import { isCustomPluginSlug, isPluginSlug, listEnabledPluginManifests, matchesPluginSearch, type PluginConnectorManifest, type PluginManifest } from "@indexnetwork/protocol";
 import { getDemoSnapshot, installDemoPlugin, isDemoInstalled, isDemoPluginEnabled, setDemoPluginEnabled, subscribeDemo, uninstallDemoPlugin, type DemoConnectorId, type DemoPluginId } from "@/lib/integrations-demo";
 import type { PluginConnection, AvailabilityTestResult, CatalogPlugin, UserPlugin } from "@/services/availability";
 
-export type IntegrationPluginId = DemoPluginId;
+export type IntegrationPluginId = string;
 export type PluginUnavailableReason = "oauth_unavailable";
+export type IntegrationAuthType = "mcp_oauth" | "api_key" | "none" | "oauth";
+export type IntegrationAccountStatus = "pending" | "connected" | "error" | "expired";
 
 export interface IntegrationAccount {
   id: string;
-  connectorId: DemoConnectorId;
+  connectorId: string;
   pluginId: IntegrationPluginId;
   name: string;
   detail: string;
   email?: string | null;
   availability: boolean;
   lastError?: string | null;
+  status: IntegrationAccountStatus;
+  authType?: IntegrationAuthType;
 }
 
 export interface IntegrationConnector {
-  id: DemoConnectorId;
+  id: string;
   pluginId: IntegrationPluginId;
   name: string;
   /** Short muted status line under the connector name when no account is linked. */
@@ -46,6 +50,84 @@ export interface IntegrationPlugin {
   reason?: PluginUnavailableReason;
   dev?: boolean;
   connectors: IntegrationConnector[];
+}
+
+
+function accountStatus(connection: { status?: string; lastError?: string | null }): IntegrationAccountStatus {
+  if (connection.status === "expired") return "expired";
+  if (connection.status === "error") return "error";
+  if (connection.status === "pending") return "pending";
+  const error = (connection.lastError ?? "").toLowerCase();
+  if (error.includes("expired")) return "expired";
+  if (error) return "error";
+  return "connected";
+}
+
+function accountFromConnection(connection: PluginConnection, opts: { connectorId: string; pluginId: string; fallbackName: string; authType?: IntegrationAuthType }): IntegrationAccount {
+  const availability = connection.availability !== false;
+  return {
+    id: connection.id,
+    connectorId: opts.connectorId,
+    pluginId: opts.pluginId,
+    name: accountName(connection, opts.fallbackName),
+    email: connection.accountEmail,
+    availability,
+    lastError: connection.lastError,
+    status: accountStatus(connection),
+    authType: opts.authType,
+    detail: accountDetail({
+      availability,
+      email: connection.accountEmail,
+      lastError: connection.lastError,
+    }),
+  };
+}
+
+function monogramFromName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+  return (name.trim().slice(0, 2) || "cm").toUpperCase();
+}
+
+function publisherOfCustom(row: UserPlugin): string {
+  const url = typeof row.customManifest?.endpointUrl === "string" ? row.customManifest.endpointUrl : "";
+  try {
+    if (url) return new URL(url).host;
+  } catch {
+    /* ignore invalid */
+  }
+  return "you";
+}
+
+function customPluginFromRow(row: UserPlugin, connections: PluginConnection[]): IntegrationPlugin {
+  const manifest = (row.customManifest ?? {}) as { name?: string; description?: string; authType?: IntegrationAuthType; endpointUrl?: string };
+  const name = manifest.name?.trim() || "custom mcp server";
+  const pluginId = row.slug;
+  const rows = connections.filter((item) => item.pluginSlug === pluginId);
+  const connectorId = rows[0]?.connectorId || "custom-mcp";
+  const authType = manifest.authType;
+  const accounts = rows.map((connection) => accountFromConnection(connection, { connectorId, pluginId, fallbackName: name, authType }));
+  return {
+    id: pluginId,
+    name,
+    monogram: monogramFromName(name),
+    by: publisherOfCustom(row),
+    tags: [],
+    description: manifest.description?.trim() || "custom mcp server",
+    installed: true,
+    enabled: row.enabled,
+    connectable: true,
+    dev: true,
+    connectors: [{
+      id: connectorId,
+      pluginId,
+      name,
+      detail: "custom mcp server",
+      connected: accounts.length > 0,
+      accounts,
+      connectable: true,
+    }],
+  };
 }
 
 function fallbackCatalog(): PluginManifest[] {
@@ -157,9 +239,9 @@ export function useIntegrations() {
   const plugins = useMemo<IntegrationPlugin[]>(() => {
     void demoVersion;
     const sources = catalog ?? fallbackCatalog();
-    return sources.map((entry) => {
+    const mapped: IntegrationPlugin[] = sources.map((entry) => {
       const manifest = manifestFromCatalog(entry);
-      const pluginId = manifest.slug as IntegrationPluginId;
+      const pluginId = manifest.slug;
       const apiRow = apiPlugins?.find((item) => item.slug === pluginId);
       const fromCatalog = "connectable" in entry && typeof entry.connectable === "boolean";
       const connectable = fromCatalog
@@ -189,20 +271,7 @@ export function useIntegrations() {
           const rows = connectorId === "google-calendar"
             ? googleConnections
             : (connections ?? []).filter((item) => item.pluginSlug === pluginId && item.connectorId === connectorId);
-          const accounts = rows.map((connection) => ({
-            id: connection.id,
-            connectorId,
-            pluginId,
-            name: accountName(connection, name),
-            email: connection.accountEmail,
-            availability: connection.availability !== false,
-            lastError: connection.lastError,
-            detail: accountDetail({
-              availability: connection.availability !== false,
-              email: connection.accountEmail,
-              lastError: connection.lastError,
-            }),
-          }));
+          const accounts = rows.map((connection) => accountFromConnection(connection, { connectorId, pluginId, fallbackName: name }));
           return {
             id: connectorId,
             pluginId,
@@ -217,6 +286,13 @@ export function useIntegrations() {
         }),
       };
     });
+    const seen = new Set(mapped.map((plugin) => plugin.id));
+    for (const row of apiPlugins ?? []) {
+      if (!(row.source === "custom" || isCustomPluginSlug(row.slug)) || seen.has(row.slug)) continue;
+      mapped.push(customPluginFromRow(row, connections ?? []));
+      seen.add(row.slug);
+    }
+    return mapped;
   }, [demoVersion, googleConfigured, googleConnections, connections, apiPlugins, catalog]);
 
   const connect = useCallback(async (connector: IntegrationConnector, opts?: { additional?: boolean; connectionId?: string }) => {
@@ -261,7 +337,7 @@ export function useIntegrations() {
 
   const addPlugin = useCallback((plugin: IntegrationPlugin) => {
     if (!plugin.connectable) return;
-    installDemoPlugin(plugin.id);
+    if (isPluginSlug(plugin.id)) installDemoPlugin(plugin.id);
     void availability.addPlugin(plugin.id).then((row) => {
       setApiPlugins((current) => {
         const list = current ?? [];
@@ -278,7 +354,7 @@ export function useIntegrations() {
         await disconnect(account);
       }
     }
-    uninstallDemoPlugin(plugin.id);
+    if (isPluginSlug(plugin.id)) uninstallDemoPlugin(plugin.id);
     try {
       await availability.removePlugin(plugin.id);
     } catch {
@@ -288,7 +364,7 @@ export function useIntegrations() {
   }, [availability, disconnect]);
 
   const setEnabled = useCallback(async (plugin: IntegrationPlugin, enabled: boolean) => {
-    setDemoPluginEnabled(plugin.id, enabled);
+    if (isPluginSlug(plugin.id)) setDemoPluginEnabled(plugin.id, enabled);
     try {
       const row = await availability.setPluginEnabled(plugin.id, enabled);
       setApiPlugins((current) => {
@@ -339,14 +415,11 @@ export function useIntegrations() {
     testGoogle: async () => {
       const first = googleConnections[0];
       if (!first) return undefined;
-      return testAccount({
-        id: first.id,
+      return testAccount(accountFromConnection(first, {
         connectorId: "google-calendar",
         pluginId: "google-calendar",
-        name: first.name,
-        detail: "",
-        availability: first.availability !== false,
-      });
+        fallbackName: first.name,
+      }));
     },
   };
 }
@@ -366,6 +439,24 @@ export function pluginDetailLine(plugin: IntegrationPlugin): string {
     return plugin.connectors.map((connector) => connector.name).join(" · ");
   }
   return accounts.map((account) => `${account.name}: ${account.detail}`).join("  ·  ");
+}
+
+export function pluginSummaryLine(plugin: IntegrationPlugin): string {
+  if (!plugin.connectable && plugin.connectors.every((connector) => connector.accounts.length === 0)) {
+    return "not available yet";
+  }
+  const accounts = plugin.connectors.flatMap((connector) => connector.accounts);
+  if (accounts.length === 0) {
+    return "no account connected";
+  }
+  return accounts.map((account) => {
+    const who = account.email || account.name || "connected";
+    return `${who} · ${account.availability ? "availability on" : "availability off"}`;
+  }).join(" · ");
+}
+
+export function accountNeedsReauth(account: IntegrationAccount): boolean {
+  return account.status === "error" || account.status === "expired";
 }
 
 export function pluginMatchesQuery(plugin: IntegrationPlugin, query: string): boolean {
