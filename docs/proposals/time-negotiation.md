@@ -4,7 +4,7 @@ This is a work-in-progress design discussion, not a decision. It proposes a priv
 
 This document follows the same five-part structure as the supporting [FigJam board](https://www.figma.com/board/L6q83cu7qJjJSnON0hST5t): context, core workflows, data model, systems diagram, and API. UI for Integrations is in a supporting [Figma file](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2): [desktop settings](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2), [mobile](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=39-2), and a [nomenclature diagram](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=44-2).
 
-Implementation of Integrations is tracked in [CHAP-967](https://linear.app/chapters/issue/CHAP-967/index-integrations-plugins-connectors-and-connections), with four layer cards: [data model](https://linear.app/chapters/issue/CHAP-980/integrations-data-model) (CHAP-980), [API](https://linear.app/chapters/issue/CHAP-981/integrations-api) (CHAP-981), [UI](https://linear.app/chapters/issue/CHAP-982/integrations-ui) (CHAP-982), and [OAuth](https://linear.app/chapters/issue/CHAP-983/integrations-oauth) (CHAP-983).
+Implementation of Integrations is planned in four layers: data model, API, UI, and OAuth.
 
 ## 1. Context
 
@@ -231,7 +231,7 @@ flowchart TD
   CB -->|"Return to integrations"| UI
 ```
 
-**Rollout.** The first mergeable checkpoint shows Google Calendar, Calendly, and Cal.com in the catalog, greyed out (not connectable) until OAuth exists, plus a connectable `dev-test-calendar` plugin for local development (hidden in production unless explicitly listed in `ENABLED_PLUGINS`). Provider OAuth for Google Calendar, Calendly, and Cal.com, the callback page, and the return-to-integrations button are a later pass ([CHAP-983](https://linear.app/chapters/issue/CHAP-983/integrations-oauth)). Other adapters (for example ICS / CalDAV) can fit the same model later.
+**Rollout.** The first mergeable checkpoint shows Google Calendar, Calendly, and Cal.com in the catalog, greyed out (not connectable) until OAuth exists, plus a connectable `dev-test-calendar` plugin for local development (hidden in production unless explicitly listed in `ENABLED_PLUGINS`). Provider OAuth for Google Calendar, Calendly, and Cal.com, the callback page, and the return-to-integrations button are a later pass. Other adapters (for example ICS / CalDAV) can fit the same model later.
 
 A conceptual adapter interface, not built:
 
