@@ -101,11 +101,11 @@ export default function IntegrationsSection() {
               <PluginRow
                 key={plugin.id}
                 plugin={plugin}
-                defaultOpen={plugin.id === "google"}
+                defaultOpen={plugin.id === "google-calendar"}
                 onConnect={(connector) => void onConnect(connector)}
                 onDisconnect={(connector) => void onDisconnect(connector)}
                 onRemove={(item) => void onRemove(item)}
-                onTest={plugin.id === "google" ? () => void onTest() : undefined}
+                onTest={plugin.id === "google-calendar" ? () => void onTest() : undefined}
                 connectingId={integrations.starting ? "google-calendar" : null}
                 testing={Boolean(integrations.testingId)}
                 connectDisabledFor={(connector) => Boolean(connector.id === "google-calendar" && integrations.googleConnectDisabled)}

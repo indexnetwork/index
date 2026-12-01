@@ -726,33 +726,59 @@ export const agents = pgTable('agents', {
     .where(sql`${table.type} = 'external' AND ${table.handleNegotiations} = true AND ${table.deletedAt} IS NULL`),
 }));
 
-export const availabilityConnectionKind = ['readable_calendar', 'booking_link', 'oauth'] as const;
-export type AvailabilityConnectionKind = (typeof availabilityConnectionKind)[number];
-export const availabilityConnectionProvider = ['google', 'ics', 'caldav', 'calendly', 'cal.com', 'mcp', 'other'] as const;
-export type AvailabilityConnectionProvider = (typeof availabilityConnectionProvider)[number];
-export const availabilityConnectionStatus = ['pending', 'connected', 'error'] as const;
-export type AvailabilityConnectionStatus = (typeof availabilityConnectionStatus)[number];
+/** Stored as text and validated against the plugin catalog in code, like user_socials.label. */
+export const userPluginConnectionStatus = ['pending', 'connected', 'error'] as const;
+export type UserPluginConnectionStatus = (typeof userPluginConnectionStatus)[number];
 
-/** Profile-level availability connection (Workflow 1). Secrets live on auth_token and are never returned by list APIs. */
-export const availabilityConnections = pgTable('availability_connections', {
+export type UserPluginSettings = Record<string, unknown>;
+
+export type UserPluginConnectionSettings = {
+  availability?: boolean;
+  lastError?: string | null;
+  lastTestedAt?: string | null;
+  endpointUrl?: string;
+  authHeader?: string | null;
+  name?: string;
+  consentScope?: string;
+};
+
+/** A plugin a user has added. Slug is validated against the code catalog. */
+export const userPlugins = pgTable('user_plugins', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
-  userId: text('user_id').notNull().references(() => users.id),
-  name: text('name').notNull(),
-  kind: text('kind').$type<AvailabilityConnectionKind>().notNull(),
-  provider: text('provider').$type<AvailabilityConnectionProvider>().notNull(),
-  status: text('status').$type<AvailabilityConnectionStatus>().default('pending').notNull(),
-  consentScope: text('consent_scope').notNull(),
-  consentGrantedAt: timestamp('consent_granted_at'),
-  endpointUrl: text('endpoint_url').notNull(),
-  authHeader: text('auth_header'),
-  authToken: text('auth_token'),
-  lastError: text('last_error'),
-  lastTestedAt: timestamp('last_tested_at'),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  pluginSlug: text('plugin_slug').notNull(),
+  settings: jsonb('settings').$type<UserPluginSettings>().default({}).notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  addedAt: timestamp('added_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  userPluginsUserIdIdx: index('user_plugins_user_id_idx').on(table.userId),
+  userPluginsUserSlugUnique: uniqueIndex('uniq_user_plugins_user_slug').on(table.userId, table.pluginSlug),
+}));
+
+/**
+ * A signed-in account on a plugin connector. Credentials are AES-256-GCM
+ * encrypted with CALENDAR_TOKEN_ENCRYPTION_KEY and never returned by list APIs.
+ */
+export const userPluginConnections = pgTable('user_plugin_connections', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  userPluginId: text('user_plugin_id').notNull().references(() => userPlugins.id, { onDelete: 'cascade' }),
+  connectorId: text('connector_id').notNull(),
+  providerAccountId: text('provider_account_id').notNull(),
+  accountEmail: text('account_email'),
+  credentials: text('credentials'),
+  scopes: jsonb('scopes').$type<string[]>().default([]).notNull(),
+  settings: jsonb('settings').$type<UserPluginConnectionSettings>().default({}).notNull(),
+  status: text('status').$type<UserPluginConnectionStatus>().default('pending').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({
-  availabilityConnectionsUserIdIdx: index('availability_connections_user_id_idx').on(table.userId),
+  userPluginConnectionsUserIdIdx: index('user_plugin_connections_user_id_idx').on(table.userId),
+  userPluginConnectionsPluginIdx: index('user_plugin_connections_user_plugin_id_idx').on(table.userPluginId),
+  userPluginConnectionsAccountUnique: uniqueIndex('uniq_user_plugin_connections_account').on(table.userId, table.connectorId, table.providerAccountId),
 }));
+
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Relations
@@ -762,17 +788,30 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   intents: many(intents),
   memberOf: many(networkMembers),
   socials: many(userSocials),
-  availabilityConnections: many(availabilityConnections),
+  userPlugins: many(userPlugins),
+  userPluginConnections: many(userPluginConnections),
   notificationSettings: one(userNotificationSettings, {
     fields: [users.id],
     references: [userNotificationSettings.userId],
   }),
 }));
 
-export const availabilityConnectionsRelations = relations(availabilityConnections, ({ one }) => ({
+export const userPluginsRelations = relations(userPlugins, ({ one, many }) => ({
   user: one(users, {
-    fields: [availabilityConnections.userId],
+    fields: [userPlugins.userId],
     references: [users.id],
+  }),
+  connections: many(userPluginConnections),
+}));
+
+export const userPluginConnectionsRelations = relations(userPluginConnections, ({ one }) => ({
+  user: one(users, {
+    fields: [userPluginConnections.userId],
+    references: [users.id],
+  }),
+  plugin: one(userPlugins, {
+    fields: [userPluginConnections.userPluginId],
+    references: [userPlugins.id],
   }),
 }));
 
@@ -854,8 +893,10 @@ export type Negotiation = typeof negotiations.$inferSelect;
 export type NewNegotiation = typeof negotiations.$inferInsert;
 export type NegotiationTurn = typeof negotiationTurns.$inferSelect;
 export type NewNegotiationTurn = typeof negotiationTurns.$inferInsert;
-export type AvailabilityConnection = typeof availabilityConnections.$inferSelect;
-export type NewAvailabilityConnection = typeof availabilityConnections.$inferInsert;
+export type UserPlugin = typeof userPlugins.$inferSelect;
+export type NewUserPlugin = typeof userPlugins.$inferInsert;
+export type UserPluginConnection = typeof userPluginConnections.$inferSelect;
+export type NewUserPluginConnection = typeof userPluginConnections.$inferInsert;
 
 /**
  * Open questions from different intent agents that ask the person for the

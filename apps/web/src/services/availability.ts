@@ -7,6 +7,10 @@ export type AvailabilityStatus = 'pending' | 'connected' | 'error';
 export interface AvailabilityConnection {
   id: string;
   userId: string;
+  pluginSlug?: string;
+  connectorId?: string;
+  accountEmail?: string | null;
+  providerAccountId?: string;
   name: string;
   kind: AvailabilityKind;
   provider: AvailabilityProvider;
@@ -51,6 +55,17 @@ export interface GoogleCalendarStatus {
   scope: string;
 }
 
+export interface UserPlugin {
+  id: string;
+  userId: string;
+  slug: string;
+  enabled: boolean;
+  settings: Record<string, unknown>;
+  addedAt: string;
+  updatedAt: string;
+  connections: AvailabilityConnection[];
+}
+
 export const createAvailabilityService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
   list: async (): Promise<AvailabilityConnection[]> => {
     const response = await api.get<{ connections?: AvailabilityConnection[] }>('/users/me/availability-connections');
@@ -76,5 +91,24 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
 
   remove: async (id: string): Promise<void> => {
     await api.delete<void>(`/users/me/availability-connections/${id}`);
+  },
+
+  listPlugins: async (): Promise<UserPlugin[]> => {
+    const response = await api.get<{ plugins?: UserPlugin[] }>('/users/me/plugins');
+    return Array.isArray(response.plugins) ? response.plugins : [];
+  },
+
+  addPlugin: async (slug: string): Promise<UserPlugin> => {
+    const response = await api.post<{ plugin: UserPlugin }>('/users/me/plugins', { slug });
+    return response.plugin;
+  },
+
+  setPluginEnabled: async (slug: string, enabled: boolean): Promise<UserPlugin> => {
+    const response = await api.patch<{ plugin: UserPlugin }>(`/users/me/plugins/${slug}`, { enabled });
+    return response.plugin;
+  },
+
+  removePlugin: async (slug: string): Promise<void> => {
+    await api.delete<void>(`/users/me/plugins/${slug}`);
   },
 });

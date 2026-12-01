@@ -16,6 +16,7 @@ function matchesQuery(plugin: IntegrationPlugin, query: string): boolean {
   const haystack = [
     plugin.name,
     plugin.by,
+    ...plugin.tags,
     ...plugin.connectors.map((connector) => `${connector.name} ${connector.detail}`),
   ].join(" ").toLowerCase();
   return haystack.includes(query);
@@ -108,7 +109,7 @@ function IntegrationsCatalog() {
             onDisconnect={(connector) => void onDisconnect(connector)}
             onAdd={(item) => onAdd(item)}
             onRemove={(item) => void onRemove(item)}
-            onTest={plugin.id === "google" ? () => void onTest() : undefined}
+            onTest={plugin.id === "google-calendar" ? () => void onTest() : undefined}
             connectingId={integrations.starting ? "google-calendar" : null}
             testing={Boolean(integrations.testingId)}
             connectDisabledFor={(connector) => Boolean(connector.id === "google-calendar" && integrations.googleConnectDisabled)}

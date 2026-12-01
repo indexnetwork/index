@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useAvailability } from "@/contexts/APIContext";
+import { listPluginManifests } from "@indexnetwork/protocol";
 import { DEMO_INTEGRATIONS, connectDemo, disconnectDemo, getDemoSnapshot, installDemoPlugin, isDemoConnected, isDemoInstalled, subscribeDemo, uninstallDemoPlugin, type DemoConnectorId, type DemoPluginId } from "@/lib/integrations-demo";
-import type { AvailabilityConnection, AvailabilityTestResult } from "@/services/availability";
+import type { AvailabilityConnection, AvailabilityTestResult, UserPlugin } from "@/services/availability";
 
 export type IntegrationPluginId = DemoPluginId;
 
@@ -24,6 +25,7 @@ export interface IntegrationPlugin {
   name: string;
   monogram: string;
   by: string;
+  tags: string[];
   /** Enabled on Access, either added in the demo store or via a real connection. */
   installed: boolean;
   connectors: IntegrationConnector[];
@@ -34,30 +36,20 @@ const CATALOG: Array<{
   name: string;
   monogram: string;
   by: string;
+  tags: string[];
   connectors: Array<{ id: DemoConnectorId; name: string; idleDetail: string }>;
-}> = [
-  {
-    id: "google",
-    name: "google",
-    monogram: "G",
-    by: "google",
-    connectors: [{ id: "google-calendar", name: "google calendar", idleDetail: "free/busy on demand, never stored" }],
-  },
-  {
-    id: "calendly",
-    name: "calendly",
-    monogram: "CY",
-    by: "calendly",
-    connectors: [{ id: "calendly", name: "calendly", idleDetail: "availability when suggesting times" }],
-  },
-  {
-    id: "cal.com",
-    name: "cal.com",
-    monogram: "C.",
-    by: "cal.com",
-    connectors: [{ id: "cal.com", name: "cal.com", idleDetail: "busy times when suggesting times" }],
-  },
-];
+}> = listPluginManifests().map((plugin) => ({
+  id: plugin.slug,
+  name: plugin.name,
+  monogram: plugin.icon,
+  by: plugin.publisher,
+  tags: plugin.tags ?? [],
+  connectors: plugin.connectors.map((connector) => ({
+    id: connector.id as DemoConnectorId,
+    name: plugin.connectors.length === 1 ? plugin.name : connector.id,
+    idleDetail: plugin.description,
+  })),
+}));
 
 function googleConnectorState(
   googleConfigured: boolean | null,
@@ -101,6 +93,7 @@ export function useIntegrations() {
   const demoVersion = useSyncExternalStore(subscribeDemo, getDemoSnapshot, () => 0);
 
   const [connections, setConnections] = useState<AvailabilityConnection[] | null>(null);
+  const [apiPlugins, setApiPlugins] = useState<UserPlugin[] | null>(null);
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -108,19 +101,21 @@ export function useIntegrations() {
   const [results, setResults] = useState<Record<string, AvailabilityTestResult>>({});
 
   const reload = useCallback(async () => {
-    const [list, status] = await Promise.all([availability.list(), availability.googleStatus()]);
+    const [list, status, installed] = await Promise.all([availability.list(), availability.googleStatus(), availability.listPlugins().catch(() => [] as UserPlugin[])]);
     setConnections(list);
     setGoogleConfigured(status.configured);
+    setApiPlugins(installed);
     setLoadError(null);
   }, [availability]);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([availability.list(), availability.googleStatus()])
-      .then(([list, status]) => {
+    Promise.all([availability.list(), availability.googleStatus(), availability.listPlugins().catch(() => [] as UserPlugin[])])
+      .then(([list, status, installed]) => {
         if (cancelled) return;
         setConnections(list);
         setGoogleConfigured(status.configured);
+        setApiPlugins(installed);
         setLoadError(null);
       })
       .catch((err) => {
@@ -129,14 +124,19 @@ export function useIntegrations() {
     return () => { cancelled = true; };
   }, [availability]);
 
-  const googleConnection = connections?.find((connection) => connection.kind === "oauth" && connection.provider === "google") ?? null;
+  const googleConnection = connections?.find((connection) => (
+    connection.pluginSlug === "google-calendar"
+    || connection.connectorId === "google-calendar"
+    || ((connection.kind === "oauth" || connection.kind === "readable_calendar") && connection.provider === "google")
+  )) ?? null;
+
 
   const plugins = useMemo<IntegrationPlugin[]>(() => {
     void demoVersion;
     const google = googleConnectorState(googleConfigured, googleConnection);
     return CATALOG.map((plugin) => ({
       ...plugin,
-      installed: isDemoInstalled(plugin.id) || (plugin.id === "google" && Boolean(googleConnection)),
+      installed: isDemoInstalled(plugin.id) || apiPlugins?.some((item) => item.slug === plugin.id) || (plugin.id === "google-calendar" && Boolean(googleConnection)),
       connectors: plugin.connectors.map((connector) => {
         if (connector.id === "google-calendar") {
           return { ...connector, pluginId: plugin.id, ...google };
@@ -151,7 +151,7 @@ export function useIntegrations() {
         };
       }),
     }));
-  }, [demoVersion, googleConfigured, googleConnection]);
+  }, [demoVersion, googleConfigured, googleConnection, apiPlugins]);
 
   const connect = useCallback(async (connector: IntegrationConnector) => {
     if (connector.id === "google-calendar" && googleConfigured) {
@@ -187,14 +187,28 @@ export function useIntegrations() {
 
   const addPlugin = useCallback((plugin: IntegrationPlugin) => {
     installDemoPlugin(plugin.id);
-  }, []);
+    void availability.addPlugin(plugin.id).then((row) => {
+      setApiPlugins((current) => {
+        const list = current ?? [];
+        return list.some((item) => item.slug === row.slug) ? list : [row, ...list];
+      });
+    }).catch(() => {
+      // Demo store still recorded the add if the API is unavailable.
+    });
+  }, [availability]);
 
   const removePlugin = useCallback(async (plugin: IntegrationPlugin) => {
     for (const connector of plugin.connectors.filter((item) => item.connected)) {
       await disconnect(connector);
     }
     uninstallDemoPlugin(plugin.id);
-  }, [disconnect]);
+    try {
+      await availability.removePlugin(plugin.id);
+    } catch {
+      // Local demo state is already cleared.
+    }
+    setApiPlugins((current) => current?.filter((item) => item.slug !== plugin.id) ?? null);
+  }, [availability, disconnect]);
 
   const testGoogle = useCallback(async () => {
     if (!googleConnection) return undefined;

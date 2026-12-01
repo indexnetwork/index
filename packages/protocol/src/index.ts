@@ -56,6 +56,25 @@ export { SYSTEM_AGENT_IDS } from './internal/agents/agent.types.js';
 
 // ─── Shared schemas ───────────────────────────────────────────────────────────
 
+export {
+  PLUGIN_MANIFESTS,
+  PLUGIN_SLUGS,
+  CONNECTOR_KINDS,
+  GOOGLE_CALENDAR_FREEBUSY_SCOPE,
+  getPluginManifest,
+  getConnectorManifest,
+  isPluginSlug,
+  isCatalogConnector,
+  listPluginManifests,
+} from "./platform/plugins/manifests.js";
+export type {
+  PluginManifest,
+  PluginConnectorManifest,
+  PluginSlug,
+  ConnectorKind,
+} from "./platform/plugins/manifests.js";
+
+
 export { ChatContextDigestSchema, type ChatContextDigest } from "./protocol/schemas/chat-context.schema.js";
 export { UnderspecificationTypeSchema } from "./protocol/schemas/underspecification.schema.js";
 export type { UnderspecificationType } from "./protocol/schemas/underspecification.schema.js";

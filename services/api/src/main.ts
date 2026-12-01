@@ -28,6 +28,7 @@ import { PersonalAgentController } from './controllers/personal-agent.controller
 import { IntroducerController } from './controllers/introducer.controller';
 import { AvailabilityConnectionController } from './controllers/availability-connection.controller';
 import { GoogleAvailabilityController } from './controllers/google-availability.controller';
+import { UserPluginsController } from './controllers/user-plugins.controller';
 import { ConversationService } from './services/conversation.service';
 import { RouteRegistry } from './lib/router/router.decorators';
 import { SessionRequiredError } from './guards/auth.guard';
@@ -112,6 +113,7 @@ controllerInstances.set(AgentController, new AgentController());
 controllerInstances.set(IntroducerController, new IntroducerController());
 controllerInstances.set(AvailabilityConnectionController, new AvailabilityConnectionController());
 controllerInstances.set(GoogleAvailabilityController, new GoogleAvailabilityController());
+controllerInstances.set(UserPluginsController, new UserPluginsController());
 controllerInstances.set(DebugController, new DebugController());
 controllerInstances.set(DocsController, new DocsController());
 controllerInstances.set(ScrapeController, new ScrapeController());
