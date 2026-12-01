@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
-import { accountNeedsReauth, pluginSummaryLine, type IntegrationPlugin } from "@/hooks/useIntegrations";
+import { accountNeedsReauth, pluginSummaryLine, toolsOnLabel, type IntegrationPlugin } from "@/hooks/useIntegrations";
 import { PluginRow } from "./PluginRows";
 
 const noop = {
@@ -98,6 +98,37 @@ describe("pluginSummaryLine", () => {
     });
     expect(pluginSummaryLine(custom)).toBe("connected · 41 tools");
   });
+
+  test("notes how many custom tools are on when some are turned off", () => {
+    const custom = plugin({
+      id: "mcp-abc123",
+      name: "custom mcp server",
+      source: "custom",
+      toolCount: 41,
+      connectors: [{
+        id: "custom-mcp",
+        pluginId: "mcp-abc123",
+        name: "custom mcp server",
+        detail: "custom mcp server",
+        connected: true,
+        capabilities: [],
+        accounts: [{
+          id: "conn-custom",
+          connectorId: "custom-mcp",
+          pluginId: "mcp-abc123",
+          name: "custom mcp server",
+          detail: "connected",
+          availability: false,
+          enabledCapabilities: [],
+          disabledTools: ["a", "b", "c"],
+          status: "connected",
+        }],
+        connectable: true,
+      }],
+    });
+    expect(pluginSummaryLine(custom)).toBe("connected · 38 of 41 tools on");
+    expect(toolsOnLabel(41, ["a", "b", "c"])).toBe("38 of 41 tools on");
+  });
 });
 
 describe("accountNeedsReauth", () => {
@@ -184,6 +215,38 @@ describe("PluginRow", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getByText("12 tools", { selector: ".ig-cap-text" })).toBeInTheDocument();
     expect(screen.getByText("connected · 12 tools")).toBeInTheDocument();
+  });
+
+  test("shows how many custom tools are on when some are turned off", () => {
+    const custom = plugin({
+      id: "mcp-abc123",
+      name: "custom mcp server",
+      source: "custom",
+      toolCount: 41,
+      connectors: [{
+        id: "custom-mcp",
+        pluginId: "mcp-abc123",
+        name: "custom mcp server",
+        detail: "",
+        connected: true,
+        capabilities: [],
+        accounts: [{
+          id: "conn-custom",
+          connectorId: "custom-mcp",
+          pluginId: "mcp-abc123",
+          name: "custom mcp server",
+          detail: "",
+          availability: false,
+          enabledCapabilities: [],
+          disabledTools: ["a", "b", "c"],
+          status: "connected",
+        }],
+        connectable: true,
+      }],
+    });
+    render(<ul><PluginRow plugin={custom} {...noop} defaultOpen /></ul>);
+    expect(screen.getByText("38 of 41 tools on", { selector: ".ig-cap-text" })).toBeInTheDocument();
+    expect(screen.getByText("connected · 38 of 41 tools on")).toBeInTheDocument();
   });
 
   test("shows re-auth only when the connection is in an error state, and update key for api_key", () => {

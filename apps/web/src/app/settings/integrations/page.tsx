@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import PageHead from "@/components/intents-home/PageHead";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
@@ -16,6 +17,7 @@ import "@/styles/plain.css";
 function IntegrationsCatalog() {
   const { success, error } = useNotifications();
   const integrations = useIntegrations();
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [setupPlugin, setSetupPlugin] = useState<IntegrationPlugin | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
@@ -198,7 +200,15 @@ function IntegrationsCatalog() {
       {customOpen && (
         <CustomMcpDialog
           onClose={() => setCustomOpen(false)}
-          onComplete={() => { setCustomOpen(false); void integrations.reload(); }}
+          onComplete={(plugin) => {
+            setCustomOpen(false);
+            const connectionId = plugin.connections[0]?.id;
+            if (connectionId) {
+              navigate(`/integrations/callback?status=connected&connectionId=${encodeURIComponent(connectionId)}`);
+              return;
+            }
+            void integrations.reload();
+          }}
         />
       )}
     </>

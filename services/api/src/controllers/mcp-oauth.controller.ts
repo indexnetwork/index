@@ -39,7 +39,8 @@ export class McpOAuthController {
       if (result.kind === 'custom') {
         const word = result.toolCount === 1 ? 'tool' : 'tools';
         return redirectToCallback('connected', {
-          message: `the custom mcp server is connected. ${result.toolCount} ${word} listed. nothing is stored.`,
+          message: `the custom mcp server is connected. ${result.toolCount} ${word} listed. only your tool choices are saved.`,
+          connectionId: result.connectionId,
         });
       }
       return redirectToCallback('connected');

@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useAvailability } from "@/contexts/APIContext";
+import type { UserPlugin } from "@/services/availability";
 export default function CustomMcpDialog({
   onClose,
   onStarted,
@@ -8,7 +9,7 @@ export default function CustomMcpDialog({
 }: {
   onClose: () => void;
   onStarted?: () => void;
-  onComplete?: () => void;
+  onComplete?: (plugin: UserPlugin) => void;
 }) {
   const availability = useAvailability();
   const [url, setUrl] = useState("");
@@ -47,8 +48,8 @@ export default function CustomMcpDialog({
     setBusy(true);
     setError(null);
     try {
-      await availability.startCustomMcpSecret({ url, apiKey: apiKey.trim() || undefined });
-      onComplete?.();
+      const { plugin } = await availability.startCustomMcpSecret({ url, apiKey: apiKey.trim() || undefined });
+      onComplete?.(plugin);
     } catch (err) {
       setError(err instanceof Error ? err.message : "couldn't connect that server.");
       setBusy(false);

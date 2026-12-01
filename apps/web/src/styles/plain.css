@@ -3777,6 +3777,67 @@ a.wb-btn {
   gap: 10px;
   margin-top: 18px;
 }
+
+.ig-tool-choices {
+  margin-top: 16px;
+}
+.ig-tool-list {
+  margin: 0;
+}
+.ig-tool-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.ig-tool-count {
+  font: 400 11px "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.5px;
+  color: #8a8578;
+}
+.ig-tool-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.ig-tool-opt + .ig-tool-opt {
+  border-top: 1px solid #e6e6e6;
+}
+.ig-tool-opt:hover {
+  background: #ecebe6;
+}
+.ig-tool-opt > input[type="checkbox"] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+  accent-color: #ff8a00;
+}
+.ig-tool-opt-text {
+  flex: 1;
+  min-width: 0;
+}
+.ig-tool-opt-name {
+  display: block;
+  font: 500 12px/1.35 "JetBrains Mono", ui-monospace, monospace;
+  color: #000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ig-tool-opt-desc {
+  display: -webkit-box;
+  margin-top: 2px;
+  font: 400 12px/1.4 "IBM Plex Sans", sans-serif;
+  color: #8a8578;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
 .st-input,
 select.st-input {
   width: 100%;

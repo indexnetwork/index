@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ConfirmButton } from "@/components/settings/SettingsList";
-import { accountNeedsReauth, capabilitiesText, pluginSummaryLine, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
+import { accountNeedsReauth, capabilitiesText, pluginSummaryLine, toolsOnLabel, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
 
 function IgSwitch({ on, onChange, label }: { on: boolean; onChange: () => void; label: string }) {
   return (
@@ -40,7 +40,7 @@ function ConnectionRow({
   const reauthLabel = account.authType === "api_key" ? "update key" : "re-auth";
   const who = account.email || account.name;
   const capText = custom ? undefined : capabilitiesText(declaredCapabilities);
-  const toolsNote = custom && toolCount != null ? `${toolCount} ${toolCount === 1 ? "tool" : "tools"}` : undefined;
+  const toolsNote = custom && toolCount != null ? toolsOnLabel(toolCount, account.disabledTools) : undefined;
   return (
     <div className={`ig-connection${highlighted ? " is-highlight" : ""}`}>
       <div className="ig-connection-main">

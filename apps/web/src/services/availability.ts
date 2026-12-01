@@ -24,6 +24,7 @@ export interface PluginConnection {
   lastTestedAt: string | null;
   availability?: boolean;
   enabledCapabilities?: string[];
+  disabledTools?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -125,7 +126,7 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.post<{ authorizeUrl: string }>('/availability/google/start', { consent: true, ...opts });
   },
 
-  updateConnection: async (id: string, body: { availability?: boolean; name?: string }): Promise<PluginConnection> => {
+  updateConnection: async (id: string, body: { availability?: boolean; name?: string; disabledTools?: string[] }): Promise<PluginConnection> => {
     const response = await api.patch<{ connection: PluginConnection }>(`/users/me/plugins/connections/${id}`, body);
     return response.connection;
   },

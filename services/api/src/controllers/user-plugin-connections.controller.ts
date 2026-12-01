@@ -18,7 +18,8 @@ const testSchema = z.object({
 const updateSchema = z.object({
   availability: z.boolean().optional(),
   name: z.string().max(120).optional(),
-}).refine((value) => value.availability !== undefined || value.name !== undefined, {
+  disabledTools: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
+}).refine((value) => value.availability !== undefined || value.name !== undefined || value.disabledTools !== undefined, {
   message: 'No settings to update.',
 });
 

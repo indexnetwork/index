@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { authorizeConnector, capabilitiesForConnector, capabilitiesText, findConnectorForAccount, isCustomMcpConnector, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "./useIntegrations";
+import { authorizeConnector, capabilitiesForConnector, capabilitiesText, findConnectorForAccount, isCustomMcpConnector, toolsOnLabel, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "./useIntegrations";
 
 function customConnector(overrides: Partial<IntegrationConnector> = {}): IntegrationConnector {
   return {
@@ -99,5 +99,15 @@ describe("capabilitiesText", () => {
   test("joins known capability labels with a middot", () => {
     expect(capabilitiesText(["availability"])).toBe("availability");
     expect(capabilitiesText(["availability", "booking_links"])).toBe("availability · booking links");
+  });
+});
+
+describe("toolsOnLabel", () => {
+  test("uses a plain count when every tool is on, and a fraction when some are off", () => {
+    expect(toolsOnLabel(41)).toBe("41 tools");
+    expect(toolsOnLabel(41, [])).toBe("41 tools");
+    expect(toolsOnLabel(1, [])).toBe("1 tool");
+    expect(toolsOnLabel(41, ["a", "b", "c"])).toBe("38 of 41 tools on");
+    expect(toolsOnLabel(1, ["only"])).toBe("0 of 1 tool on");
   });
 });

@@ -19,6 +19,7 @@ export interface IntegrationAccount {
   email?: string | null;
   availability: boolean;
   enabledCapabilities: string[];
+  disabledTools?: string[];
   lastError?: string | null;
   status: IntegrationAccountStatus;
   authType?: IntegrationAuthType;
@@ -83,6 +84,15 @@ export function capabilitiesText(ids: string[]): string {
   return ids.map(capabilityLabel).join(" · ");
 }
 
+export function toolsOnLabel(toolCount: number, disabledTools?: string[] | null): string {
+  const disabled = Array.isArray(disabledTools) ? new Set(disabledTools.filter(Boolean)).size : 0;
+  const word = toolCount === 1 ? "tool" : "tools";
+  if (toolCount <= 0) return `0 ${word}`;
+  if (disabled <= 0) return `${toolCount} ${word}`;
+  const enabled = Math.max(0, toolCount - disabled);
+  return `${enabled} of ${toolCount} ${word} on`;
+}
+
 /** Catalog connectors take their capabilities from the manifest. Custom servers have none. */
 export function capabilitiesForConnector(opts: { custom?: boolean; declared?: string[] }): string[] {
   if (opts.custom) return [];
@@ -103,6 +113,7 @@ function accountFromConnection(connection: PluginConnection, opts: { connectorId
     email: connection.accountEmail,
     availability,
     enabledCapabilities,
+    disabledTools: opts.custom ? (Array.isArray(connection.disabledTools) ? connection.disabledTools : []) : undefined,
     lastError: connection.lastError,
     status: accountStatus(connection),
     authType: opts.authType,
@@ -481,8 +492,8 @@ export function pluginSummaryLine(plugin: IntegrationPlugin): string {
     return "no account connected";
   }
   if (plugin.source === "custom") {
-    const n = plugin.toolCount ?? 0;
-    return `connected · ${n} ${n === 1 ? "tool" : "tools"}`;
+    const account = accounts[0];
+    return `connected · ${toolsOnLabel(plugin.toolCount ?? 0, account?.disabledTools)}`;
   }
   return plugin.connectors.flatMap((connector) => {
     const caps = capabilitiesText(capabilitiesForConnector({ custom: plugin.source === "custom", declared: connector.capabilities }));
