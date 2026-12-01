@@ -3543,6 +3543,8 @@ button.pl-more:hover,
 }
 .ig-more {
   margin: 14px 0 0;
+  display: flex;
+  justify-content: flex-end;
 }
 .ig-summary {
   margin: 0 0 14px;
