@@ -93,9 +93,9 @@ function IntegrationsCatalog() {
     }
   }
 
-  async function onToggleAvailability(account: IntegrationAccount) {
+  async function onSetCapabilities(account: IntegrationAccount, enabledCapabilities: string[]) {
     try {
-      await integrations.updateAccount(account, { availability: !account.availability });
+      await integrations.updateAccount(account, { enabledCapabilities });
     } catch (err) {
       error("Couldn't update the connection", err instanceof Error ? err.message : undefined);
     }
@@ -115,7 +115,10 @@ function IntegrationsCatalog() {
     try {
       const result = await integrations.testAccount(account);
       if (result) {
-        success(account.connectorId === "dev-test-calendar" ? "tested dev test calendar" : "tested google calendar", result.call ? `Called ${result.call.tool}` : `Listed ${result.tools.length} tools`);
+        success(
+          account.connectorId === "dev-test-calendar" ? "tested dev test calendar" : account.connectorId === "google-calendar" ? "tested google calendar" : "tested connection",
+          result.call ? `Called ${result.call.tool}` : `Listed ${result.tools.length} tools`,
+        );
       }
     } catch (err) {
       error("Test failed", err instanceof Error ? err.message : undefined);
@@ -151,7 +154,7 @@ function IntegrationsCatalog() {
             onTest={(account) => void onTest(account)}
             onReauth={(account) => void onReauth(account)}
             onSetEnabled={(item, enabled) => void onSetEnabled(item, enabled)}
-            onToggleAvailability={(account) => void onToggleAvailability(account)}
+            onSetCapabilities={(account, next) => void onSetCapabilities(account, next)}
             connectingId={integrations.starting}
             testingId={integrations.testingId}
             connectDisabledFor={(connector) => !connector.connectable}
@@ -186,7 +189,7 @@ function IntegrationsCatalog() {
         {list(available, normalized ? "no available plugins match that search." : "no other plugins available.")}
       </div>
       {integrations.customMcpServersEnabled && !normalized && (
-        <div style={{ marginTop: 18 }}>
+        <div className="ig-custom-add">
           <button type="button" className="wb-btn" onClick={() => setCustomOpen(true)}>add a custom mcp server</button>
         </div>
       )}

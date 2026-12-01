@@ -3609,13 +3609,18 @@ button.pl-more:hover,
 }
 .ig-connection {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   padding: 12px 14px;
 }
-.ig-connection + .ig-connection,
-.ig-connection + .ig-add-account {
+.ig-connection + .ig-connection {
   border-top: 1px solid #e6e6e6;
+}
+.ig-connection-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .ig-connection-id {
   flex: 1;
@@ -3629,8 +3634,55 @@ button.pl-more:hover,
 .ig-connection-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex: none;
   gap: 12px;
+}
+.ig-custom-add {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.ig-cap {
+  position: relative;
+  flex: none;
+}
+.ig-cap-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #e6e6e6;
+  border-radius: 2px;
+  background: #fff;
+  font: 400 11px "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.4px;
+  color: #000;
+  cursor: pointer;
+}
+.ig-cap-btn:disabled {
+  color: #8a8578;
+  cursor: default;
+}
+.ig-cap-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  min-width: 180px;
+  padding: 6px 0;
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 2px;
+}
+.ig-cap-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font: 400 12px "IBM Plex Sans", sans-serif;
+  color: #000;
+  cursor: pointer;
 }
 .ig-plugin.is-unavailable {
   opacity: 0.6;
@@ -3642,18 +3694,6 @@ button.pl-more:hover,
   display: flex;
   align-items: center;
   gap: 12px;
-}
-.ig-add-account {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-}
-.ig-add-note {
-  font: 400 11px "JetBrains Mono", ui-monospace, monospace;
-  letter-spacing: 0.5px;
-  color: #8a8578;
 }
 .ih:not(#_) .pl button.ig-switch,
 button.ig-switch {

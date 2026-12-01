@@ -37,7 +37,10 @@ export class McpOAuthController {
     try {
       const result = await userPluginService.finishMcpOAuthCallback(code, state);
       if (result.kind === 'custom') {
-        return redirectToCallback('configure', { pending: result.pendingId });
+        const word = result.toolCount === 1 ? 'tool' : 'tools';
+        return redirectToCallback('connected', {
+          message: `the custom mcp server is connected. ${result.toolCount} ${word} listed. nothing is stored.`,
+        });
       }
       return redirectToCallback('connected');
     } catch (err) {

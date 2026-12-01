@@ -734,6 +734,7 @@ export type UserPluginSettings = Record<string, unknown>;
 
 export type UserPluginConnectionSettings = {
   availability?: boolean;
+  enabledCapabilities?: string[];
   lastError?: string | null;
   lastTestedAt?: string | null;
   endpointUrl?: string;

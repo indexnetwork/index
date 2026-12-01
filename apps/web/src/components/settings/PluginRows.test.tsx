@@ -8,7 +8,7 @@ const noop = {
   onConnect: vi.fn(),
   onDisconnect: vi.fn(),
   onRemove: vi.fn(),
-  onToggleAvailability: vi.fn(),
+  onSetCapabilities: vi.fn(),
 };
 
 function plugin(overrides: Partial<IntegrationPlugin> = {}, accountOverrides: Record<string, unknown> = {}): IntegrationPlugin {
@@ -23,12 +23,14 @@ function plugin(overrides: Partial<IntegrationPlugin> = {}, accountOverrides: Re
     enabled: true,
     connectable: true,
     dev: true,
+    source: "catalog",
     connectors: [{
       id: "dev-test-calendar",
       pluginId: "dev-test-calendar",
       name: "Dev Test Calendar",
       detail: "a local calendar for development",
       connected: true,
+      capabilities: ["availability"],
       accounts: [{
         id: "conn-1",
         connectorId: "dev-test-calendar",
@@ -37,6 +39,7 @@ function plugin(overrides: Partial<IntegrationPlugin> = {}, accountOverrides: Re
         email: "dev@example.com",
         detail: "dev@example.com · availability on",
         availability: true,
+        enabledCapabilities: ["availability"],
         status: "connected",
         ...accountOverrides,
       }],
@@ -49,7 +52,7 @@ function plugin(overrides: Partial<IntegrationPlugin> = {}, accountOverrides: Re
 describe("pluginSummaryLine", () => {
   test("uses the account email and availability flag", () => {
     expect(pluginSummaryLine(plugin())).toBe("dev@example.com · availability on");
-    expect(pluginSummaryLine(plugin({}, { availability: false }))).toBe("dev@example.com · availability off");
+    expect(pluginSummaryLine(plugin({}, { availability: false, enabledCapabilities: [] }))).toBe("dev@example.com · availability off");
   });
 
   test("falls back when there is no account", () => {
@@ -60,11 +63,41 @@ describe("pluginSummaryLine", () => {
         name: "Dev Test Calendar",
         detail: "",
         connected: false,
+        capabilities: ["availability"],
         accounts: [],
         connectable: true,
       }],
     });
     expect(pluginSummaryLine(empty)).toBe("no account connected");
+  });
+
+  test("summarizes a connected custom server by tool count", () => {
+    const custom = plugin({
+      id: "mcp-abc123",
+      name: "custom mcp server",
+      source: "custom",
+      toolCount: 41,
+      connectors: [{
+        id: "custom-mcp",
+        pluginId: "mcp-abc123",
+        name: "custom mcp server",
+        detail: "custom mcp server",
+        connected: true,
+        capabilities: [],
+        accounts: [{
+          id: "conn-custom",
+          connectorId: "custom-mcp",
+          pluginId: "mcp-abc123",
+          name: "custom mcp server",
+          detail: "connected",
+          availability: false,
+          enabledCapabilities: [],
+          status: "connected",
+        }],
+        connectable: true,
+      }],
+    });
+    expect(pluginSummaryLine(custom)).toBe("connected · 41 tools");
   });
 });
 
@@ -87,22 +120,63 @@ describe("PluginRow", () => {
     expect(screen.queryByRole("button", { name: "remove plugin" })).toBeNull();
   });
 
-  test("expands into one flat panel with a real availability switch and quiet actions", () => {
+  test("expands into a two-row connection block with a capabilities selector and quiet actions", () => {
     render(<ul><PluginRow plugin={plugin()} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} /></ul>);
     fireEvent.click(screen.getByRole("button", { name: "manage ▾" }));
     expect(screen.getByRole("button", { name: "manage ▴" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByText("settings ▾")).toBeNull();
     expect(screen.queryByText("Dev Test Calendar", { selector: ".ig-connector-label" })).toBeNull();
-    expect(screen.getByRole("switch", { name: "availability" })).toHaveAttribute("aria-checked", "true");
+    const cap = screen.getByRole("button", { name: "availability" });
+    expect(cap).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(cap);
+    expect(cap).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("checkbox", { name: "availability" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "enabled" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("button", { name: "test" })).toHaveClass("ag-link");
     expect(screen.getByRole("button", { name: "disconnect" })).toHaveClass("ag-danger");
     expect(screen.queryByRole("button", { name: "re-auth" })).toBeNull();
-    const add = screen.getByRole("button", { name: "+ add account" });
-    expect(add).toBeDisabled();
-    expect(screen.getByText("one account per plugin for now")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "+ add account" })).toBeNull();
+    expect(screen.queryByText("one account per plugin for now")).toBeNull();
     expect(screen.getByText("by Index · 1 connector")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "remove plugin" })).toHaveClass("danger");
+  });
+
+  test("unchecking a capability persists the enabled set", () => {
+    render(<ul><PluginRow plugin={plugin()} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} defaultOpen /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: "availability" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "availability" }));
+    expect(noop.onSetCapabilities).toHaveBeenCalledWith(plugin().connectors[0]!.accounts[0], []);
+  });
+
+  test("disables the selector when a custom server has no mapped capabilities", () => {
+    const custom = plugin({
+      id: "mcp-abc123",
+      name: "custom mcp server",
+      source: "custom",
+      toolCount: 12,
+      connectors: [{
+        id: "custom-mcp",
+        pluginId: "mcp-abc123",
+        name: "custom mcp server",
+        detail: "",
+        connected: true,
+        capabilities: [],
+        accounts: [{
+          id: "conn-custom",
+          connectorId: "custom-mcp",
+          pluginId: "mcp-abc123",
+          name: "custom mcp server",
+          detail: "",
+          availability: false,
+          enabledCapabilities: [],
+          status: "connected",
+        }],
+        connectable: true,
+      }],
+    });
+    render(<ul><PluginRow plugin={custom} {...noop} defaultOpen /></ul>);
+    expect(screen.getByRole("button", { name: "no capabilities mapped yet" })).toBeDisabled();
+    expect(screen.getByText("connected · 12 tools")).toBeInTheDocument();
   });
 
   test("shows re-auth only when the connection is in an error state, and update key for api_key", () => {
@@ -123,6 +197,7 @@ describe("PluginRow", () => {
           name: "Other Connector",
           detail: "",
           connected: false,
+          capabilities: [],
           accounts: [],
           connectable: true,
         },

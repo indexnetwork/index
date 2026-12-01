@@ -28,7 +28,7 @@ const mappingSchema = z.object({
 const completeSchema = z.object({
   pendingId: z.string().min(1),
   name: z.string().max(120).optional(),
-  mappings: z.array(mappingSchema),
+  mappings: z.array(mappingSchema).optional().default([]),
 });
 
 function jsonError(error: string, status: number) {
@@ -92,7 +92,7 @@ export class CustomMcpController {
     if (body instanceof Response) return body;
     try {
       const result = await userPluginService.startCustomMcpWithSecret(user.id, body.url, body.apiKey, body.authHeader);
-      return Response.json(result);
+      return Response.json(result, { status: 201 });
     } catch (err) {
       return errorResponse(err);
     }
@@ -119,7 +119,7 @@ export class CustomMcpController {
     try {
       const result = await userPluginService.completeCustomMcp(user.id, body.pendingId, {
         name: body.name,
-        mappings: body.mappings,
+        mappings: body.mappings ?? [],
       });
       return Response.json(result, { status: 201 });
     } catch (err) {

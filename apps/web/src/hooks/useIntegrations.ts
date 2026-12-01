@@ -18,6 +18,7 @@ export interface IntegrationAccount {
   detail: string;
   email?: string | null;
   availability: boolean;
+  enabledCapabilities: string[];
   lastError?: string | null;
   status: IntegrationAccountStatus;
   authType?: IntegrationAuthType;
@@ -31,6 +32,7 @@ export interface IntegrationConnector {
   detail: string;
   connected: boolean;
   accounts: IntegrationAccount[];
+  capabilities?: string[];
   connectable: boolean;
   reason?: PluginUnavailableReason;
   /** Tooltip, e.g. env-var hint. */
@@ -49,6 +51,8 @@ export interface IntegrationPlugin {
   connectable: boolean;
   reason?: PluginUnavailableReason;
   dev?: boolean;
+  source?: "catalog" | "custom";
+  toolCount?: number;
   connectors: IntegrationConnector[];
 }
 
@@ -64,7 +68,10 @@ function accountStatus(connection: { status?: string; lastError?: string | null 
 }
 
 function accountFromConnection(connection: PluginConnection, opts: { connectorId: string; pluginId: string; fallbackName: string; authType?: IntegrationAuthType }): IntegrationAccount {
-  const availability = connection.availability !== false;
+  const enabledCapabilities = Array.isArray(connection.enabledCapabilities)
+    ? connection.enabledCapabilities
+    : (connection.availability === false ? [] : ["availability"]);
+  const availability = enabledCapabilities.includes("availability");
   return {
     id: connection.id,
     connectorId: opts.connectorId,
@@ -72,6 +79,7 @@ function accountFromConnection(connection: PluginConnection, opts: { connectorId
     name: accountName(connection, opts.fallbackName),
     email: connection.accountEmail,
     availability,
+    enabledCapabilities,
     lastError: connection.lastError,
     status: accountStatus(connection),
     authType: opts.authType,
@@ -100,13 +108,21 @@ function publisherOfCustom(row: UserPlugin): string {
 }
 
 function customPluginFromRow(row: UserPlugin, connections: PluginConnection[]): IntegrationPlugin {
-  const manifest = (row.customManifest ?? {}) as { name?: string; description?: string; authType?: IntegrationAuthType; endpointUrl?: string };
+  const manifest = (row.customManifest ?? {}) as {
+    name?: string;
+    description?: string;
+    authType?: IntegrationAuthType;
+    endpointUrl?: string;
+    capabilities?: string[];
+    tools?: unknown[];
+  };
   const name = manifest.name?.trim() || "custom mcp server";
   const pluginId = row.slug;
   const rows = connections.filter((item) => item.pluginSlug === pluginId);
   const connectorId = rows[0]?.connectorId || "custom-mcp";
   const authType = manifest.authType;
   const accounts = rows.map((connection) => accountFromConnection(connection, { connectorId, pluginId, fallbackName: name, authType }));
+  const capabilities = Array.isArray(manifest.capabilities) ? manifest.capabilities.filter((item): item is string => typeof item === "string" && item.length > 0) : [];
   return {
     id: pluginId,
     name,
@@ -118,6 +134,8 @@ function customPluginFromRow(row: UserPlugin, connections: PluginConnection[]): 
     enabled: row.enabled,
     connectable: true,
     dev: true,
+    source: "custom",
+    toolCount: Array.isArray(manifest.tools) ? manifest.tools.length : 0,
     connectors: [{
       id: connectorId,
       pluginId,
@@ -125,6 +143,7 @@ function customPluginFromRow(row: UserPlugin, connections: PluginConnection[]): 
       detail: "custom mcp server",
       connected: accounts.length > 0,
       accounts,
+      capabilities,
       connectable: true,
     }],
   };
@@ -264,6 +283,7 @@ export function useIntegrations() {
         connectable,
         reason,
         dev: Boolean(manifest.dev) || pluginId === "dev-test-calendar",
+        source: "catalog" as const,
         connectors: manifest.connectors.map((connector) => {
           const connectorId = connector.id as DemoConnectorId;
           const name = manifest.connectors.length === 1 ? manifest.name : connector.id;
@@ -279,6 +299,7 @@ export function useIntegrations() {
             detail: idleDetail,
             connected: accounts.length > 0,
             accounts,
+            capabilities: connector.capabilities ?? [],
             connectable,
             reason,
             title: connectable ? undefined : "Not available yet",
@@ -376,7 +397,7 @@ export function useIntegrations() {
     }
   }, [availability]);
 
-  const updateAccount = useCallback(async (account: IntegrationAccount, patch: { availability?: boolean; name?: string }) => {
+  const updateAccount = useCallback(async (account: IntegrationAccount, patch: { availability?: boolean; name?: string; enabledCapabilities?: string[] }) => {
     const row = await availability.updateConnection(account.id, patch);
     setConnections((current) => current?.map((item) => item.id === row.id ? row : item) ?? null);
   }, [availability]);
@@ -448,6 +469,10 @@ export function pluginSummaryLine(plugin: IntegrationPlugin): string {
   const accounts = plugin.connectors.flatMap((connector) => connector.accounts);
   if (accounts.length === 0) {
     return "no account connected";
+  }
+  if (plugin.source === "custom") {
+    const n = plugin.toolCount ?? 0;
+    return `connected · ${n} ${n === 1 ? "tool" : "tools"}`;
   }
   return accounts.map((account) => {
     const who = account.email || account.name || "connected";

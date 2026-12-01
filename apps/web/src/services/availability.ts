@@ -23,6 +23,7 @@ export interface PluginConnection {
   lastError: string | null;
   lastTestedAt: string | null;
   availability?: boolean;
+  enabledCapabilities?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -124,7 +125,7 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.post<{ authorizeUrl: string }>('/availability/google/start', { consent: true, ...opts });
   },
 
-  updateConnection: async (id: string, body: { availability?: boolean; name?: string }): Promise<PluginConnection> => {
+  updateConnection: async (id: string, body: { availability?: boolean; name?: string; enabledCapabilities?: string[] }): Promise<PluginConnection> => {
     const response = await api.patch<{ connection: PluginConnection }>(`/users/me/plugins/connections/${id}`, body);
     return response.connection;
   },
@@ -182,8 +183,8 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.post<{ authorizeUrl: string }>('/users/me/plugins/custom/start', { url });
   },
 
-  startCustomMcpSecret: async (input: { url: string; apiKey?: string; authHeader?: string }): Promise<CustomMcpPending> => {
-    return api.post<CustomMcpPending>('/users/me/plugins/custom/secret', input);
+  startCustomMcpSecret: async (input: { url: string; apiKey?: string; authHeader?: string }): Promise<{ plugin: UserPlugin }> => {
+    return api.post<{ plugin: UserPlugin }>('/users/me/plugins/custom/secret', input);
   },
 
   getCustomMcpPending: async (pendingId: string): Promise<CustomMcpPending> => {

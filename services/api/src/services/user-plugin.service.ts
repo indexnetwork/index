@@ -6,7 +6,7 @@ import { isCatalogPluginEnabled, isDevTestVisible } from '../lib/plugins/registr
 import { DEV_TEST_CONNECTOR_ID, DEV_TEST_PLUGIN_SLUG, DEV_TEST_PROVIDER_ACCOUNT, devTestAccountEmail, isDevTestCalendar } from '../lib/availability/dev-test-calendar';
 import { DEV_TEST_AVAILABILITY_TOOL, buildDevTestAuthorizeUrl, devTestMcpUrl, devTestRedirectUri, discoverDevTestAuthorization, exchangeDevTestCode, parseAvailabilityToolResult, registerDevTestClient, validateAvailabilityTool } from '../lib/availability/dev-test-mcp';
 import { callMcpTool, listMcpTools } from '../lib/availability/mcp-client';
-import { assertMcpServerUrl, buildMcpAuthorizeUrl, customMcpServersEnabled, discoverMcpOAuth, exchangeMcpCode, listToolsWithToken, mappedToolArguments, parseMcpTokens, probeMcpServer, readBusyBlocks, refreshMcpToken, mcpOAuthRedirectUri, registerPublicClient, serializeMcpTokens, suggestCapabilityMappings, type CustomMcpToolMapping, type McpAuthType, type McpTokenSet } from '../lib/availability/mcp-oauth';
+import { assertMcpServerUrl, buildMcpAuthorizeUrl, customMcpServersEnabled, discoverMcpOAuth, exchangeMcpCode, mappedToolArguments, parseMcpTokens, probeMcpServer, readBusyBlocks, refreshMcpToken, mcpOAuthRedirectUri, registerPublicClient, serializeMcpTokens, type CustomMcpToolMapping, type McpAuthType, type McpTokenSet } from '../lib/availability/mcp-oauth';
 
 import { and, db, eq, schema } from '../adapters/database.shared';
 import { accessTokenFromRefresh, buildGoogleAuthorizeUrl, exchangeAuthorizationCode, googleCalendarConfigured, newCodeVerifier, newOAuthState, queryPrimaryFreeBusy, revokeGoogleToken } from '../lib/availability/google-oauth';
@@ -62,6 +62,22 @@ function connectorKind(pluginSlug: string, connectorId: string): PluginConnectio
 
 function settingsOf(row: ConnectionRow): UserPluginConnectionSettings {
   return row.settings ?? {};
+}
+
+function enabledCapabilitiesOf(settings: UserPluginConnectionSettings): string[] {
+  if (Array.isArray(settings.enabledCapabilities)) {
+    return settings.enabledCapabilities.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  }
+  return settings.availability === false ? [] : ['availability'];
+}
+
+function nameFromMcpUrl(url: string): string | undefined {
+  try {
+    const host = new URL(url).host;
+    return host || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 type GoogleOAuthStateValue = {
@@ -235,6 +251,7 @@ export interface PluginConnectionPublic {
   lastError: string | null;
   lastTestedAt: string | null;
   availability: boolean;
+  enabledCapabilities: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -277,7 +294,8 @@ function toPublic(row: ConnectionRow, pluginSlug: string): PluginConnectionPubli
     hasAuthToken: !!row.credentials,
     lastError: settings.lastError ?? null,
     lastTestedAt: settings.lastTestedAt ?? null,
-    availability: settings.availability !== false,
+    availability: enabledCapabilitiesOf(settings).includes('availability'),
+    enabledCapabilities: enabledCapabilitiesOf(settings),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -369,7 +387,8 @@ function pluginRowMatchesCapabilities(plugin: PluginRow, capabilities: string[],
 
 function connectionOffersAvailability(plugin: PluginRow, connection: ConnectionRow): boolean {
   if (plugin.source === 'custom') {
-    return customManifestHasCapability(plugin.customManifest, 'availability');
+    const mapping = (plugin.customManifest?.mappings ?? []).find((item) => item.capability === 'availability');
+    return Boolean(mapping) && customManifestHasCapability(plugin.customManifest, 'availability');
   }
   return connectorHasCapability(plugin.pluginSlug, connection.connectorId, 'availability');
 }
@@ -644,27 +663,31 @@ export const userPluginService = {
     }
   },
 
-  async finishMcpOAuthCallback(code: string, state: string): Promise<{ kind: 'dev-test'; connection: PluginConnectionPublic } | { kind: 'custom'; pendingId: string }> {
+  async finishMcpOAuthCallback(code: string, state: string): Promise<{ kind: 'dev-test'; connection: PluginConnectionPublic } | { kind: 'custom'; name: string; toolCount: number }> {
     const stored = await consumeDevTestOAuthState(state);
     if (!stored) {
       throw new UserPluginError('Authorization state was missing or expired', 400, 'expired');
     }
     if (stored.kind === 'custom') {
       const tokens = await this.exchangeAndValidateCustom(stored, code);
-      const tools = await listToolsWithToken(stored.mcpUrl, tokens.accessToken);
-      const suggestions = suggestCapabilityMappings(tools);
+      const listed = await listMcpTools(stored.mcpUrl, { token: tokens.accessToken });
       const pendingId = await keepMcpPending({
         userId: stored.userId,
         mcpUrl: stored.mcpUrl,
         authType: 'mcp_oauth',
-        serverName: undefined,
-        tools,
-        suggestions,
+        serverName: listed.serverName,
+        tools: listed.tools,
+        suggestions: [],
         credentials: encryptSecret(serializeMcpTokens(tokens)),
         tokenEndpoint: tokens.tokenEndpoint,
         clientId: tokens.clientId,
       });
-      return { kind: 'custom', pendingId };
+      const { plugin } = await this.completeCustomMcp(stored.userId, pendingId, { name: listed.serverName, mappings: [] });
+      return {
+        kind: 'custom',
+        name: plugin.customManifest?.name ?? listed.serverName ?? 'custom mcp server',
+        toolCount: listed.tools.length,
+      };
     }
     const connection = await this.finishDevTestAuthorization(code, state, stored);
     return { kind: 'dev-test', connection };
@@ -783,13 +806,22 @@ export const userPluginService = {
   },
 
 
-  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string }): Promise<PluginConnectionPublic> {
-    if (input.availability === undefined && input.name === undefined) {
+  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string; enabledCapabilities?: string[] }): Promise<PluginConnectionPublic> {
+    if (input.availability === undefined && input.name === undefined && input.enabledCapabilities === undefined) {
       throw new UserPluginError('No settings to update.');
     }
     const { connection, plugin } = await this.getOwned(userId, id);
     const settings: UserPluginConnectionSettings = { ...settingsOf(connection) };
-    if (input.availability !== undefined) settings.availability = input.availability;
+    if (input.enabledCapabilities !== undefined) {
+      settings.enabledCapabilities = [...new Set(input.enabledCapabilities.map((item) => item.trim()).filter(Boolean))];
+      settings.availability = settings.enabledCapabilities.includes('availability');
+    } else if (input.availability !== undefined) {
+      const current = enabledCapabilitiesOf(settings);
+      settings.enabledCapabilities = input.availability
+        ? [...new Set([...current, 'availability'])]
+        : current.filter((item) => item !== 'availability');
+      settings.availability = input.availability;
+    }
     if (input.name !== undefined) {
       const name = input.name.trim();
       if (name) settings.name = name;
@@ -805,8 +837,21 @@ export const userPluginService = {
   },
 
   async test(userId: string, id: string, _input: TestPluginConnectionInput = {}) {
-    const { connection } = await this.getOwned(userId, id);
+    const { connection, plugin } = await this.getOwned(userId, id);
     try {
+      if (plugin.source === 'custom' || connection.connectorId === CUSTOM_MCP_CONNECTOR_ID) {
+        const mcpUrl = plugin.customManifest?.endpointUrl || settingsOf(connection).endpointUrl;
+        if (!mcpUrl) throw new UserPluginError('This connection cannot be tested.', 400);
+        const secret = connection.credentials ? decryptSecret(connection.credentials) : '';
+        const token = this.accessTokenFromSecret(secret);
+        const listed = await listMcpTools(mcpUrl, token ? { token, header: this.authHeaderFromSecret(secret) } : undefined);
+        await this.markStatus(connection.id, 'connected', null);
+        return {
+          connection: await this.publicById(connection.id),
+          tools: listed.tools.map((tool) => ({ name: tool.name, description: tool.description })),
+          call: null,
+        };
+      }
       if (availabilityAdapter(connection.connectorId) === 'google') {
         await this.readGoogleAvailability(connection, defaultAvailabilityArgs());
         await this.markStatus(connection.id, 'connected', null);
@@ -838,7 +883,7 @@ export const userPluginService = {
     const rows = await connectionsForUser(userId);
     const connected = rows.filter(({ connection, plugin }) => (
       plugin.enabled
-      && settingsOf(connection).availability !== false
+      && enabledCapabilitiesOf(settingsOf(connection)).includes('availability')
       && (connection.status === 'connected' || connection.status === 'pending')
       && connectionOffersAvailability(plugin, connection)
     ));
@@ -872,8 +917,9 @@ export const userPluginService = {
           continue;
         }
         if (plugin.source === 'custom') {
-          const data = await this.readCustomMcpAvailability(plugin, connection, defaultAvailabilityArgs(window));
           const mapping = (plugin.customManifest?.mappings ?? []).find((item) => item.capability === 'availability');
+          if (!mapping) continue;
+          const data = await this.readCustomMcpAvailability(plugin, connection, defaultAvailabilityArgs(window));
           results.push({
             connectionId: connection.id,
             name,
@@ -986,24 +1032,25 @@ export const userPluginService = {
     }
   },
 
-  async startCustomMcpWithSecret(userId: string, url: string, secret?: string, header?: string): Promise<{ pendingId: string; suggestions: CustomMcpToolMapping[]; tools: McpPendingConnect['tools'] }> {
+  async startCustomMcpWithSecret(userId: string, url: string, secret?: string, header?: string): Promise<{ plugin: UserPluginPublic }> {
     assertCustomMcpEnabled();
     const target = assertMcpServerUrl(url);
     const auth = secret?.trim() ? { token: secret.trim(), header: header?.trim() || 'Authorization' } : undefined;
     try {
-      const { tools } = await listMcpTools(target, auth);
-      const suggestions = suggestCapabilityMappings(tools);
+      const listed = await listMcpTools(target, auth);
       const credentials = encryptSecret(JSON.stringify({ api_key: secret?.trim() || null, header: header?.trim() || null }));
       const pendingId = await keepMcpPending({
         userId,
         mcpUrl: target,
         authType: secret?.trim() ? 'api_key' : 'none',
-        tools,
-        suggestions,
+        serverName: listed.serverName,
+        tools: listed.tools,
+        suggestions: [],
         credentials,
       });
-      return { pendingId, suggestions, tools };
+      return this.completeCustomMcp(userId, pendingId, { name: listed.serverName, mappings: [] });
     } catch (err) {
+      if (err instanceof UserPluginError) throw err;
       throw new UserPluginError(err instanceof Error ? err.message : 'Could not list tools on that server.', 400);
     }
   },
@@ -1022,7 +1069,7 @@ export const userPluginService = {
     };
   },
 
-  async completeCustomMcp(userId: string, pendingId: string, input: { name?: string; mappings: CustomMcpToolMapping[] }): Promise<{ plugin: UserPluginPublic }> {
+  async completeCustomMcp(userId: string, pendingId: string, input: { name?: string; mappings?: CustomMcpToolMapping[] } = {}): Promise<{ plugin: UserPluginPublic }> {
     assertCustomMcpEnabled();
     const pending = await consumeMcpPending(pendingId, userId);
     if (!pending) throw new UserPluginError('This setup session expired. Nothing was connected.', 400, 'expired');
@@ -1031,7 +1078,7 @@ export const userPluginService = {
     if (availability) {
       await this.testCustomMapping(pending, availability);
     }
-    const name = (input.name?.trim() || pending.serverName || 'custom mcp server').slice(0, 120);
+    const name = (input.name?.trim() || pending.serverName || nameFromMcpUrl(pending.mcpUrl) || 'custom mcp server').slice(0, 120);
     let slug = generateCustomPluginSlug();
     for (let i = 0; i < 5; i += 1) {
       const [clash] = await db.select({ id: schema.userPlugins.id }).from(schema.userPlugins).where(and(eq(schema.userPlugins.userId, userId), eq(schema.userPlugins.pluginSlug, slug))).limit(1);
@@ -1067,7 +1114,8 @@ export const userPluginService = {
       credentials: pending.credentials,
       scopes: pending.authType === 'mcp_oauth' ? ['openid', 'profile', 'email', 'offline_access'] : [],
       settings: {
-        availability: true,
+        availability: Boolean(availability),
+        enabledCapabilities: [...new Set(mappings.map((mapping) => mapping.capability))],
         lastError: null,
         name,
         consentScope: DEFAULT_CONSENT_SCOPE,

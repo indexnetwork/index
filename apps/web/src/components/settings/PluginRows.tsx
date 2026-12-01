@@ -1,6 +1,20 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmButton } from "@/components/settings/SettingsList";
 import { accountNeedsReauth, pluginSummaryLine, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  availability: "availability",
+  booking_link: "booking links",
+};
+
+function capabilityLabel(id: string): string {
+  return CAPABILITY_LABELS[id] ?? id.replace(/_/g, " ");
+}
+
+function selectedCapabilitiesLabel(selected: string[]): string {
+  if (selected.length === 0) return "none";
+  return selected.map(capabilityLabel).join(" · ");
+}
 
 function QuietConfirm({ label, onConfirm, danger }: { label: string; onConfirm: () => void; danger?: boolean }) {
   const [armed, setArmed] = useState(false);
@@ -27,32 +41,129 @@ function IgSwitch({ on, onChange, label }: { on: boolean; onChange: () => void; 
   );
 }
 
+function CapabilitiesSelector({
+  declared,
+  selected,
+  disabled,
+  disabledLabel = "no capabilities mapped yet",
+  onChange,
+}: {
+  declared: string[];
+  selected: string[];
+  disabled?: boolean;
+  disabledLabel?: string;
+  onChange: (next: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const unmapped = disabled || declared.length === 0;
+
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (unmapped) {
+    return (
+      <div className="ig-cap">
+        <button type="button" className="ig-cap-btn" disabled aria-disabled="true">
+          {disabledLabel}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ig-cap" ref={rootRef}>
+      <button
+        type="button"
+        className="ig-cap-btn"
+        ref={buttonRef}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {selectedCapabilitiesLabel(selected)}
+      </button>
+      {open && (
+        <div className="ig-cap-menu" id={menuId} role="group" aria-label="capabilities">
+          {declared.map((cap) => {
+            const checked = selected.includes(cap);
+            const optionId = `${menuId}-${cap}`;
+            return (
+              <label key={cap} className="ig-cap-option" htmlFor={optionId}>
+                <input
+                  id={optionId}
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => {
+                    const next = checked ? selected.filter((item) => item !== cap) : [...selected, cap];
+                    onChange(next);
+                  }}
+                />
+                <span>{capabilityLabel(cap)}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ConnectionRow({
   account,
+  declaredCapabilities,
   highlighted,
   onDisconnect,
   onTest,
   onReauth,
-  onToggleAvailability,
+  onSetCapabilities,
   connecting,
   testing,
 }: {
   account: IntegrationAccount;
+  declaredCapabilities: string[];
   highlighted?: boolean;
   onDisconnect: () => void;
   onTest?: () => void;
   onReauth?: () => void;
-  onToggleAvailability: () => void;
+  onSetCapabilities: (next: string[]) => void;
   connecting?: boolean;
   testing?: boolean;
 }) {
   const showReauth = Boolean(onReauth) && accountNeedsReauth(account);
   const reauthLabel = account.authType === "api_key" ? "update key" : "re-auth";
   const who = account.email || account.name;
+  const selected = account.enabledCapabilities ?? (account.availability ? ["availability"] : []);
   return (
     <div className={`ig-connection${highlighted ? " is-highlight" : ""}`}>
-      <span className="ig-connection-id" title={who}>{who}</span>
-      <IgSwitch on={account.availability} onChange={onToggleAvailability} label="availability" />
+      <div className="ig-connection-main">
+        <span className="ig-connection-id" title={who}>{who}</span>
+        <CapabilitiesSelector
+          declared={declaredCapabilities}
+          selected={selected}
+          onChange={onSetCapabilities}
+        />
+      </div>
       <span className="ig-connection-actions">
         {showReauth && (
           <button type="button" className="ag-link" disabled={connecting} onClick={onReauth}>
@@ -78,7 +189,7 @@ function ConnectorSection({
   onDisconnect,
   onTest,
   onReauth,
-  onToggleAvailability,
+  onSetCapabilities,
   connectingId,
   testingId,
   connectDisabled,
@@ -90,7 +201,7 @@ function ConnectorSection({
   onDisconnect: (account: IntegrationAccount) => void;
   onTest?: (account: IntegrationAccount) => void;
   onReauth?: (account: IntegrationAccount) => void;
-  onToggleAvailability: (account: IntegrationAccount) => void;
+  onSetCapabilities: (account: IntegrationAccount, next: string[]) => void;
   connectingId?: string | null;
   testingId?: string | null;
   connectDisabled?: boolean;
@@ -103,40 +214,35 @@ function ConnectorSection({
         <ConnectionRow
           key={account.id}
           account={account}
+          declaredCapabilities={connector.capabilities ?? []}
           highlighted={highlightId === account.id}
           onDisconnect={() => onDisconnect(account)}
           onTest={onTest ? () => onTest(account) : undefined}
           onReauth={connector.connectable && onReauth ? () => onReauth(account) : undefined}
-          onToggleAvailability={() => onToggleAvailability(account)}
+          onSetCapabilities={(next) => onSetCapabilities(account, next)}
           connecting={connectingId === account.id}
           testing={testingId === account.id}
         />
       ))}
       {connector.accounts.length === 0 && (
         <div className="ig-connection">
-          <span className="ig-connection-id st-detail">{connector.connectable ? "no account connected" : "not available yet"}</span>
-          {connector.connectable ? (
-            <button
-              type="button"
-              className="wb-btn"
-              disabled={connectDisabled || connectingNew}
-              aria-busy={connectingNew}
-              title={connector.title}
-              onClick={() => onConnect()}
-            >
-              {connectingNew ? "redirecting…" : "connect"}
-            </button>
-          ) : (
-            <span className="st-tag">Not available yet</span>
-          )}
-        </div>
-      )}
-      {connector.accounts.length > 0 && (
-        <div className="ig-add-account">
-          <button type="button" className="ag-link" disabled>
-            + add account
-          </button>
-          <span className="ig-add-note">one account per plugin for now</span>
+          <div className="ig-connection-main">
+            <span className="ig-connection-id st-detail">{connector.connectable ? "no account connected" : "not available yet"}</span>
+            {connector.connectable ? (
+              <button
+                type="button"
+                className="wb-btn"
+                disabled={connectDisabled || connectingNew}
+                aria-busy={connectingNew}
+                title={connector.title}
+                onClick={() => onConnect()}
+              >
+                {connectingNew ? "redirecting…" : "connect"}
+              </button>
+            ) : (
+              <span className="st-tag">Not available yet</span>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -155,7 +261,7 @@ export function PluginRow({
   onTest,
   onReauth,
   onSetEnabled,
-  onToggleAvailability,
+  onSetCapabilities,
   connectingId,
   testingId,
   connectDisabledFor,
@@ -171,7 +277,7 @@ export function PluginRow({
   onTest?: (account: IntegrationAccount) => void;
   onReauth?: (account: IntegrationAccount) => void;
   onSetEnabled?: (plugin: IntegrationPlugin, enabled: boolean) => void;
-  onToggleAvailability: (account: IntegrationAccount) => void;
+  onSetCapabilities: (account: IntegrationAccount, next: string[]) => void;
   connectingId?: string | null;
   testingId?: string | null;
   connectDisabledFor?: (connector: IntegrationConnector) => boolean;
@@ -224,7 +330,7 @@ export function PluginRow({
                 onDisconnect={onDisconnect}
                 onTest={onTest}
                 onReauth={onReauth}
-                onToggleAvailability={onToggleAvailability}
+                onSetCapabilities={onSetCapabilities}
                 connectingId={connectingId}
                 testingId={testingId}
                 connectDisabled={connectDisabledFor?.(connector)}

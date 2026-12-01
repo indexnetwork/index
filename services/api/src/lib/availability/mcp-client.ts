@@ -84,7 +84,15 @@ async function rpc(
   return { session: res.headers.get('mcp-session-id') ?? session, result: reply?.result };
 }
 
-export async function listMcpTools(url: string, auth?: McpAuth): Promise<{ tools: McpTool[]; session?: string }> {
+function serverNameFromInitialize(result: unknown): string | undefined {
+  if (!result || typeof result !== 'object') return undefined;
+  const name = (result as { serverInfo?: { name?: unknown } }).serverInfo?.name;
+  if (typeof name !== 'string') return undefined;
+  const trimmed = name.trim();
+  return trimmed ? trimmed.slice(0, 120) : undefined;
+}
+
+export async function listMcpTools(url: string, auth?: McpAuth): Promise<{ tools: McpTool[]; session?: string; serverName?: string }> {
   const init = await rpc(url, auth, undefined, {
     id: 1,
     method: 'initialize',
@@ -99,7 +107,7 @@ export async function listMcpTools(url: string, auth?: McpAuth): Promise<{ tools
     description: tool.description,
     inputSchema: tool.inputSchema,
   }));
-  return { tools, session: listed.session ?? init.session };
+  return { tools, session: listed.session ?? init.session, serverName: serverNameFromInitialize(init.result) };
 }
 
 export async function callMcpTool(
