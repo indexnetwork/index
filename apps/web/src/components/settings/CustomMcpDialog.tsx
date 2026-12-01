@@ -4,7 +4,7 @@ import { useAvailability } from "@/contexts/APIContext";
 export default function CustomMcpDialog({
   onClose,
   onStarted,
-  onComplete: _onComplete,
+  onComplete,
 }: {
   onClose: () => void;
   onStarted?: () => void;
@@ -47,9 +47,8 @@ export default function CustomMcpDialog({
     setBusy(true);
     setError(null);
     try {
-      const pending = await availability.startCustomMcpSecret({ url, apiKey: apiKey.trim() || undefined });
-      onStarted?.();
-      window.location.assign(`/integrations/callback?status=configure&pending=${encodeURIComponent(pending.pendingId)}`);
+      await availability.startCustomMcpSecret({ url, apiKey: apiKey.trim() || undefined });
+      onComplete?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "couldn't connect that server.");
       setBusy(false);
@@ -64,7 +63,7 @@ export default function CustomMcpDialog({
         </div>
         <div className="wb-body" style={{ padding: "16px 18px 18px" }}>
           <h2 id="custom-mcp-title" className="st-h" style={{ marginTop: 0 }}>add a custom mcp server</h2>
-          <p className="st-note">enter the server url. index will detect whether it requires mcp oauth, an api key, or no auth. nothing is saved until a test call succeeds.</p>
+          <p className="st-note">enter the server url. index will detect whether it requires mcp oauth, an api key, or no auth.</p>
           <label className="st-note" style={{ display: "block", margin: "12px 0 6px" }} htmlFor="custom-mcp-url">server url</label>
           <input
             id="custom-mcp-url"
@@ -75,7 +74,7 @@ export default function CustomMcpDialog({
             autoComplete="off"
             spellCheck={false}
           />
-          {authType === "mcp_oauth" && <p className="st-note" style={{ marginTop: 12 }}>this server requires mcp authorization. you'll sign in and approve access on the server, then confirm the tool mapping.</p>}
+          {authType === "mcp_oauth" && <p className="st-note" style={{ marginTop: 12 }}>this server requires mcp authorization. you'll sign in and approve access on the server.</p>}
           {authType === "api_key" && (
             <>
               <p className="st-note" style={{ marginTop: 12 }}>this server looks like it needs an api key.</p>

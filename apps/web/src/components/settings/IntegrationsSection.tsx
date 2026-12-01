@@ -6,7 +6,7 @@ import { useIntegrations } from "@/hooks/useIntegrations";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 
-const NOTE = "everything Index can connect to for you. a plugin adds connectors like google calendar; connect one with your account. Index reads only what a feature needs, when it needs it, and never stores it.";
+const NOTE = "connect your tools. Index reads only what it needs and never stores it.";
 
 function scrollToIntegrations() {
   document.getElementById("integrations")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -72,8 +72,6 @@ export default function IntegrationsSection() {
         />
       ) : integrations.loading ? (
         <Placeholder.Rows count={2} avatar={false} label="loading integrations" />
-      ) : enabledCount === 0 ? (
-        <p className="st-note">no plugins yet. add one to connect your calendar.</p>
       ) : null}
 
     </div>
