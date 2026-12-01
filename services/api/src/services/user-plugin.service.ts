@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { connectorHasCapability, customManifestHasCapability, generateCustomPluginSlug, getConnectorManifest, getPluginManifest, isPluginSlug, isUserPluginSlug, pluginMatchesCapabilities, type PluginSlug } from '@indexnetwork/protocol';
+import { connectorHasCapability, customManifestHasCapability, generateCustomPluginSlug, getConnectorManifest, getPluginManifest, isCustomPluginSlug, isPluginSlug, isUserPluginSlug, pluginMatchesCapabilities, type PluginSlug } from '@indexnetwork/protocol';
 
 import { isCatalogPluginEnabled, isDevTestVisible } from '../lib/plugins/registry';
 import { DEV_TEST_CONNECTOR_ID, DEV_TEST_PLUGIN_SLUG, DEV_TEST_PROVIDER_ACCOUNT, devTestAccountEmail, isDevTestCalendar } from '../lib/availability/dev-test-calendar';
@@ -64,10 +64,12 @@ function settingsOf(row: ConnectionRow): UserPluginConnectionSettings {
   return row.settings ?? {};
 }
 
-function enabledCapabilitiesOf(settings: UserPluginConnectionSettings): string[] {
+function enabledCapabilitiesOf(settings: UserPluginConnectionSettings, source?: 'catalog' | 'custom'): string[] {
   if (Array.isArray(settings.enabledCapabilities)) {
     return settings.enabledCapabilities.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
   }
+  // Legacy catalog rows may omit the array. Custom servers only keep availability when it was explicitly on.
+  if (source === 'custom') return settings.availability === true ? ['availability'] : [];
   return settings.availability === false ? [] : ['availability'];
 }
 
@@ -274,8 +276,10 @@ export interface TestPluginConnectionInput {
   arguments?: Record<string, unknown>;
 }
 
-function toPublic(row: ConnectionRow, pluginSlug: string): PluginConnectionPublic {
+function toPublic(row: ConnectionRow, pluginSlug: string, source?: 'catalog' | 'custom'): PluginConnectionPublic {
   const settings = settingsOf(row);
+  const capSource = source ?? (isCustomPluginSlug(pluginSlug) ? 'custom' : 'catalog');
+  const enabledCapabilities = enabledCapabilitiesOf(settings, capSource);
   return {
     id: row.id,
     userId: row.userId,
@@ -294,8 +298,8 @@ function toPublic(row: ConnectionRow, pluginSlug: string): PluginConnectionPubli
     hasAuthToken: !!row.credentials,
     lastError: settings.lastError ?? null,
     lastTestedAt: settings.lastTestedAt ?? null,
-    availability: enabledCapabilitiesOf(settings).includes('availability'),
-    enabledCapabilities: enabledCapabilitiesOf(settings),
+    availability: enabledCapabilities.includes('availability'),
+    enabledCapabilities,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -315,7 +319,7 @@ function toPluginPublic(plugin: PluginRow, connections: ConnectionRow[]): UserPl
     connections: connections
       .slice()
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .map((row) => toPublic(row, plugin.pluginSlug)),
+      .map((row) => toPublic(row, plugin.pluginSlug, plugin.source)),
   };
 }
 
@@ -404,7 +408,7 @@ export const userPluginService = {
     const rows = await connectionsForUser(userId);
     return rows
       .sort((a, b) => b.connection.createdAt.getTime() - a.connection.createdAt.getTime())
-      .map(({ connection, plugin }) => toPublic(connection, plugin.pluginSlug));
+      .map(({ connection, plugin }) => toPublic(connection, plugin.pluginSlug, plugin.source));
   },
 
   async listPlugins(userId: string, opts?: { capabilities?: string[]; match?: 'any' | 'all' }): Promise<UserPluginPublic[]> {
@@ -530,7 +534,7 @@ export const userPluginService = {
         .returning();
       if (!row) throw new UserPluginError('Could not update Google Calendar connection', 500);
       logger.info('Reauthorized Google Calendar connection', { userId, id: row.id });
-      return toPublic(row, plugin.pluginSlug);
+      return toPublic(row, plugin.pluginSlug, plugin.source);
     }
 
     const existingRows = await db
@@ -559,7 +563,7 @@ export const userPluginService = {
         .returning();
       if (!row) throw new UserPluginError('Could not update Google Calendar connection', 500);
       logger.info('Updated Google Calendar connection', { userId, id: row.id });
-      return toPublic(row, plugin.pluginSlug);
+      return toPublic(row, plugin.pluginSlug, plugin.source);
     }
 
     const [row] = await db
@@ -580,7 +584,7 @@ export const userPluginService = {
       .returning();
     if (!row) throw new UserPluginError('Could not create Google Calendar connection', 500);
     logger.info('Created Google Calendar connection', { userId, id: row.id });
-    return toPublic(row, plugin.pluginSlug);
+    return toPublic(row, plugin.pluginSlug, plugin.source);
   },
 
   async startGoogleAuthorization(userId: string, opts: { connectionId?: string; additional?: boolean } = {}): Promise<{ authorizeUrl: string }> {
@@ -773,7 +777,7 @@ export const userPluginService = {
         .where(eq(schema.userPluginConnections.id, owned.connection.id))
         .returning();
       if (!row) throw new UserPluginError('Could not update Dev Test Calendar connection', 500);
-      return toPublic(row, plugin.pluginSlug);
+      return toPublic(row, plugin.pluginSlug, plugin.source);
     }
     const existing = await db
       .select()
@@ -794,7 +798,7 @@ export const userPluginService = {
         .where(eq(schema.userPluginConnections.id, existing[0].id))
         .returning();
       if (!row) throw new UserPluginError('Could not update Dev Test Calendar connection', 500);
-      return toPublic(row, plugin.pluginSlug);
+      return toPublic(row, plugin.pluginSlug, plugin.source);
     }
     const index = existing.length;
     const [row] = await db
@@ -815,7 +819,7 @@ export const userPluginService = {
       .returning();
     if (!row) throw new UserPluginError('Could not create Dev Test Calendar connection', 500);
     logger.info('Created Dev Test Calendar connection', { userId, id: row.id });
-    return toPublic(row, plugin.pluginSlug);
+    return toPublic(row, plugin.pluginSlug, plugin.source);
   },
 
 
@@ -829,7 +833,7 @@ export const userPluginService = {
       settings.enabledCapabilities = [...new Set(input.enabledCapabilities.map((item) => item.trim()).filter(Boolean))];
       settings.availability = settings.enabledCapabilities.includes('availability');
     } else if (input.availability !== undefined) {
-      const current = enabledCapabilitiesOf(settings);
+      const current = enabledCapabilitiesOf(settings, plugin.source);
       settings.enabledCapabilities = input.availability
         ? [...new Set([...current, 'availability'])]
         : current.filter((item) => item !== 'availability');
@@ -846,7 +850,7 @@ export const userPluginService = {
       .where(and(eq(schema.userPluginConnections.id, connection.id), eq(schema.userPluginConnections.userId, userId)))
       .returning();
     if (!row) throw new UserPluginError('Could not update connection settings', 500);
-    return toPublic(row, plugin.pluginSlug);
+    return toPublic(row, plugin.pluginSlug, plugin.source);
   },
 
   async test(userId: string, id: string, _input: TestPluginConnectionInput = {}) {
@@ -896,7 +900,7 @@ export const userPluginService = {
     const rows = await connectionsForUser(userId);
     const connected = rows.filter(({ connection, plugin }) => (
       plugin.enabled
-      && enabledCapabilitiesOf(settingsOf(connection)).includes('availability')
+      && enabledCapabilitiesOf(settingsOf(connection), plugin.source).includes('availability')
       && (connection.status === 'connected' || connection.status === 'pending')
       && connectionOffersAvailability(plugin, connection)
     ));
@@ -962,7 +966,7 @@ export const userPluginService = {
       .where(eq(schema.userPluginConnections.id, id))
       .limit(1);
     if (!row) throw new UserPluginError('Connection not found', 404);
-    return toPublic(row.connection, row.plugin.pluginSlug);
+    return toPublic(row.connection, row.plugin.pluginSlug, row.plugin.source);
   },
 
   async readGoogleAvailability(row: ConnectionRow, window: Record<string, unknown>) {

@@ -69,10 +69,18 @@ function accountStatus(connection: { status?: string; lastError?: string | null 
   return "connected";
 }
 
+export function enabledCapabilitiesForAccount(
+  connection: { enabledCapabilities?: string[] | null; availability?: boolean },
+  opts?: { custom?: boolean },
+): string[] {
+  if (Array.isArray(connection.enabledCapabilities)) return connection.enabledCapabilities;
+  // Legacy catalog rows may omit the array; custom servers must not inherit availability.
+  if (opts?.custom) return connection.availability === true ? ["availability"] : [];
+  return connection.availability === false ? [] : ["availability"];
+}
+
 function accountFromConnection(connection: PluginConnection, opts: { connectorId: string; pluginId: string; fallbackName: string; authType?: IntegrationAuthType }): IntegrationAccount {
-  const enabledCapabilities = Array.isArray(connection.enabledCapabilities)
-    ? connection.enabledCapabilities
-    : (connection.availability === false ? [] : ["availability"]);
+  const enabledCapabilities = enabledCapabilitiesForAccount(connection, { custom: isCustomPluginSlug(opts.pluginId) });
   const availability = enabledCapabilities.includes("availability");
   return {
     id: connection.id,

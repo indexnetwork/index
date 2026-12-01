@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { authorizeConnector, findConnectorForAccount, isCustomMcpConnector, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "./useIntegrations";
+import { authorizeConnector, enabledCapabilitiesForAccount, findConnectorForAccount, isCustomMcpConnector, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "./useIntegrations";
 
 function customConnector(overrides: Partial<IntegrationConnector> = {}): IntegrationConnector {
   return {
@@ -78,5 +78,30 @@ describe("authorizeConnector", () => {
     expect(availability.startCustomMcp).toHaveBeenCalled();
     expect(availability.startGoogle).not.toHaveBeenCalled();
     expect(availability.startDevTest).not.toHaveBeenCalled();
+  });
+});
+
+describe("enabledCapabilitiesForAccount", () => {
+  test("keeps a new custom connection at no enabled capabilities", () => {
+    expect(enabledCapabilitiesForAccount({ enabledCapabilities: [], availability: false }, { custom: true })).toEqual([]);
+  });
+
+  test("does not infer availability when a custom connection is missing the array", () => {
+    expect(enabledCapabilitiesForAccount({}, { custom: true })).toEqual([]);
+    expect(enabledCapabilitiesForAccount({ availability: false }, { custom: true })).toEqual([]);
+  });
+
+  test("preserves availability on a legacy custom connection that had it enabled", () => {
+    expect(enabledCapabilitiesForAccount({ availability: true }, { custom: true })).toEqual(["availability"]);
+  });
+
+  test("uses the stored array when present", () => {
+    expect(enabledCapabilitiesForAccount({ enabledCapabilities: ["booking_links"], availability: false }, { custom: true })).toEqual(["booking_links"]);
+  });
+
+  test("falls back to availability only for catalog connections without an array", () => {
+    expect(enabledCapabilitiesForAccount({})).toEqual(["availability"]);
+    expect(enabledCapabilitiesForAccount({ availability: false })).toEqual([]);
+    expect(enabledCapabilitiesForAccount({ availability: true })).toEqual(["availability"]);
   });
 });
