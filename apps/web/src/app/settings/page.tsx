@@ -11,7 +11,7 @@ import PageHead from "@/components/intents-home/PageHead";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import "@/styles/plain.css";
 import ApiKeysSection from "@/components/settings/ApiKeysSection";
-import AvailabilitySection from "@/components/settings/AvailabilitySection";
+import IntegrationsSection from "@/components/settings/IntegrationsSection";
 
 import EmailSection from "@/components/settings/EmailSection";
 import DevicesSection from "@/components/settings/DevicesSection";
@@ -352,7 +352,7 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
       {activeTab === "access" && (
         <div className="st-stack">
           <ApiKeysSection />
-          <AvailabilitySection />
+          <IntegrationsSection />
           <DevicesSection />
         </div>
       )}

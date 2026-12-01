@@ -3533,3 +3533,142 @@ button.pl-more:hover,
 .pl-dm-start-ic.roll { animation: pl-dm-roll 0.35s ease; }
 @keyframes pl-dm-roll { from { transform: rotate(-180deg) scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .pl-dm-start-ic.roll { animation: none; } }
+/* integrations: plugin rows, catalog toolbar, compact stacking */
+.ig-sub {
+  margin: 16px 0 0;
+  padding-bottom: 8px;
+  font: 400 13px/1.4 "IBM Plex Sans", sans-serif;
+  color: #000;
+  border-bottom: 1px solid #e6e6e6;
+}
+.ig-more {
+  margin: 14px 0 0;
+}
+.ig-summary {
+  margin: 0 0 14px;
+}
+.ig-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 22px;
+}
+.ig-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+.ig-filters {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+}
+.ih:not(#_) .pl .ig-filters > button,
+.ig-filters > button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #e6e6e6;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: none;
+  font: 400 12px "IBM Plex Sans", sans-serif;
+  color: #000;
+  cursor: pointer;
+}
+.ih:not(#_) .pl .ig-filters > button.on,
+.ig-filters > button.on,
+.ig-filters > button[aria-selected="true"] {
+  background: #f0f0ee;
+  border-color: #c8c8c4;
+}
+.ig-plugin {
+  align-items: flex-start;
+}
+.ig-plugin-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+.ig-plugin-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ig-mono {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e6e6e6;
+  border-radius: 2px;
+  font: 500 11px "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.4px;
+  color: #000;
+  text-transform: uppercase;
+}
+.ig-tray {
+  display: grid;
+  gap: 0;
+  background: #f7f7f5;
+  border: 1px solid #e6e6e6;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.ig-connector + .ig-connector,
+.ig-connector + .ag-tray-foot {
+  border-top: 1px solid #e6e6e6;
+}
+.ig-connector-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.ig-connector-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.ig-connector-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+.ig-more .st-link,
+.ih:not(#_) .pl a.st-link {
+  font: 400 12px "IBM Plex Sans", sans-serif;
+  color: #000;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 720px) {
+  .pl-settings .st-lead,
+  .st-lead {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ig-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ig-filters {
+    flex-wrap: wrap;
+  }
+}
+.ih:not(#_) .pl a.wb-btn,
+a.wb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  box-sizing: border-box;
+  text-decoration: none;
+  flex: none;
+  white-space: nowrap;
+}
