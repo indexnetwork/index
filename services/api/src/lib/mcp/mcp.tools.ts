@@ -10,7 +10,6 @@ import { REPORT_NOTE_MAX, introducerService } from '../../services/introducer.se
 import { negotiationService } from '../../services/negotiation.service';
 import { networkService } from '../../services/network.service';
 import { opportunityService } from '../../services/opportunity.service';
-import { UserPluginError, userPluginService } from '../../services/user-plugin.service';
 import { userService } from '../../services/user.service';
 import { RuntimeConflictError } from '../agent/runtime-errors';
 import { actionLink, appLink } from '../app-link';
@@ -200,13 +199,7 @@ function runTool(
   operation: () => Promise<CallToolResult>,
 ): Promise<CallToolResult> {
   return operation()
-    .catch((error) => {
-      if (error instanceof UserPluginError) {
-        const code = error.status === 404 ? 'connection_not_found' : error.status === 502 ? 'connection_unreachable' : 'availability_error';
-        return mcpError(code, error.message);
-      }
-      return captureMcpToolFailure(error, name, principal);
-    })
+    .catch((error) => captureMcpToolFailure(error, name, principal))
     .then((result) => (principal.onboarding ? withOnboarding(result) : result));
 }
 
@@ -997,53 +990,4 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
 
   registerOpportunityAction('accept_opportunity');
   registerOpportunityAction('reject_opportunity');
-
-  server.registerTool(
-    'list_connections',
-    {
-      description: 'List the owner\'s availability connections (Workflow 1). Auth tokens are never returned.',
-      inputSchema: emptyInputSchema,
-      annotations: hints('List availability connections', true, false, false, true),
-    },
-    () => runTool('list_connections', principal, async () => {
-      const connections = await userPluginService.list(principal.userId);
-      return mcpSuccess({ connections }, connections.length
-        ? `You have ${connections.length} availability connection${connections.length === 1 ? '' : 's'}.`
-        : 'No availability connections yet.');
-    }),
-  );
-
-
-  server.registerTool(
-    'disconnect_connection',
-    {
-      description: 'Remove one of the owner\'s availability connections.',
-      inputSchema: z.object({ id: z.string().min(1) }),
-      annotations: hints('Disconnect availability', false, true, false, true),
-    },
-    ({ id }) => runTool('disconnect_connection', principal, async () => {
-      await userPluginService.remove(principal.userId, id);
-      return mcpSuccess({ id }, 'Availability connection removed.');
-    }),
-  );
-
-  server.registerTool(
-    'get_my_availability',
-    {
-      description: 'Read free/busy or events from the owner\'s connected availability sources. Proxies each MCP connection with the consented read-freebusy scope. Optional start and end (ISO 8601) bound the window; defaults to the next 7 days.',
-      inputSchema: z.object({
-        start: z.string().optional(),
-        end: z.string().optional(),
-      }),
-      annotations: hints('Get my availability', true, false, true, true),
-    },
-    (args) => runTool('get_my_availability', principal, async () => {
-      const result = await userPluginService.getAvailability(principal.userId, { start: args.start, end: args.end });
-      const ok = result.connections.filter((item) => !('error' in item) || !item.error).length;
-      return mcpSuccess(result, ok
-        ? `Read availability from ${ok} connection${ok === 1 ? '' : 's'}.`
-        : 'No availability could be read. Connect a calendar first.');
-    }),
-  );
-
 }

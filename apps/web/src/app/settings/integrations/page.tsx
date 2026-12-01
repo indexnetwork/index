@@ -54,13 +54,17 @@ function IntegrationsCatalog() {
     }
   }
 
-  function onAdd(plugin: IntegrationPlugin) {
+  async function onAdd(plugin: IntegrationPlugin) {
     if (plugin.id === "dev-test-calendar") {
       setSetupPlugin(plugin);
       return;
     }
-    integrations.addPlugin(plugin);
-    success(`${plugin.name} plugin added`);
+    try {
+      await integrations.addPlugin(plugin);
+      success(`${plugin.name} plugin added`);
+    } catch (err) {
+      error("Couldn't add the plugin", err instanceof Error ? err.message : undefined);
+    }
   }
 
   async function onConfirmDevTest() {

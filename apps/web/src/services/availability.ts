@@ -24,7 +24,6 @@ export interface PluginConnection {
   lastTestedAt: string | null;
   availability?: boolean;
   enabledCapabilities?: string[];
-  disabledTools?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -95,21 +94,12 @@ function pluginListQuery(opts?: CapabilityListOpts): string {
   return suffix ? `?${suffix}` : '';
 }
 
-export type CustomMcpToolMapping = {
-  capability: string;
-  tool: string;
-  args: Record<string, string>;
-  timezone?: string;
-  output?: { busyPath?: string };
-};
-
 export interface CustomMcpPending {
   pendingId: string;
   url?: string;
   authType?: 'mcp_oauth' | 'api_key' | 'none';
   name?: string;
   tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
-  suggestions: CustomMcpToolMapping[];
 }
 
 export const createAvailabilityService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
@@ -126,7 +116,7 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.post<{ authorizeUrl: string }>('/availability/google/start', { consent: true, ...opts });
   },
 
-  updateConnection: async (id: string, body: { availability?: boolean; name?: string; disabledTools?: string[] }): Promise<PluginConnection> => {
+  updateConnection: async (id: string, body: { availability?: boolean; name?: string }): Promise<PluginConnection> => {
     const response = await api.patch<{ connection: PluginConnection }>(`/users/me/plugins/connections/${id}`, body);
     return response.connection;
   },
@@ -193,7 +183,7 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.get<CustomMcpPending>(`/users/me/plugins/custom/pending/${pendingId}`);
   },
 
-  completeCustomMcp: async (input: { pendingId: string; name?: string; mappings: CustomMcpToolMapping[] }): Promise<{ plugin: UserPlugin }> => {
+  completeCustomMcp: async (input: { pendingId: string; name?: string }): Promise<{ plugin: UserPlugin }> => {
     return api.post<{ plugin: UserPlugin }>('/users/me/plugins/custom/complete', input);
   },
 });

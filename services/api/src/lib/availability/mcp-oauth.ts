@@ -1,6 +1,6 @@
 /**
  * Generic MCP authorization helpers: protected-resource discovery,
- * dynamic client registration, PKCE, token refresh, and capability mapping.
+ * dynamic client registration, PKCE, and token refresh.
  * Product-specific server names do not belong here; callers pass a URL.
  */
 import { isProductionLike } from '../plugins/registry';
@@ -14,14 +14,6 @@ const TIMEOUT_MS = 12_000;
 const PREFERRED_SCOPES = ['openid', 'profile', 'email', 'offline_access'];
 
 export type McpAuthType = 'mcp_oauth' | 'api_key' | 'none';
-
-export type CustomMcpToolMapping = {
-  capability: string;
-  tool: string;
-  args: Record<string, string>;
-  timezone?: string;
-  output?: { busyPath?: string };
-};
 
 export function customMcpServersEnabled(): boolean {
   if (isProductionLike()) return false;
@@ -323,105 +315,6 @@ export function parseMcpTokens(raw: string, fallback?: { tokenEndpoint?: string;
     // Legacy connections stored a bare access token.
   }
   return { accessToken: raw };
-}
-
-function schemaProperties(tool: McpTool): Record<string, unknown> {
-  const schema = tool.inputSchema ?? {};
-  const properties = schema.properties;
-  return properties && typeof properties === 'object' && !Array.isArray(properties)
-    ? properties as Record<string, unknown>
-    : {};
-}
-
-function looksLikeDateTime(name: string, spec: unknown): boolean {
-  const lower = name.toLowerCase();
-  if (['from', 'to', 'start', 'end', 'timemin', 'timemax', 'time_min', 'time_max', 'after', 'before'].includes(lower)) return true;
-  if (typeof spec !== 'object' || !spec) return false;
-  const row = spec as { format?: unknown; description?: unknown };
-  const format = typeof row.format === 'string' ? row.format.toLowerCase() : '';
-  const description = typeof row.description === 'string' ? row.description.toLowerCase() : '';
-  return format.includes('date') || description.includes('iso') || description.includes('timestamp');
-}
-
-function startLike(name: string): boolean {
-  return ['from', 'start', 'timemin', 'time_min', 'after', 'timeMin'].includes(name) || name.toLowerCase() === 'from';
-}
-
-function endLike(name: string): boolean {
-  return ['to', 'end', 'timemax', 'time_max', 'before', 'timeMax'].includes(name) || name.toLowerCase() === 'to';
-}
-
-function timezoneLike(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower === 'timezone' || lower === 'time_zone' || lower === 'tz';
-}
-
-function availabilityToolScore(tool: McpTool): number {
-  const name = tool.name.toLowerCase();
-  let score = 0;
-  if (name.includes('free') || name.includes('busy') || name.includes('availability')) score += 3;
-  if (name.includes('list')) score += 1;
-  return score;
-}
-
-/** Infer an availability mapping from a tool's advertised name and input schema. */
-export function suggestAvailabilityMapping(tool: McpTool): CustomMcpToolMapping | null {
-  const properties = schemaProperties(tool);
-  const names = Object.keys(properties);
-  const dateNames = names.filter((name) => looksLikeDateTime(name, properties[name]));
-  const start = dateNames.find((name) => startLike(name)) ?? dateNames[0];
-  const end = dateNames.find((name) => endLike(name) && name !== start) ?? dateNames.find((name) => name !== start);
-  if (!start || !end) return null;
-  const timezoneArg = names.find((name) => timezoneLike(name));
-  const args: Record<string, string> = { start, end };
-  if (timezoneArg) args.timezone = timezoneArg;
-  return {
-    capability: 'availability',
-    tool: tool.name,
-    args,
-    timezone: timezoneArg ?? 'offset_in_args',
-    output: { busyPath: 'busy' },
-  };
-}
-
-export function suggestCapabilityMappings(tools: McpTool[]): CustomMcpToolMapping[] {
-  const candidates = tools
-    .map((tool) => ({ tool, mapping: suggestAvailabilityMapping(tool), score: availabilityToolScore(tool) }))
-    .filter((row): row is { tool: McpTool; mapping: CustomMcpToolMapping; score: number } => row.mapping !== null)
-    .sort((a, b) => b.score - a.score);
-  const best = candidates[0];
-  return best ? [best.mapping] : [];
-}
-
-export function mappedToolArguments(
-  mapping: CustomMcpToolMapping,
-  window: { start: string; end: string; timezone?: string },
-): Record<string, unknown> {
-  const args: Record<string, unknown> = {};
-  if (mapping.args.start) args[mapping.args.start] = window.start;
-  if (mapping.args.end) args[mapping.args.end] = window.end;
-  if (mapping.args.timezone) args[mapping.args.timezone] = window.timezone ?? 'America/Chicago';
-  return args;
-}
-
-export function readBusyBlocks(payload: unknown, busyPath = 'busy'): { busy: { start: string; end: string }[]; timeZone?: string } | null {
-  if (!payload || typeof payload !== 'object') return null;
-  const parts = busyPath.split('.').filter(Boolean);
-  let cursor: unknown = payload;
-  for (const part of parts) {
-    if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor)) return null;
-    cursor = (cursor as Record<string, unknown>)[part];
-  }
-  if (!Array.isArray(cursor)) return null;
-  const busy = cursor.flatMap((item) => {
-    if (!item || typeof item !== 'object') return [];
-    const row = item as { start?: unknown; end?: unknown };
-    if (typeof row.start !== 'string' || typeof row.end !== 'string') return [];
-    return [{ start: row.start, end: row.end }];
-  });
-  const root = payload as { timeZone?: unknown; timezone?: unknown };
-  const timeZone = typeof root.timeZone === 'string' ? root.timeZone : typeof root.timezone === 'string' ? root.timezone : undefined;
-  return { busy, timeZone };
 }
 
 export async function listToolsWithToken(mcpUrl: string, accessToken: string): Promise<McpTool[]> {

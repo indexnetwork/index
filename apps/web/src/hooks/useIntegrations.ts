@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useAvailability } from "@/contexts/APIContext";
-import { isCustomPluginSlug, isPluginSlug, listEnabledPluginManifests, matchesPluginSearch, type PluginConnectorManifest, type PluginManifest } from "@indexnetwork/protocol";
-import { getDemoSnapshot, installDemoPlugin, isDemoInstalled, isDemoPluginEnabled, setDemoPluginEnabled, subscribeDemo, uninstallDemoPlugin, type DemoConnectorId, type DemoPluginId } from "@/lib/integrations-demo";
+import { isCustomPluginSlug, listEnabledPluginManifests, matchesPluginSearch, type PluginConnectorManifest, type PluginManifest } from "@indexnetwork/protocol";
 import type { PluginConnection, AvailabilityTestResult, CatalogPlugin, UserPlugin } from "@/services/availability";
 
 export type IntegrationPluginId = string;
@@ -19,7 +18,6 @@ export interface IntegrationAccount {
   email?: string | null;
   availability: boolean;
   enabledCapabilities: string[];
-  disabledTools?: string[];
   lastError?: string | null;
   status: IntegrationAccountStatus;
   authType?: IntegrationAuthType;
@@ -84,13 +82,9 @@ export function capabilitiesText(ids: string[]): string {
   return ids.map(capabilityLabel).join(" · ");
 }
 
-export function toolsOnLabel(toolCount: number, disabledTools?: string[] | null): string {
-  const disabled = Array.isArray(disabledTools) ? new Set(disabledTools.filter(Boolean)).size : 0;
+export function toolsOnLabel(toolCount: number): string {
   const word = toolCount === 1 ? "tool" : "tools";
-  if (toolCount <= 0) return `0 ${word}`;
-  if (disabled <= 0) return `${toolCount} ${word}`;
-  const enabled = Math.max(0, toolCount - disabled);
-  return `${enabled} of ${toolCount} ${word} on`;
+  return `${Math.max(0, toolCount)} ${word}`;
 }
 
 /** Catalog connectors take their capabilities from the manifest. Custom servers have none. */
@@ -113,7 +107,6 @@ function accountFromConnection(connection: PluginConnection, opts: { connectorId
     email: connection.accountEmail,
     availability,
     enabledCapabilities,
-    disabledTools: opts.custom ? (Array.isArray(connection.disabledTools) ? connection.disabledTools : []) : undefined,
     lastError: connection.lastError,
     status: accountStatus(connection),
     authType: opts.authType,
@@ -190,7 +183,7 @@ function fallbackCatalog(): PluginManifest[] {
 
 function manifestFromCatalog(plugin: CatalogPlugin | PluginManifest): PluginManifest {
   return {
-    slug: plugin.slug as DemoPluginId,
+    slug: plugin.slug,
     name: plugin.name,
     publisher: plugin.publisher,
     description: plugin.description,
@@ -236,7 +229,6 @@ function accountDetail(opts: { capabilities: string[]; email?: string | null; la
  */
 export function useIntegrations() {
   const availability = useAvailability();
-  const demoVersion = useSyncExternalStore(subscribeDemo, getDemoSnapshot, () => 0);
 
   const [connections, setConnections] = useState<PluginConnection[] | null>(null);
   const [apiPlugins, setApiPlugins] = useState<UserPlugin[] | null>(null);
@@ -290,7 +282,6 @@ export function useIntegrations() {
   );
 
   const plugins = useMemo<IntegrationPlugin[]>(() => {
-    void demoVersion;
     const sources = catalog ?? fallbackCatalog();
     const mapped: IntegrationPlugin[] = sources.map((entry) => {
       const manifest = manifestFromCatalog(entry);
@@ -303,8 +294,8 @@ export function useIntegrations() {
       const reason: PluginUnavailableReason | undefined = connectable
         ? undefined
         : ("reason" in entry && entry.reason === "oauth_unavailable" ? "oauth_unavailable" : "oauth_unavailable");
-      const installed = isDemoInstalled(pluginId) || Boolean(apiRow) || (pluginId === "google-calendar" && googleConnections.length > 0);
-      const enabled = apiRow ? apiRow.enabled : isDemoPluginEnabled(pluginId);
+      const installed = Boolean(apiRow) || (pluginId === "google-calendar" && googleConnections.length > 0);
+      const enabled = apiRow ? apiRow.enabled : true;
       return {
         id: pluginId,
         name: manifest.name,
@@ -319,7 +310,7 @@ export function useIntegrations() {
         dev: Boolean(manifest.dev) || pluginId === "dev-test-calendar",
         source: "catalog" as const,
         connectors: manifest.connectors.map((connector) => {
-          const connectorId = connector.id as DemoConnectorId;
+          const connectorId = connector.id;
           const name = manifest.connectors.length === 1 ? manifest.name : connector.id;
           const idleDetail = connectable ? manifest.description : "Not available yet";
           const rows = connectorId === "google-calendar"
@@ -348,7 +339,7 @@ export function useIntegrations() {
       seen.add(row.slug);
     }
     return mapped;
-  }, [demoVersion, googleConfigured, googleConnections, connections, apiPlugins, catalog]);
+  }, [googleConfigured, googleConnections, connections, apiPlugins, catalog]);
 
   const connect = useCallback(async (connector: IntegrationConnector, opts?: { additional?: boolean; connectionId?: string }) => {
     const startKey = opts?.connectionId ?? `${connector.id}:new`;
@@ -375,16 +366,12 @@ export function useIntegrations() {
     });
   }, [availability]);
 
-  const addPlugin = useCallback((plugin: IntegrationPlugin) => {
+  const addPlugin = useCallback(async (plugin: IntegrationPlugin) => {
     if (!plugin.connectable) return;
-    if (isPluginSlug(plugin.id)) installDemoPlugin(plugin.id);
-    void availability.addPlugin(plugin.id).then((row) => {
-      setApiPlugins((current) => {
-        const list = current ?? [];
-        return list.some((item) => item.slug === row.slug) ? list.map((item) => item.slug === row.slug ? row : item) : [row, ...list];
-      });
-    }).catch(() => {
-      // Demo store still recorded the add if the API is unavailable.
+    const row = await availability.addPlugin(plugin.id);
+    setApiPlugins((current) => {
+      const list = current ?? [];
+      return list.some((item) => item.slug === row.slug) ? list.map((item) => item.slug === row.slug ? row : item) : [row, ...list];
     });
   }, [availability]);
 
@@ -394,26 +381,16 @@ export function useIntegrations() {
         await disconnect(account);
       }
     }
-    if (isPluginSlug(plugin.id)) uninstallDemoPlugin(plugin.id);
-    try {
-      await availability.removePlugin(plugin.id);
-    } catch {
-      // Local demo state is already cleared.
-    }
+    await availability.removePlugin(plugin.id);
     setApiPlugins((current) => current?.filter((item) => item.slug !== plugin.id) ?? null);
   }, [availability, disconnect]);
 
   const setEnabled = useCallback(async (plugin: IntegrationPlugin, enabled: boolean) => {
-    if (isPluginSlug(plugin.id)) setDemoPluginEnabled(plugin.id, enabled);
-    try {
-      const row = await availability.setPluginEnabled(plugin.id, enabled);
-      setApiPlugins((current) => {
-        const list = current ?? [];
-        return list.some((item) => item.slug === row.slug) ? list.map((item) => item.slug === row.slug ? row : item) : [row, ...list];
-      });
-    } catch {
-      // Demo store already recorded the toggle if the API is unavailable.
-    }
+    const row = await availability.setPluginEnabled(plugin.id, enabled);
+    setApiPlugins((current) => {
+      const list = current ?? [];
+      return list.some((item) => item.slug === row.slug) ? list.map((item) => item.slug === row.slug ? row : item) : [row, ...list];
+    });
   }, [availability]);
 
   const updateAccount = useCallback(async (account: IntegrationAccount, patch: { availability?: boolean; name?: string }) => {
@@ -492,8 +469,7 @@ export function pluginSummaryLine(plugin: IntegrationPlugin): string {
     return "no account connected";
   }
   if (plugin.source === "custom") {
-    const account = accounts[0];
-    return `connected · ${toolsOnLabel(plugin.toolCount ?? 0, account?.disabledTools)}`;
+    return `connected · ${toolsOnLabel(plugin.toolCount ?? 0)}`;
   }
   return plugin.connectors.flatMap((connector) => {
     const caps = capabilitiesText(capabilitiesForConnector({ custom: plugin.source === "custom", declared: connector.capabilities }));

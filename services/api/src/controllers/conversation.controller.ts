@@ -4,7 +4,6 @@ import { AuthGuard, isSessionAuthenticated, type AuthenticatedUser } from '../gu
 import { RuntimeConflictError } from '../lib/agent/runtime-errors';
 import { Controller, Get, Post, Patch, Delete, UseGuards } from '../lib/router/router.decorators';
 import { log } from '../lib/log';
-import { UserPluginError, userPluginService } from '../services/user-plugin.service';
 import { agentService } from '../services/agent.service';
 import { AGENT_DM_ID, AgentConversationError, ConversationService, type PrincipalMessage } from '../services/conversation.service';
 
@@ -256,49 +255,6 @@ export class ConversationController {
       }
       logger.error('sendMessage failed', { userId: user.id, conversationId, error: message });
       return Response.json({ error: message }, { status: 500 });
-    }
-  }
-
-
-  /**
-   * POST /conversations/:id/suggest-times — read the caller's connected
-   * calendar MCP on demand and return free windows for the next 7 days.
-   * Availability is computed in memory and is not stored. The client may
-   * send a normal chat message if the user chooses to share a time.
-   */
-  @Post('/:id/suggest-times')
-  @UseGuards(AuthGuard)
-  async suggestTimes(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
-    const rawId = params?.id;
-    if (!rawId) {
-      return Response.json({ error: 'Conversation ID required' }, { status: 400 });
-    }
-    const resolved = await this.conversationService.resolveId(rawId, user.id);
-    if ('error' in resolved) {
-      return Response.json({ error: resolved.error }, { status: resolved.status });
-    }
-    const conversationId = resolved.id;
-    if (await this.conversationService.isAgentDm(conversationId)) {
-      return Response.json({ error: 'Suggest times in a chat with a person, not your agent.' }, { status: 400 });
-    }
-
-    try {
-      const suggestion = await userPluginService.suggestSlots(user.id);
-      return Response.json({
-        slots: suggestion.slots,
-        timeZone: suggestion.timeZone,
-        text: suggestion.text,
-      });
-    } catch (err: unknown) {
-      if (err instanceof UserPluginError) {
-        return Response.json({ error: err.message, code: err.status === 409 ? 'no_connection' : 'availability_error' }, { status: err.status });
-      }
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.startsWith('Forbidden')) {
-        return Response.json({ error: message }, { status: 403 });
-      }
-      logger.error('suggestTimes failed', { userId: user.id, conversationId });
-      return Response.json({ error: 'Could not read availability.' }, { status: 500 });
     }
   }
 

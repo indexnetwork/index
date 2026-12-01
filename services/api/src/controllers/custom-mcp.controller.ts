@@ -24,18 +24,9 @@ const secretSchema = z.object({
   authHeader: z.string().optional(),
 });
 
-const mappingSchema = z.object({
-  capability: z.string().min(1),
-  tool: z.string().min(1),
-  args: z.record(z.string()),
-  timezone: z.string().optional(),
-  output: z.object({ busyPath: z.string().optional() }).optional(),
-});
-
 const completeSchema = z.object({
   pendingId: z.string().min(1),
   name: z.string().max(120).optional(),
-  mappings: z.array(mappingSchema).optional().default([]),
 });
 
 function jsonError(error: string, status: number) {
@@ -126,7 +117,6 @@ export class CustomMcpController {
     try {
       const result = await userPluginService.completeCustomMcp(user.id, body.pendingId, {
         name: body.name,
-        mappings: body.mappings ?? [],
       });
       return Response.json(result, { status: 201 });
     } catch (err) {

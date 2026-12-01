@@ -103,11 +103,9 @@ describe("capabilitiesText", () => {
 });
 
 describe("toolsOnLabel", () => {
-  test("uses a plain count when every tool is on, and a fraction when some are off", () => {
+  test("formats a plain tool count", () => {
     expect(toolsOnLabel(41)).toBe("41 tools");
-    expect(toolsOnLabel(41, [])).toBe("41 tools");
-    expect(toolsOnLabel(1, [])).toBe("1 tool");
-    expect(toolsOnLabel(41, ["a", "b", "c"])).toBe("38 of 41 tools on");
-    expect(toolsOnLabel(1, ["only"])).toBe("0 of 1 tool on");
+    expect(toolsOnLabel(1)).toBe("1 tool");
+    expect(toolsOnLabel(0)).toBe("0 tools");
   });
 });

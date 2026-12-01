@@ -3,16 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { generateCustomPluginSlug, getConnectorManifest, getPluginManifest, isCustomPluginSlug, isPluginSlug, isUserPluginSlug, pluginMatchesCapabilities, type PluginSlug } from '@indexnetwork/protocol';
 
 import { capabilitiesForConnection, connectionHasCapability, isCustomConnection } from '../lib/plugins/connection-capabilities';
-import { filterEnabledTools, isToolEnabled, normalizeDisabledTools } from '../lib/plugins/disabled-tools';
 import { isCatalogPluginEnabled, isDevTestVisible } from '../lib/plugins/registry';
 import { DEV_TEST_CONNECTOR_ID, DEV_TEST_PLUGIN_SLUG, DEV_TEST_PROVIDER_ACCOUNT, devTestAccountEmail, isDevTestCalendar } from '../lib/availability/dev-test-calendar';
 import { DEV_TEST_AVAILABILITY_TOOL, buildDevTestAuthorizeUrl, devTestMcpUrl, devTestRedirectUri, discoverDevTestAuthorization, exchangeDevTestCode, parseAvailabilityToolResult, registerDevTestClient, validateAvailabilityTool } from '../lib/availability/dev-test-mcp';
 import { callMcpTool, listMcpTools } from '../lib/availability/mcp-client';
-import { assertMcpServerUrl, buildMcpAuthorizeUrl, customMcpServersEnabled, discoverMcpOAuth, exchangeMcpCode, mappedToolArguments, parseMcpTokens, probeMcpServer, readBusyBlocks, refreshMcpToken, mcpOAuthRedirectUri, registerPublicClient, serializeMcpTokens, type CustomMcpToolMapping, type McpAuthType, type McpTokenSet } from '../lib/availability/mcp-oauth';
+import { assertMcpServerUrl, buildMcpAuthorizeUrl, customMcpServersEnabled, discoverMcpOAuth, exchangeMcpCode, parseMcpTokens, probeMcpServer, mcpOAuthRedirectUri, registerPublicClient, serializeMcpTokens, type McpAuthType, type McpTokenSet } from '../lib/availability/mcp-oauth';
 
 import { and, db, eq, schema } from '../adapters/database.shared';
 import { accessTokenFromRefresh, buildGoogleAuthorizeUrl, exchangeAuthorizationCode, googleCalendarConfigured, newCodeVerifier, newOAuthState, queryPrimaryFreeBusy, revokeGoogleToken } from '../lib/availability/google-oauth';
-import { slotsFromAvailability, suggestedTimesText, type AvailabilitySlot } from '../lib/availability/slots';
 import { decryptSecret, encryptSecret } from '../lib/availability/token-crypto';
 import { log } from '../lib/log';
 import type { UserPlugin, UserPluginConnection, UserPluginConnectionSettings, UserPluginConnectionStatus, UserPluginCustomManifest } from '../schemas/database.schema';
@@ -174,7 +172,6 @@ type McpPendingConnect = {
   authType: McpAuthType;
   serverName?: string;
   tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
-  suggestions: CustomMcpToolMapping[];
   credentials: string;
   tokenEndpoint?: string;
   clientId?: string;
@@ -248,7 +245,6 @@ export interface PluginConnectionPublic {
   lastTestedAt: string | null;
   availability: boolean;
   enabledCapabilities: string[];
-  disabledTools: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -271,11 +267,10 @@ export interface TestPluginConnectionInput {
   arguments?: Record<string, unknown>;
 }
 
-function toPublic(row: ConnectionRow, pluginSlug: string, source?: 'catalog' | 'custom', tools?: Array<{ name: string }>): PluginConnectionPublic {
+function toPublic(row: ConnectionRow, pluginSlug: string, source?: 'catalog' | 'custom'): PluginConnectionPublic {
   const settings = settingsOf(row);
   const capSource = source ?? (isCustomPluginSlug(pluginSlug) ? 'custom' : 'catalog');
   const enabledCapabilities = capabilitiesForConnection({ source: capSource, pluginSlug, connectorId: row.connectorId });
-  const custom = isCustomConnection({ source: capSource, pluginSlug, connectorId: row.connectorId });
   return {
     id: row.id,
     userId: row.userId,
@@ -296,14 +291,13 @@ function toPublic(row: ConnectionRow, pluginSlug: string, source?: 'catalog' | '
     lastTestedAt: settings.lastTestedAt ?? null,
     availability: enabledCapabilities.includes('availability'),
     enabledCapabilities,
-    disabledTools: custom ? normalizeDisabledTools(tools ?? [], settings.disabledTools) : [],
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
 function publicConnection(row: ConnectionRow, plugin: PluginRow): PluginConnectionPublic {
-  return toPublic(row, plugin.pluginSlug, plugin.source, plugin.customManifest?.tools);
+  return toPublic(row, plugin.pluginSlug, plugin.source);
 }
 
 function toPluginPublic(plugin: PluginRow, connections: ConnectionRow[]): UserPluginPublic {
@@ -688,12 +682,11 @@ export const userPluginService = {
         authType: 'mcp_oauth',
         serverName: listed.serverName,
         tools: listed.tools,
-        suggestions: [],
         credentials,
         tokenEndpoint: tokens.tokenEndpoint,
         clientId: tokens.clientId,
       });
-      const { plugin } = await this.completeCustomMcp(stored.userId, pendingId, { name: listed.serverName, mappings: [] });
+      const { plugin } = await this.completeCustomMcp(stored.userId, pendingId, { name: listed.serverName });
       const connectionId = plugin.connections[0]?.id;
       if (!connectionId) throw new UserPluginError('Could not save the connection.', 500);
       return {
@@ -820,8 +813,8 @@ export const userPluginService = {
   },
 
 
-  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string; disabledTools?: string[] }): Promise<PluginConnectionPublic> {
-    if (input.availability === undefined && input.name === undefined && input.disabledTools === undefined) {
+  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string }): Promise<PluginConnectionPublic> {
+    if (input.availability === undefined && input.name === undefined) {
       throw new UserPluginError('No settings to update.');
     }
     const { connection, plugin } = await this.getOwned(userId, id);
@@ -834,12 +827,6 @@ export const userPluginService = {
       const name = input.name.trim();
       if (name) settings.name = name;
       else delete settings.name;
-    }
-    if (input.disabledTools !== undefined) {
-      if (!isCustomConnection({ source: plugin.source, pluginSlug: plugin.pluginSlug, connectorId: connection.connectorId })) {
-        throw new UserPluginError('Tool choices can only be saved on a custom MCP server.');
-      }
-      settings.disabledTools = normalizeDisabledTools(plugin.customManifest?.tools ?? [], input.disabledTools);
     }
     const [row] = await db
       .update(schema.userPluginConnections)
@@ -859,14 +846,10 @@ export const userPluginService = {
         const secret = connection.credentials ? decryptSecret(connection.credentials) : '';
         const token = this.accessTokenFromSecret(secret);
         const listed = await listMcpTools(mcpUrl, token ? { token, header: this.authHeaderFromSecret(secret) } : undefined);
-        const enabled = filterEnabledTools(listed.tools, settingsOf(connection).disabledTools);
-        if (_input.tool && !enabled.some((tool) => tool.name === _input.tool)) {
-          throw new UserPluginError('That tool is turned off for this connection.');
-        }
         await this.markStatus(connection.id, 'connected', null);
         return {
           connection: await this.publicById(connection.id),
-          tools: enabled.map((tool) => ({ name: tool.name, description: tool.description })),
+          tools: listed.tools.map((tool) => ({ name: tool.name, description: tool.description })),
           call: null,
         };
       }
@@ -1071,7 +1054,6 @@ export const userPluginService = {
       lastError: null,
       lastTestedAt: now.toISOString(),
       endpointUrl: input.mcpUrl || settingsOf(connection).endpointUrl,
-      disabledTools: normalizeDisabledTools(input.tools, settingsOf(connection).disabledTools),
     };
     const [row] = await db
       .update(schema.userPluginConnections)
@@ -1121,17 +1103,16 @@ export const userPluginService = {
         authType: secret?.trim() ? 'api_key' : 'none',
         serverName: listed.serverName,
         tools: listed.tools,
-        suggestions: [],
         credentials,
       });
-      return this.completeCustomMcp(userId, pendingId, { name: listed.serverName, mappings: [] });
+      return this.completeCustomMcp(userId, pendingId, { name: listed.serverName });
     } catch (err) {
       if (err instanceof UserPluginError) throw err;
       throw new UserPluginError(err instanceof Error ? err.message : 'Could not list tools on that server.', 400);
     }
   },
 
-  async getCustomMcpPending(userId: string, pendingId: string): Promise<{ pendingId: string; url: string; authType: McpAuthType; name?: string; tools: McpPendingConnect['tools']; suggestions: CustomMcpToolMapping[] }> {
+  async getCustomMcpPending(userId: string, pendingId: string): Promise<{ pendingId: string; url: string; authType: McpAuthType; name?: string; tools: McpPendingConnect['tools'] }> {
     assertCustomMcpEnabled();
     const pending = await readMcpPending(pendingId, userId);
     if (!pending) throw new UserPluginError('This setup session expired. Start again.', 400, 'expired');
@@ -1141,19 +1122,13 @@ export const userPluginService = {
       authType: pending.authType,
       name: pending.serverName,
       tools: pending.tools,
-      suggestions: pending.suggestions,
     };
   },
 
-  async completeCustomMcp(userId: string, pendingId: string, input: { name?: string; mappings?: CustomMcpToolMapping[] } = {}): Promise<{ plugin: UserPluginPublic }> {
+  async completeCustomMcp(userId: string, pendingId: string, input: { name?: string } = {}): Promise<{ plugin: UserPluginPublic }> {
     assertCustomMcpEnabled();
     const pending = await consumeMcpPending(pendingId, userId);
     if (!pending) throw new UserPluginError('This setup session expired. Nothing was connected.', 400, 'expired');
-    const mappings = input.mappings ?? [];
-    const availability = mappings.find((mapping) => mapping.capability === 'availability');
-    if (availability) {
-      await this.testCustomMapping(pending, availability);
-    }
     const name = (input.name?.trim() || pending.serverName || nameFromMcpUrl(pending.mcpUrl) || 'custom mcp server').slice(0, 120);
     let slug = generateCustomPluginSlug();
     for (let i = 0; i < 5; i += 1) {
@@ -1166,9 +1141,9 @@ export const userPluginService = {
       name,
       endpointUrl: pending.mcpUrl,
       tools: pending.tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
-      capabilities: [...new Set(mappings.map((mapping) => mapping.capability))],
+      capabilities: [],
       authType: pending.authType,
-      mappings,
+      mappings: [],
     };
     const [plugin] = await db.insert(schema.userPlugins).values({
       userId,
@@ -1190,13 +1165,12 @@ export const userPluginService = {
       credentials: pending.credentials,
       scopes: pending.authType === 'mcp_oauth' ? ['openid', 'profile', 'email', 'offline_access'] : [],
       settings: {
-        availability: Boolean(availability),
-        enabledCapabilities: [...new Set(mappings.map((mapping) => mapping.capability))],
+        availability: false,
+        enabledCapabilities: [],
         lastError: null,
         name,
         consentScope: DEFAULT_CONSENT_SCOPE,
         endpointUrl: pending.mcpUrl,
-        availabilityTool: availability?.tool,
       },
       status: 'connected',
       createdAt: now,
@@ -1205,19 +1179,6 @@ export const userPluginService = {
     if (!connection) throw new UserPluginError('Could not save the connection.', 500);
     logger.info('Created custom MCP connection', { userId, slug });
     return { plugin: toPluginPublic(plugin, [connection]) };
-  },
-
-  async testCustomMapping(pending: McpPendingConnect, mapping: CustomMcpToolMapping): Promise<void> {
-    const secret = decryptSecret(pending.credentials);
-    const accessToken = this.accessTokenFromSecret(secret);
-    const range = availabilityWindow();
-    const args = mappedToolArguments(mapping, { start: range.start, end: range.end, timezone: 'America/Chicago' });
-    const call = await callMcpTool(pending.mcpUrl, { token: accessToken, header: this.authHeaderFromSecret(secret) }, mapping.tool, args);
-    if (call.isError) throw new UserPluginError('The selected tool failed its test call. Nothing was connected.', 400, 'invalid');
-    let payload: unknown = call.text;
-    try { payload = JSON.parse(call.text); } catch { /* already text */ }
-    const parsed = readBusyBlocks(payload, mapping.output?.busyPath ?? 'busy');
-    if (!parsed) throw new UserPluginError('The selected tool did not return busy blocks. Nothing was connected.', 400, 'invalid');
   },
 
   accessTokenFromSecret(secret: string): string | undefined {
@@ -1238,47 +1199,6 @@ export const userPluginService = {
       return parsed.header || undefined;
     } catch {
       return undefined;
-    }
-  },
-
-  async readCustomMcpAvailability(plugin: PluginRow, row: ConnectionRow, window: Record<string, unknown>) {
-    const mapping = (plugin.customManifest?.mappings ?? []).find((item) => item.capability === 'availability');
-    if (!mapping) throw new UserPluginError('This server has no availability tool mapping.', 409);
-    if (!isToolEnabled(settingsOf(row).disabledTools, mapping.tool)) {
-      throw new UserPluginError('That tool is turned off for this connection.', 409);
-    }
-    if (!row.credentials) throw new UserPluginError('This server is not connected.', 409);
-    const secret = decryptSecret(row.credentials);
-    const mcpUrl = plugin.customManifest?.endpointUrl || settingsOf(row).endpointUrl;
-    if (!mcpUrl) throw new UserPluginError('This server has no endpoint.', 409);
-    const range = availabilityWindow({ start: window.start as string | undefined, end: window.end as string | undefined });
-    const args = mappedToolArguments(mapping, { start: range.start, end: range.end, timezone: 'America/Chicago' });
-    const run = async (token: string | undefined, header?: string) => {
-      const call = await callMcpTool(mcpUrl, { token, header }, mapping.tool, args);
-      if (call.isError) throw new Error('tool error');
-      let payload: unknown = call.text;
-      try { payload = JSON.parse(call.text); } catch { /* keep text */ }
-      const parsed = readBusyBlocks(payload, mapping.output?.busyPath ?? 'busy');
-      if (!parsed) throw new Error('invalid tool output');
-      return parsed;
-    };
-    try {
-      return await run(this.accessTokenFromSecret(secret), this.authHeaderFromSecret(secret));
-    } catch {
-      const tokens = parseMcpTokens(secret);
-      if (!('refreshToken' in tokens) || !tokens.refreshToken || !tokens.tokenEndpoint) {
-        throw new UserPluginError('The calendar could not be reached or tested.', 502);
-      }
-      try {
-        const refreshed = await refreshMcpToken(tokens as McpTokenSet);
-        await db.update(schema.userPluginConnections).set({
-          credentials: encryptSecret(serializeMcpTokens(refreshed)),
-          updatedAt: new Date(),
-        }).where(eq(schema.userPluginConnections.id, row.id));
-        return await run(refreshed.accessToken);
-      } catch {
-        throw new UserPluginError('The calendar could not be reached or tested.', 502);
-      }
     }
   },
 
@@ -1316,25 +1236,7 @@ export const userPluginService = {
       .where(eq(schema.userPluginConnections.id, id));
   },
 
-  async suggestSlots(userId: string, window?: { start?: string; end?: string }): Promise<{
-    slots: AvailabilitySlot[];
-    timeZone: string;
-    text: string;
-    connectionNames: string[];
-  }> {
-    const availability = await this.getAvailability(userId, window);
-    const payloads = availability.connections
-      .map((item) => ('data' in item ? item.data : undefined))
-      .filter((data) => data !== undefined);
-    const { slots, timeZone } = slotsFromAvailability(payloads, window);
-    const connectionNames = availability.connections
-      .filter((item) => !('error' in item && item.error))
-      .map((item) => item.name);
-    if (connectionNames.length === 0) {
-      throw new UserPluginError('Connect a calendar first to suggest times.', 409);
-    }
-    return { slots, timeZone, text: suggestedTimesText(slots), connectionNames };
-  },
+
 };
 
 export function defaultAvailabilityArgs(window?: { start?: string; end?: string }): Record<string, unknown> {

@@ -55,7 +55,6 @@ const plugin = {
     hasAuthToken: true,
     lastError: null,
     lastTestedAt: null,
-    disabledTools: [],
     createdAt: "",
     updatedAt: "",
   }],

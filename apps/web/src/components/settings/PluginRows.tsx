@@ -40,7 +40,7 @@ function ConnectionRow({
   const reauthLabel = account.authType === "api_key" ? "update key" : "re-auth";
   const who = account.email || account.name;
   const capText = custom ? undefined : capabilitiesText(declaredCapabilities);
-  const toolsNote = custom && toolCount != null ? toolsOnLabel(toolCount, account.disabledTools) : undefined;
+  const toolsNote = custom && toolCount != null ? toolsOnLabel(toolCount) : undefined;
   return (
     <div className={`ig-connection${highlighted ? " is-highlight" : ""}`}>
       <div className="ig-connection-main">

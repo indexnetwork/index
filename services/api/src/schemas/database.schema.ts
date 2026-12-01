@@ -742,8 +742,6 @@ export type UserPluginConnectionSettings = {
   name?: string;
   consentScope?: string;
   availabilityTool?: string;
-  /** Tool names the user turned off on a custom MCP server. Missing or empty means every listed tool is on. */
-  disabledTools?: string[];
 };
 
 export const userPluginSources = ['catalog', 'custom'] as const;
