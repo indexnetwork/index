@@ -144,6 +144,21 @@ describe("PluginRow", () => {
     expect(screen.getByRole("button", { name: "remove plugin" })).toHaveClass("danger");
   });
 
+  test("lists booking links in the selector and persists a check", () => {
+    const withBooking = plugin({
+      connectors: [{
+        ...plugin().connectors[0]!,
+        capabilities: ["availability", "booking_links"],
+      }],
+    });
+    render(<ul><PluginRow plugin={withBooking} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} defaultOpen /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: "capabilities" }));
+    const booking = screen.getByRole("checkbox", { name: "booking links" });
+    expect(booking).not.toBeChecked();
+    fireEvent.click(booking);
+    expect(noop.onSetCapabilities).toHaveBeenCalledWith(withBooking.connectors[0]!.accounts[0], ["availability", "booking_links"]);
+  });
+
   test("unchecking a capability persists the enabled set", () => {
     render(<ul><PluginRow plugin={plugin()} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} defaultOpen /></ul>);
     fireEvent.click(screen.getByRole("button", { name: "capabilities" }));

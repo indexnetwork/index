@@ -63,11 +63,11 @@ describe("connector capabilities", () => {
     const calendly = listPluginManifests().find((plugin) => plugin.slug === "calendly")!;
     const dev = listPluginManifests().find((plugin) => plugin.slug === "dev-test-calendar")!;
     expect(pluginCapabilities(google)).toEqual(["availability"]);
-    expect(pluginCapabilities(dev)).toEqual(["availability"]);
-    expect(pluginCapabilities(calendly)).toEqual(["availability", "booking_link"]);
+    expect(pluginCapabilities(dev)).toEqual(["availability", "booking_links"]);
+    expect(pluginCapabilities(calendly)).toEqual(["availability", "booking_links"]);
     expect(pluginHasCapability(google, "availability")).toBe(true);
-    expect(pluginHasCapability(google, "booking_link")).toBe(false);
-    expect(pluginHasCapability(calendly, "booking_link")).toBe(true);
+    expect(pluginHasCapability(google, "booking_links")).toBe(false);
+    expect(pluginHasCapability(calendly, "booking_links")).toBe(true);
   });
 
   test("filters the catalog by capability", () => {
@@ -78,13 +78,13 @@ describe("connector capabilities", () => {
       "cal-com",
       "dev-test-calendar",
     ]);
-    const booking = listEnabledPluginManifests(undefined, undefined, { capabilities: ["booking_link"] });
-    expect(booking.map((plugin) => plugin.slug)).toEqual(["calendly", "cal-com"]);
+    const booking = listEnabledPluginManifests(undefined, undefined, { capabilities: ["booking_links"] });
+    expect(booking.map((plugin) => plugin.slug)).toEqual(["calendly", "cal-com", "dev-test-calendar"]);
   });
 
   test("multi-value filters match ANY capability by default and ALL when requested", () => {
     const any = listEnabledPluginManifests(undefined, undefined, {
-      capabilities: ["booking_link", "availability"],
+      capabilities: ["booking_links", "availability"],
       match: "any",
     });
     expect(any.map((plugin) => plugin.slug)).toEqual([
@@ -94,24 +94,24 @@ describe("connector capabilities", () => {
       "dev-test-calendar",
     ]);
     const all = listEnabledPluginManifests(undefined, undefined, {
-      capabilities: ["availability", "booking_link"],
+      capabilities: ["availability", "booking_links"],
       match: "all",
     });
-    expect(all.map((plugin) => plugin.slug)).toEqual(["calendly", "cal-com"]);
+    expect(all.map((plugin) => plugin.slug)).toEqual(["calendly", "cal-com", "dev-test-calendar"]);
     const calendly = listPluginManifests().find((plugin) => plugin.slug === "calendly")!;
     const google = listPluginManifests().find((plugin) => plugin.slug === "google-calendar")!;
-    expect(pluginHasAnyCapability(google, ["booking_link", "availability"])).toBe(true);
-    expect(pluginHasAllCapabilities(google, ["availability", "booking_link"])).toBe(false);
-    expect(pluginHasAllCapabilities(calendly, ["availability", "booking_link"])).toBe(true);
+    expect(pluginHasAnyCapability(google, ["booking_links", "availability"])).toBe(true);
+    expect(pluginHasAllCapabilities(google, ["availability", "booking_links"])).toBe(false);
+    expect(pluginHasAllCapabilities(calendly, ["availability", "booking_links"])).toBe(true);
   });
 
   test("parses repeated and comma-separated capability params and reports unknown values", () => {
-    expect(parseCapabilityParams(["availability", "booking_link,availability"])).toEqual({
-      capabilities: ["availability", "booking_link"],
+    expect(parseCapabilityParams(["availability", "booking_links,availability"])).toEqual({
+      capabilities: ["availability", "booking_links"],
       unknown: [],
     });
-    expect(parseCapabilityParams("availability,nope,booking_link")).toEqual({
-      capabilities: ["availability", "booking_link"],
+    expect(parseCapabilityParams("availability,nope,booking_links")).toEqual({
+      capabilities: ["availability", "booking_links"],
       unknown: ["nope"],
     });
     expect(parseCapabilityParams(null)).toEqual({ capabilities: [], unknown: [] });

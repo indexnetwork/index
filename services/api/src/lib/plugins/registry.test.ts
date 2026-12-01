@@ -10,19 +10,21 @@ describe('catalogPlugins capability filter', () => {
       'cal-com',
       'dev-test-calendar',
     ]);
-    expect(catalogPlugins(undefined, { capabilities: ['booking_link'] }).map((plugin) => plugin.slug)).toEqual([
+    expect(catalogPlugins(undefined, { capabilities: ['booking_links'] }).map((plugin) => plugin.slug)).toEqual([
       'calendly',
       'cal-com',
+      'dev-test-calendar',
     ]);
-    expect(catalogPlugins(undefined, { capabilities: ['availability', 'booking_link'] }).map((plugin) => plugin.slug)).toEqual([
+    expect(catalogPlugins(undefined, { capabilities: ['availability', 'booking_links'] }).map((plugin) => plugin.slug)).toEqual([
       'google-calendar',
       'calendly',
       'cal-com',
       'dev-test-calendar',
     ]);
-    expect(catalogPlugins(undefined, { capabilities: ['availability', 'booking_link'], match: 'all' }).map((plugin) => plugin.slug)).toEqual([
+    expect(catalogPlugins(undefined, { capabilities: ['availability', 'booking_links'], match: 'all' }).map((plugin) => plugin.slug)).toEqual([
       'calendly',
       'cal-com',
+      'dev-test-calendar',
     ]);
   });
 });

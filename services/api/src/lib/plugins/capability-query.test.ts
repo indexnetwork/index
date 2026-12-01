@@ -8,14 +8,14 @@ function request(path: string) {
 
 describe('capabilityQueryFromRequest', () => {
   test('accepts repeated and comma-separated values and defaults to any', () => {
-    const result = capabilityQueryFromRequest(request('/plugins?capability=availability&capability=booking_link,availability'));
-    expect(result).toEqual({ ok: true, capabilities: ['availability', 'booking_link'], match: 'any' });
+    const result = capabilityQueryFromRequest(request('/plugins?capability=availability&capability=booking_links,availability'));
+    expect(result).toEqual({ ok: true, capabilities: ['availability', 'booking_links'], match: 'any' });
   });
 
   test('supports match=all and rejects unknown capabilities or match values', () => {
-    expect(capabilityQueryFromRequest(request('/plugins?capability=availability,booking_link&match=all'))).toEqual({
+    expect(capabilityQueryFromRequest(request('/plugins?capability=availability,booking_links&match=all'))).toEqual({
       ok: true,
-      capabilities: ['availability', 'booking_link'],
+      capabilities: ['availability', 'booking_links'],
       match: 'all',
     });
     expect(capabilityQueryFromRequest(request('/plugins?capability=availability,nope'))).toEqual({

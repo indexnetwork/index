@@ -4,6 +4,7 @@ import { accountNeedsReauth, pluginSummaryLine, type IntegrationAccount, type In
 
 const CAPABILITY_LABELS: Record<string, string> = {
   availability: "availability",
+  booking_links: "booking links",
   booking_link: "booking links",
 };
 

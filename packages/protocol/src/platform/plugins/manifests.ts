@@ -10,8 +10,8 @@
 export const CONNECTOR_KINDS = ["readable_calendar", "booking_link"] as const;
 export type ConnectorKind = (typeof CONNECTOR_KINDS)[number];
 
-/** What a connector can be used for. Start with availability; booking_link is for scheduling links. */
-export const CONNECTOR_CAPABILITIES = ["availability", "booking_link"] as const;
+/** What a connector can be used for. Start with availability; booking_links is for scheduling links. */
+export const CONNECTOR_CAPABILITIES = ["availability", "booking_links"] as const;
 export type ConnectorCapability = (typeof CONNECTOR_CAPABILITIES)[number];
 
 /** Generated slugs for future custom MCP plugin rows. Not validated against the catalog. */
@@ -69,7 +69,7 @@ export const PLUGIN_MANIFESTS: Record<PluginSlug, PluginManifest> = {
     icon: "CY",
     version: "1",
     tags: ["calendar", "booking"],
-    connectors: [{ id: "calendly", kind: "booking_link", scopes: [], capabilities: ["availability", "booking_link"] }],
+    connectors: [{ id: "calendly", kind: "booking_link", scopes: [], capabilities: ["availability", "booking_links"] }],
   },
   "cal-com": {
     slug: "cal-com",
@@ -79,7 +79,7 @@ export const PLUGIN_MANIFESTS: Record<PluginSlug, PluginManifest> = {
     icon: "C.",
     version: "1",
     tags: ["calendar", "booking"],
-    connectors: [{ id: "cal-com", kind: "booking_link", scopes: [], capabilities: ["availability", "booking_link"] }],
+    connectors: [{ id: "cal-com", kind: "booking_link", scopes: [], capabilities: ["availability", "booking_links"] }],
   },
   "dev-test-calendar": {
     slug: "dev-test-calendar",
@@ -90,7 +90,7 @@ export const PLUGIN_MANIFESTS: Record<PluginSlug, PluginManifest> = {
     version: "1",
     tags: ["calendar", "dev"],
     dev: true,
-    connectors: [{ id: "dev-test-calendar", kind: "readable_calendar", scopes: [], capabilities: ["availability"] }],
+    connectors: [{ id: "dev-test-calendar", kind: "readable_calendar", scopes: [], capabilities: ["availability", "booking_links"] }],
   },
 };
 
