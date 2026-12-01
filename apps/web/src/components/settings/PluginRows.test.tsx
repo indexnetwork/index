@@ -8,7 +8,6 @@ const noop = {
   onConnect: vi.fn(),
   onDisconnect: vi.fn(),
   onRemove: vi.fn(),
-  onSetCapabilities: vi.fn(),
 };
 
 function plugin(overrides: Partial<IntegrationPlugin> = {}, accountOverrides: Record<string, unknown> = {}): IntegrationPlugin {
@@ -37,7 +36,7 @@ function plugin(overrides: Partial<IntegrationPlugin> = {}, accountOverrides: Re
         pluginId: "dev-test-calendar",
         name: "dev@example.com",
         email: "dev@example.com",
-        detail: "dev@example.com · availability on",
+        detail: "dev@example.com · availability",
         availability: true,
         enabledCapabilities: ["availability"],
         status: "connected",
@@ -50,9 +49,9 @@ function plugin(overrides: Partial<IntegrationPlugin> = {}, accountOverrides: Re
 }
 
 describe("pluginSummaryLine", () => {
-  test("uses the account email and availability flag", () => {
-    expect(pluginSummaryLine(plugin())).toBe("dev@example.com · availability on");
-    expect(pluginSummaryLine(plugin({}, { availability: false, enabledCapabilities: [] }))).toBe("dev@example.com · availability off");
+  test("uses the account email and the connector's manifest capabilities", () => {
+    expect(pluginSummaryLine(plugin())).toBe("dev@example.com · availability");
+    expect(pluginSummaryLine(plugin({}, { availability: false, enabledCapabilities: [] }))).toBe("dev@example.com · availability");
   });
 
   test("falls back when there is no account", () => {
@@ -114,26 +113,21 @@ describe("PluginRow", () => {
     render(<ul><PluginRow plugin={plugin()} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} /></ul>);
     expect(screen.getByRole("button", { name: "manage ▾" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("settings ▾")).toBeNull();
-    expect(screen.getByText("dev@example.com · availability on")).toBeInTheDocument();
+    expect(screen.getByText("dev@example.com · availability")).toBeInTheDocument();
     expect(screen.getByText("Dev only")).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "availability" })).toBeNull();
     expect(screen.queryByRole("button", { name: "remove plugin" })).toBeNull();
   });
 
-  test("expands into a two-row connection block with a capabilities selector and quiet actions", () => {
+  test("expands into a two-row connection block with read-only capabilities and quiet actions", () => {
     render(<ul><PluginRow plugin={plugin()} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} /></ul>);
     fireEvent.click(screen.getByRole("button", { name: "manage ▾" }));
     expect(screen.getByRole("button", { name: "manage ▴" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByText("settings ▾")).toBeNull();
     expect(screen.queryByText("Dev Test Calendar", { selector: ".ig-connector-label" })).toBeNull();
-    expect(screen.getByText("capabilities", { selector: ".ig-cap-label" })).toBeInTheDocument();
-    const cap = screen.getByRole("button", { name: "capabilities" });
-    expect(cap).toHaveAttribute("aria-expanded", "false");
-    expect(cap).toHaveTextContent("availability");
-    expect(cap).toHaveTextContent("▾");
-    fireEvent.click(cap);
-    expect(cap).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("checkbox", { name: "availability" })).toBeChecked();
+    expect(screen.getByText("availability", { selector: ".ig-cap-text" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "capabilities" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getByRole("switch", { name: "enabled" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("button", { name: "test" })).toHaveClass("wb-btn");
     expect(screen.getByRole("button", { name: "disconnect" })).toHaveClass("wb-btn");
@@ -144,7 +138,7 @@ describe("PluginRow", () => {
     expect(screen.getByRole("button", { name: "remove plugin" })).toHaveClass("danger");
   });
 
-  test("lists booking links in the selector and persists a check", () => {
+  test("shows catalog capabilities as read-only muted text", () => {
     const withBooking = plugin({
       connectors: [{
         ...plugin().connectors[0]!,
@@ -152,21 +146,12 @@ describe("PluginRow", () => {
       }],
     });
     render(<ul><PluginRow plugin={withBooking} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} defaultOpen /></ul>);
-    fireEvent.click(screen.getByRole("button", { name: "capabilities" }));
-    const booking = screen.getByRole("checkbox", { name: "booking links" });
-    expect(booking).not.toBeChecked();
-    fireEvent.click(booking);
-    expect(noop.onSetCapabilities).toHaveBeenCalledWith(withBooking.connectors[0]!.accounts[0], ["availability", "booking_links"]);
+    expect(screen.getByText("availability · booking links", { selector: ".ig-cap-text" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "capabilities" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  test("unchecking a capability persists the enabled set", () => {
-    render(<ul><PluginRow plugin={plugin()} {...noop} onTest={vi.fn()} onSetEnabled={vi.fn()} defaultOpen /></ul>);
-    fireEvent.click(screen.getByRole("button", { name: "capabilities" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "availability" }));
-    expect(noop.onSetCapabilities).toHaveBeenCalledWith(plugin().connectors[0]!.accounts[0], []);
-  });
-
-  test("disables the selector when a custom server has no mapped capabilities", () => {
+  test("omits capabilities on a custom server and shows the tool count", () => {
     const custom = plugin({
       id: "mcp-abc123",
       name: "custom mcp server",
@@ -193,9 +178,11 @@ describe("PluginRow", () => {
       }],
     });
     render(<ul><PluginRow plugin={custom} {...noop} defaultOpen /></ul>);
-    expect(screen.getByText("capabilities", { selector: ".ig-cap-label" })).toBeInTheDocument();
-    expect(screen.getByText("none mapped yet")).toBeInTheDocument();
+    expect(screen.queryByText("capabilities")).toBeNull();
+    expect(screen.queryByText("none mapped yet")).toBeNull();
     expect(screen.queryByRole("button", { name: "capabilities" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText("12 tools", { selector: ".ig-cap-text" })).toBeInTheDocument();
     expect(screen.getByText("connected · 12 tools")).toBeInTheDocument();
   });
 

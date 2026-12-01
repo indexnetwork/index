@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { connectorHasCapability, customManifestHasCapability, generateCustomPluginSlug, getConnectorManifest, getPluginManifest, isCustomPluginSlug, isPluginSlug, isUserPluginSlug, pluginMatchesCapabilities, type PluginSlug } from '@indexnetwork/protocol';
+import { generateCustomPluginSlug, getConnectorManifest, getPluginManifest, isCustomPluginSlug, isPluginSlug, isUserPluginSlug, pluginMatchesCapabilities, type PluginSlug } from '@indexnetwork/protocol';
 
+import { capabilitiesForConnection, connectionHasCapability, isCustomConnection } from '../lib/plugins/connection-capabilities';
 import { isCatalogPluginEnabled, isDevTestVisible } from '../lib/plugins/registry';
 import { DEV_TEST_CONNECTOR_ID, DEV_TEST_PLUGIN_SLUG, DEV_TEST_PROVIDER_ACCOUNT, devTestAccountEmail, isDevTestCalendar } from '../lib/availability/dev-test-calendar';
 import { DEV_TEST_AVAILABILITY_TOOL, buildDevTestAuthorizeUrl, devTestMcpUrl, devTestRedirectUri, discoverDevTestAuthorization, exchangeDevTestCode, parseAvailabilityToolResult, registerDevTestClient, validateAvailabilityTool } from '../lib/availability/dev-test-mcp';
@@ -64,14 +65,6 @@ function settingsOf(row: ConnectionRow): UserPluginConnectionSettings {
   return row.settings ?? {};
 }
 
-function enabledCapabilitiesOf(settings: UserPluginConnectionSettings, source?: 'catalog' | 'custom'): string[] {
-  if (Array.isArray(settings.enabledCapabilities)) {
-    return settings.enabledCapabilities.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-  }
-  // Legacy catalog rows may omit the array. Custom servers only keep availability when it was explicitly on.
-  if (source === 'custom') return settings.availability === true ? ['availability'] : [];
-  return settings.availability === false ? [] : ['availability'];
-}
 
 function nameFromMcpUrl(url: string): string | undefined {
   try {
@@ -279,7 +272,7 @@ export interface TestPluginConnectionInput {
 function toPublic(row: ConnectionRow, pluginSlug: string, source?: 'catalog' | 'custom'): PluginConnectionPublic {
   const settings = settingsOf(row);
   const capSource = source ?? (isCustomPluginSlug(pluginSlug) ? 'custom' : 'catalog');
-  const enabledCapabilities = enabledCapabilitiesOf(settings, capSource);
+  const enabledCapabilities = capabilitiesForConnection({ source: capSource, pluginSlug, connectorId: row.connectorId });
   return {
     id: row.id,
     userId: row.userId,
@@ -379,22 +372,13 @@ async function connectionsForUser(userId: string): Promise<Array<{ connection: C
 
 function pluginRowMatchesCapabilities(plugin: PluginRow, capabilities: string[], match: 'any' | 'all' = 'any'): boolean {
   if (capabilities.length === 0) return true;
-  if (plugin.source === 'custom') {
-    const listed = plugin.customManifest?.capabilities ?? [];
-    return match === 'all'
-      ? capabilities.every((capability) => listed.includes(capability))
-      : capabilities.some((capability) => listed.includes(capability));
-  }
+  if (isCustomConnection({ source: plugin.source, pluginSlug: plugin.pluginSlug })) return false;
   const manifest = getPluginManifest(plugin.pluginSlug);
   return manifest ? pluginMatchesCapabilities(manifest, capabilities, match) : false;
 }
 
 function connectionOffersAvailability(plugin: PluginRow, connection: ConnectionRow): boolean {
-  if (plugin.source === 'custom') {
-    const mapping = (plugin.customManifest?.mappings ?? []).find((item) => item.capability === 'availability');
-    return Boolean(mapping) && customManifestHasCapability(plugin.customManifest, 'availability');
-  }
-  return connectorHasCapability(plugin.pluginSlug, connection.connectorId, 'availability');
+  return connectionHasCapability({ source: plugin.source, pluginSlug: plugin.pluginSlug, connectorId: connection.connectorId }, 'availability');
 }
 
 function availabilityAdapter(connectorId: string): 'google' | 'dev-test' | null {
@@ -823,20 +807,14 @@ export const userPluginService = {
   },
 
 
-  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string; enabledCapabilities?: string[] }): Promise<PluginConnectionPublic> {
-    if (input.availability === undefined && input.name === undefined && input.enabledCapabilities === undefined) {
+  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string }): Promise<PluginConnectionPublic> {
+    if (input.availability === undefined && input.name === undefined) {
       throw new UserPluginError('No settings to update.');
     }
     const { connection, plugin } = await this.getOwned(userId, id);
     const settings: UserPluginConnectionSettings = { ...settingsOf(connection) };
-    if (input.enabledCapabilities !== undefined) {
-      settings.enabledCapabilities = [...new Set(input.enabledCapabilities.map((item) => item.trim()).filter(Boolean))];
-      settings.availability = settings.enabledCapabilities.includes('availability');
-    } else if (input.availability !== undefined) {
-      const current = enabledCapabilitiesOf(settings, plugin.source);
-      settings.enabledCapabilities = input.availability
-        ? [...new Set([...current, 'availability'])]
-        : current.filter((item) => item !== 'availability');
+    // Persist the legacy boolean for compatibility only; it does not grant capabilities.
+    if (input.availability !== undefined) {
       settings.availability = input.availability;
     }
     if (input.name !== undefined) {
@@ -900,7 +878,6 @@ export const userPluginService = {
     const rows = await connectionsForUser(userId);
     const connected = rows.filter(({ connection, plugin }) => (
       plugin.enabled
-      && enabledCapabilitiesOf(settingsOf(connection), plugin.source).includes('availability')
       && (connection.status === 'connected' || connection.status === 'pending')
       && connectionOffersAvailability(plugin, connection)
     ));
@@ -933,20 +910,8 @@ export const userPluginService = {
           });
           continue;
         }
-        if (plugin.source === 'custom') {
-          const mapping = (plugin.customManifest?.mappings ?? []).find((item) => item.capability === 'availability');
-          if (!mapping) continue;
-          const data = await this.readCustomMcpAvailability(plugin, connection, defaultAvailabilityArgs(window));
-          results.push({
-            connectionId: connection.id,
-            name,
-            provider: 'other',
-            tool: mapping?.tool || 'custom',
-            isError: false,
-            data,
-          });
-          continue;
-        }
+        // Custom MCP servers are never used for availability, including legacy mapped rows.
+        if (plugin.source === 'custom') continue;
       } catch {
         results.push({
           connectionId: connection.id,

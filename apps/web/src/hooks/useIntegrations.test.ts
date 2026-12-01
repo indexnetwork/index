@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { authorizeConnector, enabledCapabilitiesForAccount, findConnectorForAccount, isCustomMcpConnector, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "./useIntegrations";
+import { authorizeConnector, capabilitiesForConnector, capabilitiesText, findConnectorForAccount, isCustomMcpConnector, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "./useIntegrations";
 
 function customConnector(overrides: Partial<IntegrationConnector> = {}): IntegrationConnector {
   return {
@@ -81,27 +81,23 @@ describe("authorizeConnector", () => {
   });
 });
 
-describe("enabledCapabilitiesForAccount", () => {
-  test("keeps a new custom connection at no enabled capabilities", () => {
-    expect(enabledCapabilitiesForAccount({ enabledCapabilities: [], availability: false }, { custom: true })).toEqual([]);
+describe("capabilitiesForConnector", () => {
+  test("always returns no capabilities for custom servers", () => {
+    expect(capabilitiesForConnector({ custom: true })).toEqual([]);
+    expect(capabilitiesForConnector({ custom: true, declared: ["availability", "booking_links"] })).toEqual([]);
   });
 
-  test("does not infer availability when a custom connection is missing the array", () => {
-    expect(enabledCapabilitiesForAccount({}, { custom: true })).toEqual([]);
-    expect(enabledCapabilitiesForAccount({ availability: false }, { custom: true })).toEqual([]);
+  test("uses the catalog manifest capabilities as declared", () => {
+    expect(capabilitiesForConnector({ declared: ["availability"] })).toEqual(["availability"]);
+    expect(capabilitiesForConnector({ declared: ["availability", "booking_links"] })).toEqual(["availability", "booking_links"]);
+    expect(capabilitiesForConnector({ declared: [] })).toEqual([]);
+    expect(capabilitiesForConnector({})).toEqual([]);
   });
+});
 
-  test("preserves availability on a legacy custom connection that had it enabled", () => {
-    expect(enabledCapabilitiesForAccount({ availability: true }, { custom: true })).toEqual(["availability"]);
-  });
-
-  test("uses the stored array when present", () => {
-    expect(enabledCapabilitiesForAccount({ enabledCapabilities: ["booking_links"], availability: false }, { custom: true })).toEqual(["booking_links"]);
-  });
-
-  test("falls back to availability only for catalog connections without an array", () => {
-    expect(enabledCapabilitiesForAccount({})).toEqual(["availability"]);
-    expect(enabledCapabilitiesForAccount({ availability: false })).toEqual([]);
-    expect(enabledCapabilitiesForAccount({ availability: true })).toEqual(["availability"]);
+describe("capabilitiesText", () => {
+  test("joins known capability labels with a middot", () => {
+    expect(capabilitiesText(["availability"])).toBe("availability");
+    expect(capabilitiesText(["availability", "booking_links"])).toBe("availability · booking links");
   });
 });

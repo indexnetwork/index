@@ -93,14 +93,6 @@ function IntegrationsCatalog() {
     }
   }
 
-  async function onSetCapabilities(account: IntegrationAccount, enabledCapabilities: string[]) {
-    try {
-      await integrations.updateAccount(account, { enabledCapabilities });
-    } catch (err) {
-      error("Couldn't update the connection", err instanceof Error ? err.message : undefined);
-    }
-  }
-
   async function onReauth(account: IntegrationAccount) {
     const connector = findConnectorForAccount(integrations.plugins, account);
     if (!connector) {
@@ -157,7 +149,6 @@ function IntegrationsCatalog() {
             onTest={(account) => void onTest(account)}
             onReauth={(account) => void onReauth(account)}
             onSetEnabled={(item, enabled) => void onSetEnabled(item, enabled)}
-            onSetCapabilities={(account, next) => void onSetCapabilities(account, next)}
             connectingId={integrations.starting}
             testingId={integrations.testingId}
             connectDisabledFor={(connector) => !connector.connectable}

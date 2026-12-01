@@ -3643,61 +3643,11 @@ button.pl-more:hover,
   justify-content: flex-end;
   margin-top: 18px;
 }
-.ig-cap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.ig-cap-text {
   flex: none;
-}
-.ig-cap-label,
-.ig-cap-empty {
   font: 400 11px "JetBrains Mono", ui-monospace, monospace;
   letter-spacing: 0.5px;
   color: #8a8578;
-}
-.ig-cap-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid #e6e6e6;
-  border-radius: 2px;
-  background: #fff;
-  font: 400 11px "JetBrains Mono", ui-monospace, monospace;
-  letter-spacing: 0.4px;
-  color: #000;
-  cursor: pointer;
-}
-.ig-cap-btn:disabled {
-  color: #8a8578;
-  cursor: default;
-}
-.ig-cap-caret {
-  font-size: 9px;
-  line-height: 1;
-  color: #8a8578;
-}
-.ig-cap-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 5;
-  min-width: 180px;
-  padding: 6px 0;
-  background: #fff;
-  border: 1px solid #e6e6e6;
-  border-radius: 2px;
-}
-.ig-cap-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  font: 400 12px "IBM Plex Sans", sans-serif;
-  color: #000;
-  cursor: pointer;
 }
 .ig-plugin.is-unavailable {
   opacity: 0.6;

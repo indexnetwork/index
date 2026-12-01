@@ -69,18 +69,31 @@ function accountStatus(connection: { status?: string; lastError?: string | null 
   return "connected";
 }
 
-export function enabledCapabilitiesForAccount(
-  connection: { enabledCapabilities?: string[] | null; availability?: boolean },
-  opts?: { custom?: boolean },
-): string[] {
-  if (Array.isArray(connection.enabledCapabilities)) return connection.enabledCapabilities;
-  // Legacy catalog rows may omit the array; custom servers must not inherit availability.
-  if (opts?.custom) return connection.availability === true ? ["availability"] : [];
-  return connection.availability === false ? [] : ["availability"];
+const CAPABILITY_LABELS: Record<string, string> = {
+  availability: "availability",
+  booking_links: "booking links",
+  booking_link: "booking links",
+};
+
+export function capabilityLabel(id: string): string {
+  return CAPABILITY_LABELS[id] ?? id.replace(/_/g, " ");
 }
 
-function accountFromConnection(connection: PluginConnection, opts: { connectorId: string; pluginId: string; fallbackName: string; authType?: IntegrationAuthType }): IntegrationAccount {
-  const enabledCapabilities = enabledCapabilitiesForAccount(connection, { custom: isCustomPluginSlug(opts.pluginId) });
+export function capabilitiesText(ids: string[]): string {
+  return ids.map(capabilityLabel).join(" · ");
+}
+
+/** Catalog connectors take their capabilities from the manifest. Custom servers have none. */
+export function capabilitiesForConnector(opts: { custom?: boolean; declared?: string[] }): string[] {
+  if (opts.custom) return [];
+  return (opts.declared ?? []).filter((item) => typeof item === "string" && item.trim().length > 0);
+}
+
+function accountFromConnection(connection: PluginConnection, opts: { connectorId: string; pluginId: string; fallbackName: string; authType?: IntegrationAuthType; declaredCapabilities?: string[]; custom?: boolean }): IntegrationAccount {
+  const enabledCapabilities = capabilitiesForConnector({
+    custom: opts.custom ?? isCustomPluginSlug(opts.pluginId),
+    declared: opts.declaredCapabilities,
+  });
   const availability = enabledCapabilities.includes("availability");
   return {
     id: connection.id,
@@ -94,7 +107,7 @@ function accountFromConnection(connection: PluginConnection, opts: { connectorId
     status: accountStatus(connection),
     authType: opts.authType,
     detail: accountDetail({
-      availability,
+      capabilities: enabledCapabilities,
       email: connection.accountEmail,
       lastError: connection.lastError,
     }),
@@ -131,8 +144,8 @@ function customPluginFromRow(row: UserPlugin, connections: PluginConnection[]): 
   const rows = connections.filter((item) => item.pluginSlug === pluginId);
   const connectorId = rows[0]?.connectorId || "custom-mcp";
   const authType = manifest.authType;
-  const accounts = rows.map((connection) => accountFromConnection(connection, { connectorId, pluginId, fallbackName: name, authType }));
-  const capabilities = Array.isArray(manifest.capabilities) ? manifest.capabilities.filter((item): item is string => typeof item === "string" && item.length > 0) : [];
+  const accounts = rows.map((connection) => accountFromConnection(connection, { connectorId, pluginId, fallbackName: name, authType, custom: true, declaredCapabilities: [] }));
+  const capabilities: string[] = [];
   return {
     id: pluginId,
     name,
@@ -196,11 +209,10 @@ function accountName(connection: { name?: string | null; accountEmail?: string |
   return connection.name?.trim() || connection.accountEmail || fallback;
 }
 
-function accountDetail(opts: { availability: boolean; email?: string | null; lastError?: string | null }): string {
-  const flag = opts.availability ? "availability on" : "availability off";
-  if (opts.lastError) return `${flag} · last error: ${opts.lastError}`;
-  if (opts.email) return `${opts.email} · ${flag}`;
-  return `${flag} · free/busy read when suggesting times`;
+function accountDetail(opts: { capabilities: string[]; email?: string | null; lastError?: string | null }): string {
+  const caps = capabilitiesText(opts.capabilities);
+  const parts = [opts.email || undefined, caps || undefined, opts.lastError ? `last error: ${opts.lastError}` : undefined].filter(Boolean);
+  return parts.join(" · ") || "connected";
 }
 
 /**
@@ -302,7 +314,7 @@ export function useIntegrations() {
           const rows = connectorId === "google-calendar"
             ? googleConnections
             : (connections ?? []).filter((item) => item.pluginSlug === pluginId && item.connectorId === connectorId);
-          const accounts = rows.map((connection) => accountFromConnection(connection, { connectorId, pluginId, fallbackName: name }));
+          const accounts = rows.map((connection) => accountFromConnection(connection, { connectorId, pluginId, fallbackName: name, declaredCapabilities: connector.capabilities ?? [], custom: false }));
           return {
             id: connectorId,
             pluginId,
@@ -393,7 +405,7 @@ export function useIntegrations() {
     }
   }, [availability]);
 
-  const updateAccount = useCallback(async (account: IntegrationAccount, patch: { availability?: boolean; name?: string; enabledCapabilities?: string[] }) => {
+  const updateAccount = useCallback(async (account: IntegrationAccount, patch: { availability?: boolean; name?: string }) => {
     const row = await availability.updateConnection(account.id, patch);
     setConnections((current) => current?.map((item) => item.id === row.id ? row : item) ?? null);
   }, [availability]);
@@ -436,6 +448,8 @@ export function useIntegrations() {
         connectorId: "google-calendar",
         pluginId: "google-calendar",
         fallbackName: first.name,
+        declaredCapabilities: ["availability"],
+        custom: false,
       }));
     },
   };
@@ -470,9 +484,12 @@ export function pluginSummaryLine(plugin: IntegrationPlugin): string {
     const n = plugin.toolCount ?? 0;
     return `connected · ${n} ${n === 1 ? "tool" : "tools"}`;
   }
-  return accounts.map((account) => {
-    const who = account.email || account.name || "connected";
-    return `${who} · ${account.availability ? "availability on" : "availability off"}`;
+  return plugin.connectors.flatMap((connector) => {
+    const caps = capabilitiesText(capabilitiesForConnector({ custom: plugin.source === "custom", declared: connector.capabilities }));
+    return connector.accounts.map((account) => {
+      const who = account.email || account.name || "connected";
+      return caps ? `${who} · ${caps}` : who;
+    });
   }).join(" · ");
 }
 
