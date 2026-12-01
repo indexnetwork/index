@@ -64,6 +64,7 @@ const envSchema = z.object({
   GOOGLE_CALENDAR_CLIENT_SECRET: z.string().optional(),
   CALENDAR_TOKEN_ENCRYPTION_KEY: z.string().optional(),
   ENABLED_PLUGINS: z.string().optional(),
+  ENABLE_CUSTOM_MCP_SERVERS: optionalBoolean,
   TRUSTED_ORIGINS: z.string().optional(),
   STAFF_EMAILS: z.string().optional(),
 

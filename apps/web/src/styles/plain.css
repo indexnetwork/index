@@ -3654,3 +3654,50 @@ a.wb-btn {
   flex: none;
   white-space: nowrap;
 }
+
+/* plugin connect setup */
+.ig-setup-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.25);
+}
+.ig-setup {
+  width: 480px;
+  max-width: 100%;
+  flex: none;
+  border: 1px solid #e3e3e0;
+  border-radius: 3px;
+  box-shadow: 0 4px 12px rgba(0,0,0,.06);
+  background: #fff;
+}
+.ig-setup-dl {
+  margin: 14px 0 0;
+  display: grid;
+  grid-template-columns: 10em 1fr;
+  gap: 6px 12px;
+  font: 13px/1.4 "IBM Plex Sans", sans-serif;
+}
+.ig-setup-dl dt { color: #6b675f; margin: 0; }
+.ig-setup-dl dd { margin: 0; }
+.ig-setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+.st-input,
+select.st-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
+  border: 1px solid #d8d5ce;
+  border-radius: 3px;
+  padding: 0 10px;
+  font: 13px "IBM Plex Sans", sans-serif;
+  background: #fff;
+}

@@ -42,3 +42,14 @@ lists `dev-test-calendar`. The UI labels it "Dev only". Connecting creates a
 real `user_plugins` / `user_plugin_connections` row with account
 `dev-test@index.local` and a placeholder credential. The adapter returns
 deterministic weekday busy blocks on demand and does not persist availability.
+
+
+## Custom MCP servers (dev only)
+
+When `ENABLE_CUSTOM_MCP_SERVERS=true` on a local API (ignored in production),
+the integrations page can add a custom MCP server by URL. Index probes the
+endpoint, runs MCP OAuth when the server advertises `resource_metadata`, or
+offers an API key / no-auth path otherwise. After authorization, tools are
+listed and the user confirms a capability mapping. The `user_plugins` row is
+`source: custom` with a `mcp-<6 hex>` slug; tokens are stored encrypted and
+availability is read live, never persisted.

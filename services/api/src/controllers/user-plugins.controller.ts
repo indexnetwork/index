@@ -116,8 +116,8 @@ export class UserPluginsController {
       if (slug !== 'dev-test-calendar') {
         return jsonError('Not available yet', 503);
       }
-      const connection = await userPluginService.connectDevTest(user.id, parsed.data);
-      return Response.json({ connection }, { status: 201 });
+      const { authorizeUrl } = await userPluginService.startDevTestAuthorization(user.id, parsed.data);
+      return Response.json({ authorizeUrl });
     } catch (err) {
       return errorResponse(err);
     }

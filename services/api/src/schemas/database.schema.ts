@@ -740,18 +740,29 @@ export type UserPluginConnectionSettings = {
   authHeader?: string | null;
   name?: string;
   consentScope?: string;
+  availabilityTool?: string;
 };
 
 export const userPluginSources = ['catalog', 'custom'] as const;
 export type UserPluginSource = (typeof userPluginSources)[number];
 
 /** Stored on custom MCP plugin rows. Must not include secrets. */
+export type CustomMcpToolMapping = {
+  capability: string;
+  tool: string;
+  args: Record<string, string>;
+  timezone?: string;
+  output?: { busyPath?: string };
+};
+
 export type UserPluginCustomManifest = {
   name: string;
   endpointUrl?: string;
   description?: string;
-  tools?: Array<{ name: string; description?: string }>;
+  tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
   capabilities?: string[];
+  authType?: 'mcp_oauth' | 'api_key' | 'none';
+  mappings?: CustomMcpToolMapping[];
 };
 
 /** A plugin a user has added. Catalog slugs are validated against the code catalog; custom slugs are not. */

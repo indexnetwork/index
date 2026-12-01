@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Start a local calendar MCP for Index availability connections (Workflow 1).
+# Start the local Dev Test Calendar MCP used by the integrations connect flow.
 #
 # Usage:
-#   scripts/dev-calendar-mcp.sh              # mock calendar, no credentials
+#   scripts/dev-calendar-mcp.sh              # auth-required dev test calendar
 #   scripts/dev-calendar-mcp.sh mock         # same
 #   scripts/dev-calendar-mcp.sh google       # real Google Calendar MCP (needs OAuth client)
 #
-# Mock:  http://127.0.0.1:3920/mcp
+# Dev test (OAuth + MCP):  http://127.0.0.1:3920/mcp
 # Google (bridged): http://127.0.0.1:3921/mcp
 #
 # Google mode needs:
@@ -26,10 +26,11 @@ GOOGLE_PORT="${GOOGLE_CALENDAR_MCP_PORT:-3921}"
 
 if [[ "$MODE" == "mock" ]]; then
   if lsof -nP -iTCP:"$MOCK_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-    echo "Mock calendar MCP already listening on http://127.0.0.1:${MOCK_PORT}/mcp"
+    echo "Dev Test Calendar MCP already listening on http://127.0.0.1:${MOCK_PORT}/mcp"
     exit 0
   fi
-  echo "Starting mock calendar MCP on http://127.0.0.1:${MOCK_PORT}/mcp"
+  echo "Starting Dev Test Calendar MCP on http://127.0.0.1:${MOCK_PORT}/mcp"
+  echo "Authorization required (protected resource metadata, DCR, PKCE, consent)."
   exec bun "$ROOT/scripts/dev-mock-calendar-mcp.ts"
 fi
 

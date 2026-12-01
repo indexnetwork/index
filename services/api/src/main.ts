@@ -30,6 +30,8 @@ import { UserPluginConnectionsController } from './controllers/user-plugin-conne
 import { GoogleAvailabilityController } from './controllers/google-availability.controller';
 import { UserPluginsController } from './controllers/user-plugins.controller';
 import { IntegrationsCatalogController } from './controllers/integrations-catalog.controller';
+import { McpOAuthController } from './controllers/mcp-oauth.controller';
+import { CustomMcpController } from './controllers/custom-mcp.controller';
 import { ConversationService } from './services/conversation.service';
 import { RouteRegistry } from './lib/router/router.decorators';
 import { SessionRequiredError } from './guards/auth.guard';
@@ -114,6 +116,8 @@ controllerInstances.set(AgentController, new AgentController());
 controllerInstances.set(IntroducerController, new IntroducerController());
 controllerInstances.set(UserPluginConnectionsController, new UserPluginConnectionsController());
 controllerInstances.set(GoogleAvailabilityController, new GoogleAvailabilityController());
+controllerInstances.set(CustomMcpController, new CustomMcpController());
+controllerInstances.set(McpOAuthController, new McpOAuthController());
 controllerInstances.set(UserPluginsController, new UserPluginsController());
 controllerInstances.set(IntegrationsCatalogController, new IntegrationsCatalogController());
 controllerInstances.set(DebugController, new DebugController());

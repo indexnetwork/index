@@ -111,12 +111,14 @@ export function useIntegrations() {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, AvailabilityTestResult>>({});
+  const [customMcpServersEnabled, setCustomMcpServersEnabled] = useState(false);
 
-  const applyLoaded = useCallback((list: PluginConnection[], status: { configured: boolean }, installed: UserPlugin[], plugins: Array<CatalogPlugin | PluginManifest>) => {
+  const applyLoaded = useCallback((list: PluginConnection[], status: { configured: boolean }, installed: UserPlugin[], plugins: Array<CatalogPlugin | PluginManifest>, customEnabled = false) => {
     setConnections(list);
     setGoogleConfigured(status.configured);
     setApiPlugins(installed);
     setCatalog(plugins);
+    setCustomMcpServersEnabled(customEnabled);
     setLoadError(null);
   }, []);
 
@@ -125,9 +127,9 @@ export function useIntegrations() {
       availability.list(),
       availability.googleStatus(),
       availability.listPlugins().catch(() => [] as UserPlugin[]),
-      availability.listCatalog().catch(() => fallbackCatalog()),
+      availability.listCatalog().then((result) => result).catch(() => ({ plugins: fallbackCatalog(), customMcpServersEnabled: false })),
     ]);
-    applyLoaded(list, status, installed, plugins);
+    applyLoaded(list, status, installed, plugins.plugins ?? plugins, plugins.customMcpServersEnabled === true);
   }, [availability, applyLoaded]);
 
   useEffect(() => {
@@ -136,10 +138,10 @@ export function useIntegrations() {
       availability.list(),
       availability.googleStatus(),
       availability.listPlugins().catch(() => [] as UserPlugin[]),
-      availability.listCatalog().catch(() => fallbackCatalog()),
+      availability.listCatalog().then((result) => result).catch(() => ({ plugins: fallbackCatalog(), customMcpServersEnabled: false })),
     ])
       .then(([list, status, installed, plugins]) => {
-        if (!cancelled) applyLoaded(list, status, installed, plugins);
+        if (!cancelled) applyLoaded(list, status, installed, plugins.plugins ?? plugins, plugins.customMcpServersEnabled === true);
       })
       .catch((err) => {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : "couldn't load integrations");
@@ -234,13 +236,11 @@ export function useIntegrations() {
         return;
       }
       if (connector.id === "dev-test-calendar") {
-        const row = await availability.connectPlugin(connector.pluginId, opts);
-        setConnections((current) => {
-          const list = current ?? [];
-          return list.some((item) => item.id === row.id) ? list.map((item) => item.id === row.id ? row : item) : [row, ...list];
+        const { authorizeUrl } = await availability.startDevTest({
+          additional: opts?.additional,
+          connectionId: opts?.connectionId,
         });
-        const installed = await availability.listPlugins().catch(() => null);
-        if (installed) setApiPlugins(installed);
+        window.location.assign(authorizeUrl);
         return;
       }
       throw new Error("Not available yet");
@@ -331,6 +331,7 @@ export function useIntegrations() {
     connect,
     disconnect,
     addPlugin,
+    customMcpServersEnabled,
     removePlugin,
     setEnabled,
     updateAccount,

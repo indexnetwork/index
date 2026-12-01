@@ -7,6 +7,8 @@ import { useBack } from "@/hooks/useBack";
 import { useCompact } from "@/hooks/useCompact";
 import { connectionCountLabel, pluginMatchesQuery, useIntegrations, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
 import { PluginRow } from "@/components/settings/PluginRows";
+import DevTestSetupDialog from "@/components/settings/DevTestSetupDialog";
+import CustomMcpDialog from "@/components/settings/CustomMcpDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import "@/styles/plain.css";
@@ -15,6 +17,9 @@ function IntegrationsCatalog() {
   const { success, error } = useNotifications();
   const integrations = useIntegrations();
   const [query, setQuery] = useState("");
+  const [setupPlugin, setSetupPlugin] = useState<IntegrationPlugin | null>(null);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [startingSetup, setStartingSetup] = useState(false);
   const normalized = query.trim().toLowerCase();
 
   const installed = useMemo(
@@ -48,8 +53,26 @@ function IntegrationsCatalog() {
   }
 
   function onAdd(plugin: IntegrationPlugin) {
+    if (plugin.id === "dev-test-calendar") {
+      setSetupPlugin(plugin);
+      return;
+    }
     integrations.addPlugin(plugin);
     success(`${plugin.name} plugin added`);
+  }
+
+  async function onConfirmDevTest() {
+    const plugin = setupPlugin;
+    if (!plugin) return;
+    const connector = plugin.connectors[0];
+    if (!connector) return;
+    setStartingSetup(true);
+    try {
+      await integrations.connect(connector);
+    } catch (err) {
+      error("Couldn't start the connection", err instanceof Error ? err.message : undefined);
+      setStartingSetup(false);
+    }
   }
 
   async function onRemove(plugin: IntegrationPlugin) {
@@ -163,6 +186,25 @@ function IntegrationsCatalog() {
         <h3 className="ig-sub">available plugins</h3>
         {list(available, normalized ? "no available plugins match that search." : "no other plugins available.")}
       </div>
+      {integrations.customMcpServersEnabled && !normalized && (
+        <div style={{ marginTop: 18 }}>
+          <button type="button" className="wb-btn" onClick={() => setCustomOpen(true)}>add a custom mcp server</button>
+        </div>
+      )}
+      {setupPlugin && (
+        <DevTestSetupDialog
+          plugin={setupPlugin}
+          busy={startingSetup || Boolean(integrations.starting)}
+          onConnect={() => void onConfirmDevTest()}
+          onCancel={() => setSetupPlugin(null)}
+        />
+      )}
+      {customOpen && (
+        <CustomMcpDialog
+          onClose={() => setCustomOpen(false)}
+          onComplete={() => { setCustomOpen(false); void integrations.reload(); }}
+        />
+      )}
     </>
   );
 }

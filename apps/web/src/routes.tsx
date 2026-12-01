@@ -217,6 +217,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/settings/integrations", () => import("@/app/settings/integrations/page")),
       },
       {
+        path: "/integrations/callback",
+        lazy: lazyRoute("/integrations/callback", () => import("@/app/integrations/callback/page")),
+      },
+      {
         path: "/settings/:tab",
         lazy: lazyRoute("/settings/:tab", () => import("@/app/settings/page")),
       },

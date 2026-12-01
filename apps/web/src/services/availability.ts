@@ -93,6 +93,23 @@ function pluginListQuery(opts?: CapabilityListOpts): string {
   return suffix ? `?${suffix}` : '';
 }
 
+export type CustomMcpToolMapping = {
+  capability: string;
+  tool: string;
+  args: Record<string, string>;
+  timezone?: string;
+  output?: { busyPath?: string };
+};
+
+export interface CustomMcpPending {
+  pendingId: string;
+  url?: string;
+  authType?: 'mcp_oauth' | 'api_key' | 'none';
+  name?: string;
+  tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
+  suggestions: CustomMcpToolMapping[];
+}
+
 export const createAvailabilityService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
   list: async (): Promise<PluginConnection[]> => {
     const response = await api.get<{ connections?: PluginConnection[] }>('/users/me/plugins/connections');
@@ -112,10 +129,13 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return response.connection;
   },
 
-  listCatalog: async (queryOrOpts?: string | CapabilityListOpts): Promise<CatalogPlugin[]> => {
+  listCatalog: async (queryOrOpts?: string | CapabilityListOpts): Promise<{ plugins: CatalogPlugin[]; customMcpServersEnabled: boolean }> => {
     const opts = typeof queryOrOpts === 'string' ? { query: queryOrOpts } : queryOrOpts;
-    const response = await api.get<{ plugins?: CatalogPlugin[] }>(`/integrations/plugins${pluginListQuery(opts)}`);
-    return Array.isArray(response.plugins) ? response.plugins : [];
+    const response = await api.get<{ plugins?: CatalogPlugin[]; customMcpServersEnabled?: boolean }>(`/integrations/plugins${pluginListQuery(opts)}`);
+    return {
+      plugins: Array.isArray(response.plugins) ? response.plugins : [],
+      customMcpServersEnabled: !!response.customMcpServersEnabled,
+    };
   },
 
   test: async (id: string, body?: { tool?: string; arguments?: Record<string, unknown> }): Promise<AvailabilityTestResult> => {
@@ -148,5 +168,29 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
 
   removePlugin: async (slug: string): Promise<void> => {
     await api.delete<void>(`/users/me/plugins/${slug}`);
+  },
+
+  startDevTest: async (opts?: { additional?: boolean; connectionId?: string }): Promise<{ authorizeUrl: string }> => {
+    return api.post<{ authorizeUrl: string }>('/users/me/plugins/dev-test-calendar/connections', opts ?? {});
+  },
+
+  probeCustomMcp: async (url: string): Promise<{ url: string; authType: 'mcp_oauth' | 'api_key' | 'none' }> => {
+    return api.post<{ url: string; authType: 'mcp_oauth' | 'api_key' | 'none' }>('/users/me/plugins/custom/probe', { url });
+  },
+
+  startCustomMcp: async (url: string): Promise<{ authorizeUrl: string }> => {
+    return api.post<{ authorizeUrl: string }>('/users/me/plugins/custom/start', { url });
+  },
+
+  startCustomMcpSecret: async (input: { url: string; apiKey?: string; authHeader?: string }): Promise<CustomMcpPending> => {
+    return api.post<CustomMcpPending>('/users/me/plugins/custom/secret', input);
+  },
+
+  getCustomMcpPending: async (pendingId: string): Promise<CustomMcpPending> => {
+    return api.get<CustomMcpPending>(`/users/me/plugins/custom/pending/${pendingId}`);
+  },
+
+  completeCustomMcp: async (input: { pendingId: string; name?: string; mappings: CustomMcpToolMapping[] }): Promise<{ plugin: UserPlugin }> => {
+    return api.post<{ plugin: UserPlugin }>('/users/me/plugins/custom/complete', input);
   },
 });
