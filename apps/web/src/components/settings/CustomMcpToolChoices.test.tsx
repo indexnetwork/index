@@ -21,6 +21,12 @@ describe("CustomMcpToolChoices", () => {
     expect(screen.getByText("list_events")).toBeInTheDocument();
     expect(screen.getByText("List calendar events")).toBeInTheDocument();
     expect(screen.getByText("ping")).toBeInTheDocument();
+    const row = screen.getByText("list_events").closest("label");
+    expect(row).not.toBeNull();
+    const name = screen.getByText("list_events");
+    const box = row!.querySelector("input[type='checkbox']");
+    expect(box).not.toBeNull();
+    expect(Boolean(name.compareDocumentPosition(box!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   test("the single toggle selects none, then all", () => {

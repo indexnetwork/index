@@ -33,15 +33,15 @@ export function CustomMcpToolChoices({
           const desc = tool.description?.trim();
           return (
             <label key={tool.name} className="ig-tool-opt">
+              <span className="ig-tool-opt-text">
+                <span className="ig-tool-opt-name">{tool.name}</span>
+                {desc ? <span className="ig-tool-opt-desc">{desc}</span> : null}
+              </span>
               <input
                 type="checkbox"
                 checked={on}
                 onChange={(event) => toggle(tool.name, event.target.checked)}
               />
-              <span className="ig-tool-opt-text">
-                <span className="ig-tool-opt-name">{tool.name}</span>
-                {desc ? <span className="ig-tool-opt-desc">{desc}</span> : null}
-              </span>
             </label>
           );
         })}

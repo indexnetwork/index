@@ -3783,6 +3783,10 @@ a.wb-btn {
 }
 .ig-tool-list {
   margin: 0;
+  max-height: min(280px, 40vh);
+  overflow: auto;
+  border: 1px solid #e6e6e6;
+  border-radius: 3px;
 }
 .ig-tool-foot {
   display: flex;
@@ -3799,9 +3803,10 @@ a.wb-btn {
 .ig-tool-opt {
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 10px;
   margin: 0;
-  padding: 8px 0;
+  padding: 8px 12px;
   cursor: pointer;
 }
 .ig-tool-opt + .ig-tool-opt {
