@@ -11,8 +11,6 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import "@/styles/plain.css";
 
-type Filter = "all" | "installed" | "available";
-
 function matchesQuery(plugin: IntegrationPlugin, query: string): boolean {
   if (!query) return true;
   const haystack = [
@@ -27,7 +25,6 @@ function IntegrationsCatalog() {
   const { success, error } = useNotifications();
   const integrations = useIntegrations();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
   const normalized = query.trim().toLowerCase();
 
   const installed = useMemo(
@@ -134,35 +131,17 @@ function IntegrationsCatalog() {
             autoComplete="off"
           />
         </label>
-        <div className="ig-filters" role="tablist" aria-label="filter plugins">
-          {(["all", "installed", "available"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              role="tab"
-              aria-selected={filter === item}
-              className={filter === item ? "on" : undefined}
-              onClick={() => setFilter(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
       </div>
 
       <h2 className="st-h">plugins</h2>
-      {(filter === "all" || filter === "installed") && (
-        <div>
-          <h3 className="ig-sub">installed</h3>
-          {list(installed, normalized ? "no installed plugins match that search." : "no plugins installed yet.")}
-        </div>
-      )}
-      {(filter === "all" || filter === "available") && (
-        <div>
-          <h3 className="ig-sub">available</h3>
-          {list(available, normalized ? "no available plugins match that search." : "no other plugins available.")}
-        </div>
-      )}
+      <div>
+        <h3 className="ig-sub">installed</h3>
+        {list(installed, normalized ? "no installed plugins match that search." : "no plugins installed yet.")}
+      </div>
+      <div>
+        <h3 className="ig-sub">available</h3>
+        {list(available, normalized ? "no available plugins match that search." : "no other plugins available.")}
+      </div>
     </>
   );
 }
