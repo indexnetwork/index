@@ -3725,6 +3725,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'catalog'"
+        },
+        "custom_manifest": {
+          "name": "custom_manifest",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "settings": {
           "name": "settings",
           "type": "jsonb",
@@ -3810,7 +3823,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "user_plugins_source_check": {
+          "name": "user_plugins_source_check",
+          "value": "\"source\" in ('catalog', 'custom')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.user_socials": {

@@ -26,7 +26,7 @@ import { EventsController } from './controllers/events.controller';
 import { AgentController } from './controllers/agent.controller';
 import { PersonalAgentController } from './controllers/personal-agent.controller';
 import { IntroducerController } from './controllers/introducer.controller';
-import { AvailabilityConnectionController } from './controllers/availability-connection.controller';
+import { UserPluginConnectionsController } from './controllers/user-plugin-connections.controller';
 import { GoogleAvailabilityController } from './controllers/google-availability.controller';
 import { UserPluginsController } from './controllers/user-plugins.controller';
 import { IntegrationsCatalogController } from './controllers/integrations-catalog.controller';
@@ -112,7 +112,7 @@ controllerInstances.set(EventsController, new EventsController(conversationServi
 controllerInstances.set(PersonalAgentController, new PersonalAgentController(conversationService));
 controllerInstances.set(AgentController, new AgentController());
 controllerInstances.set(IntroducerController, new IntroducerController());
-controllerInstances.set(AvailabilityConnectionController, new AvailabilityConnectionController());
+controllerInstances.set(UserPluginConnectionsController, new UserPluginConnectionsController());
 controllerInstances.set(GoogleAvailabilityController, new GoogleAvailabilityController());
 controllerInstances.set(UserPluginsController, new UserPluginsController());
 controllerInstances.set(IntegrationsCatalogController, new IntegrationsCatalogController());

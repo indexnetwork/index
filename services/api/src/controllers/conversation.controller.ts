@@ -4,7 +4,7 @@ import { AuthGuard, isSessionAuthenticated, type AuthenticatedUser } from '../gu
 import { RuntimeConflictError } from '../lib/agent/runtime-errors';
 import { Controller, Get, Post, Patch, Delete, UseGuards } from '../lib/router/router.decorators';
 import { log } from '../lib/log';
-import { AvailabilityConnectionError, availabilityConnectionService } from '../services/availability-connection.service';
+import { UserPluginError, userPluginService } from '../services/user-plugin.service';
 import { agentService } from '../services/agent.service';
 import { AGENT_DM_ID, AgentConversationError, ConversationService, type PrincipalMessage } from '../services/conversation.service';
 
@@ -283,14 +283,14 @@ export class ConversationController {
     }
 
     try {
-      const suggestion = await availabilityConnectionService.suggestSlots(user.id);
+      const suggestion = await userPluginService.suggestSlots(user.id);
       return Response.json({
         slots: suggestion.slots,
         timeZone: suggestion.timeZone,
         text: suggestion.text,
       });
     } catch (err: unknown) {
-      if (err instanceof AvailabilityConnectionError) {
+      if (err instanceof UserPluginError) {
         return Response.json({ error: err.message, code: err.status === 409 ? 'no_connection' : 'availability_error' }, { status: err.status });
       }
       const message = err instanceof Error ? err.message : String(err);

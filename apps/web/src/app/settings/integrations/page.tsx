@@ -156,11 +156,11 @@ function IntegrationsCatalog() {
 
       <h2 className="st-h">plugins</h2>
       <div>
-        <h3 className="ig-sub">installed</h3>
+        <h3 className="ig-sub">installed plugins</h3>
         {list(installed, normalized ? "no installed plugins match that search." : "no plugins installed yet.")}
       </div>
       <div>
-        <h3 className="ig-sub">available</h3>
+        <h3 className="ig-sub">available plugins</h3>
         {list(available, normalized ? "no available plugins match that search." : "no other plugins available.")}
       </div>
     </>

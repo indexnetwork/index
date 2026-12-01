@@ -1,28 +1,23 @@
 import { randomUUID } from 'node:crypto';
 
-import { getConnectorManifest, getPluginManifest, isPluginSlug, type PluginSlug } from '@indexnetwork/protocol';
+import { connectorHasCapability, customManifestHasCapability, getConnectorManifest, getPluginManifest, isPluginSlug, isUserPluginSlug, pluginMatchesCapabilities, type PluginSlug } from '@indexnetwork/protocol';
 
 import { isCatalogPluginEnabled, isDevTestVisible } from '../lib/plugins/registry';
 import { DEV_TEST_CONNECTOR_ID, DEV_TEST_PLACEHOLDER_SECRET, DEV_TEST_PLUGIN_SLUG, DEV_TEST_PROVIDER_ACCOUNT, devTestAccountEmail, isDevTestCalendar, queryDevTestFreeBusy } from '../lib/availability/dev-test-calendar';
 
 import { and, db, eq, schema } from '../adapters/database.shared';
 import { accessTokenFromRefresh, buildGoogleAuthorizeUrl, exchangeAuthorizationCode, googleCalendarConfigured, newCodeVerifier, newOAuthState, queryPrimaryFreeBusy, revokeGoogleToken } from '../lib/availability/google-oauth';
-import { callMcpTool, listMcpTools, pickAvailabilityTool, type McpTool } from '../lib/availability/mcp-client';
 import { slotsFromAvailability, suggestedTimesText, type AvailabilitySlot } from '../lib/availability/slots';
 import { decryptSecret, encryptSecret } from '../lib/availability/token-crypto';
 import { log } from '../lib/log';
-import type { UserPlugin, UserPluginConnection, UserPluginConnectionSettings, UserPluginConnectionStatus } from '../schemas/database.schema';
+import type { UserPlugin, UserPluginConnection, UserPluginConnectionSettings, UserPluginConnectionStatus, UserPluginCustomManifest } from '../schemas/database.schema';
 
-const logger = log.service.from('AvailabilityConnection');
+const logger = log.service.from('UserPlugin');
 
 const DEFAULT_CONSENT_SCOPE = 'read_freebusy';
 const DEFAULT_PROVIDER_ACCOUNT = 'primary';
 const GOOGLE_PLUGIN_SLUG = 'google-calendar';
 const GOOGLE_CONNECTOR_ID = 'google-calendar';
-/** Reserved slug for MCP calendar connections created by the existing connect_calendar tool. Not in the public catalog. */
-const MCP_PLUGIN_SLUG = 'mcp';
-const MCP_CONNECTOR_ID = 'mcp';
-
 const GOOGLE_STATE_PREFIX = 'gcal-oauth:';
 const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
 
@@ -43,11 +38,10 @@ function availabilityWindow(window?: { start?: string; end?: string }): { start:
   return { start: String(args.start), end: String(args.end) };
 }
 
-function publisherProvider(pluginSlug: string): AvailabilityConnectionProvider {
+function publisherProvider(pluginSlug: string): PluginConnectionProvider {
   if (pluginSlug === GOOGLE_PLUGIN_SLUG) return 'google';
   if (pluginSlug === 'cal-com') return 'cal.com';
   if (pluginSlug === 'calendly') return 'calendly';
-  if (pluginSlug === MCP_PLUGIN_SLUG) return 'mcp';
   return 'other';
 }
 
@@ -56,7 +50,7 @@ function displayName(pluginSlug: string, settings: UserPluginConnectionSettings 
   return getPluginManifest(pluginSlug)?.name ?? pluginSlug;
 }
 
-function connectorKind(pluginSlug: string, connectorId: string): AvailabilityConnectionKind {
+function connectorKind(pluginSlug: string, connectorId: string): PluginConnectionKind {
   const fromCatalog = getConnectorManifest(pluginSlug, connectorId)?.kind;
   if (fromCatalog) return fromCatalog;
   return 'readable_calendar';
@@ -105,17 +99,17 @@ async function consumeGoogleOAuthState(state: string): Promise<GoogleOAuthStateV
   }
 }
 
-export class AvailabilityConnectionError extends Error {
+export class UserPluginError extends Error {
   constructor(message: string, readonly status = 400) {
     super(message);
-    this.name = 'AvailabilityConnectionError';
+    this.name = 'UserPluginError';
   }
 }
 
-export type AvailabilityConnectionKind = 'readable_calendar' | 'booking_link' | 'oauth';
-export type AvailabilityConnectionProvider = 'google' | 'ics' | 'caldav' | 'calendly' | 'cal.com' | 'mcp' | 'other';
+export type PluginConnectionKind = 'readable_calendar' | 'booking_link' | 'oauth';
+export type PluginConnectionProvider = 'google' | 'ics' | 'caldav' | 'calendly' | 'cal.com' | 'mcp' | 'other';
 
-export interface AvailabilityConnectionPublic {
+export interface PluginConnectionPublic {
   id: string;
   userId: string;
   pluginSlug: string;
@@ -123,8 +117,8 @@ export interface AvailabilityConnectionPublic {
   accountEmail: string | null;
   providerAccountId: string;
   name: string;
-  kind: AvailabilityConnectionKind;
-  provider: AvailabilityConnectionProvider;
+  kind: PluginConnectionKind;
+  provider: PluginConnectionProvider;
   status: UserPluginConnectionStatus;
   consentScope: string;
   consentGrantedAt: string | null;
@@ -142,30 +136,21 @@ export interface UserPluginPublic {
   id: string;
   userId: string;
   slug: string;
+  source: 'catalog' | 'custom';
+  customManifest: UserPluginCustomManifest | null;
   enabled: boolean;
   settings: Record<string, unknown>;
   addedAt: string;
   updatedAt: string;
-  connections: AvailabilityConnectionPublic[];
+  connections: PluginConnectionPublic[];
 }
 
-export interface CreateAvailabilityConnectionInput {
-  name?: string;
-  kind?: AvailabilityConnectionKind;
-  provider?: AvailabilityConnectionProvider;
-  endpointUrl: string;
-  authHeader?: string | null;
-  authToken?: string | null;
-  consentScope?: string;
-  consent: boolean;
-}
-
-export interface TestAvailabilityConnectionInput {
+export interface TestPluginConnectionInput {
   tool?: string;
   arguments?: Record<string, unknown>;
 }
 
-function toPublic(row: ConnectionRow, pluginSlug: string): AvailabilityConnectionPublic {
+function toPublic(row: ConnectionRow, pluginSlug: string): PluginConnectionPublic {
   const settings = settingsOf(row);
   return {
     id: row.id,
@@ -196,6 +181,8 @@ function toPluginPublic(plugin: PluginRow, connections: ConnectionRow[]): UserPl
     id: plugin.id,
     userId: plugin.userId,
     slug: plugin.pluginSlug,
+    source: plugin.source,
+    customManifest: plugin.customManifest ?? null,
     enabled: plugin.enabled,
     settings: plugin.settings ?? {},
     addedAt: plugin.addedAt.toISOString(),
@@ -207,28 +194,19 @@ function toPluginPublic(plugin: PluginRow, connections: ConnectionRow[]): UserPl
   };
 }
 
-function assertUrl(value: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new AvailabilityConnectionError('endpointUrl must be a valid URL');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new AvailabilityConnectionError('endpointUrl must be http or https');
-  }
-  return parsed.toString().replace(/\/$/, '') === value.trim().replace(/\/$/, '')
-    ? value.trim()
-    : parsed.toString();
+
+function assertCatalogSlug(slug: string): PluginSlug {
+  if (isPluginSlug(slug)) return slug;
+  throw new UserPluginError('Unknown plugin.');
 }
 
-function assertPluginSlug(slug: string): string {
-  if (isPluginSlug(slug) || slug === MCP_PLUGIN_SLUG) return slug;
-  throw new AvailabilityConnectionError('Unknown plugin.');
+function assertUserPluginSlug(slug: string): string {
+  if (isUserPluginSlug(slug)) return slug;
+  throw new UserPluginError('Unknown plugin.');
 }
 
 async function upsertUserPlugin(userId: string, pluginSlug: string): Promise<PluginRow> {
-  assertPluginSlug(pluginSlug);
+  assertCatalogSlug(pluginSlug);
   const [existing] = await db
     .select()
     .from(schema.userPlugins)
@@ -241,6 +219,8 @@ async function upsertUserPlugin(userId: string, pluginSlug: string): Promise<Plu
     .values({
       userId,
       pluginSlug,
+      source: 'catalog',
+      customManifest: null,
       settings: {},
       enabled: true,
       addedAt: now,
@@ -254,7 +234,7 @@ async function upsertUserPlugin(userId: string, pluginSlug: string): Promise<Plu
     .from(schema.userPlugins)
     .where(and(eq(schema.userPlugins.userId, userId), eq(schema.userPlugins.pluginSlug, pluginSlug)))
     .limit(1);
-  if (!again) throw new AvailabilityConnectionError('Could not add plugin', 500);
+  if (!again) throw new UserPluginError('Could not add plugin', 500);
   return again;
 }
 
@@ -267,15 +247,41 @@ async function connectionsForUser(userId: string): Promise<Array<{ connection: C
   return rows;
 }
 
-export const availabilityConnectionService = {
-  async list(userId: string): Promise<AvailabilityConnectionPublic[]> {
+
+function pluginRowMatchesCapabilities(plugin: PluginRow, capabilities: string[], match: 'any' | 'all' = 'any'): boolean {
+  if (capabilities.length === 0) return true;
+  if (plugin.source === 'custom') {
+    const listed = plugin.customManifest?.capabilities ?? [];
+    return match === 'all'
+      ? capabilities.every((capability) => listed.includes(capability))
+      : capabilities.some((capability) => listed.includes(capability));
+  }
+  const manifest = getPluginManifest(plugin.pluginSlug);
+  return manifest ? pluginMatchesCapabilities(manifest, capabilities, match) : false;
+}
+
+function connectionOffersAvailability(plugin: PluginRow, connection: ConnectionRow): boolean {
+  if (plugin.source === 'custom') {
+    return customManifestHasCapability(plugin.customManifest, 'availability');
+  }
+  return connectorHasCapability(plugin.pluginSlug, connection.connectorId, 'availability');
+}
+
+function availabilityAdapter(connectorId: string): 'google' | 'dev-test' | null {
+  if (connectorId === GOOGLE_CONNECTOR_ID) return 'google';
+  if (connectorId === DEV_TEST_CONNECTOR_ID) return 'dev-test';
+  return null;
+}
+
+export const userPluginService = {
+  async list(userId: string): Promise<PluginConnectionPublic[]> {
     const rows = await connectionsForUser(userId);
     return rows
       .sort((a, b) => b.connection.createdAt.getTime() - a.connection.createdAt.getTime())
       .map(({ connection, plugin }) => toPublic(connection, plugin.pluginSlug));
   },
 
-  async listPlugins(userId: string): Promise<UserPluginPublic[]> {
+  async listPlugins(userId: string, opts?: { capabilities?: string[]; match?: 'any' | 'all' }): Promise<UserPluginPublic[]> {
     const plugins = await db.select().from(schema.userPlugins).where(eq(schema.userPlugins.userId, userId));
     const connections = await db.select().from(schema.userPluginConnections).where(eq(schema.userPluginConnections.userId, userId));
     const byPlugin = new Map<string, ConnectionRow[]>();
@@ -286,12 +292,13 @@ export const availabilityConnectionService = {
     }
     return plugins
       .sort((a, b) => b.addedAt.getTime() - a.addedAt.getTime())
+      .filter((plugin) => pluginRowMatchesCapabilities(plugin, opts?.capabilities ?? [], opts?.match ?? 'any'))
       .map((plugin) => toPluginPublic(plugin, byPlugin.get(plugin.id) ?? []));
   },
 
   async addPlugin(userId: string, slug: string): Promise<UserPluginPublic> {
     if (!isCatalogPluginEnabled(slug)) {
-      throw new AvailabilityConnectionError('This plugin is not available.', 404);
+      throw new UserPluginError('This plugin is not available.', 404);
     }
     const plugin = await upsertUserPlugin(userId, slug);
     const connections = await db
@@ -303,14 +310,14 @@ export const availabilityConnectionService = {
   },
 
   async setPluginEnabled(userId: string, slug: string, enabled: boolean): Promise<UserPluginPublic> {
-    assertPluginSlug(slug);
+    assertUserPluginSlug(slug);
     const now = new Date();
     const [row] = await db
       .update(schema.userPlugins)
       .set({ enabled, updatedAt: now })
       .where(and(eq(schema.userPlugins.userId, userId), eq(schema.userPlugins.pluginSlug, slug)))
       .returning();
-    if (!row) throw new AvailabilityConnectionError('Plugin not found', 404);
+    if (!row) throw new UserPluginError('Plugin not found', 404);
     const connections = await db
       .select()
       .from(schema.userPluginConnections)
@@ -319,7 +326,7 @@ export const availabilityConnectionService = {
   },
 
   async removePlugin(userId: string, slug: string): Promise<void> {
-    assertPluginSlug(slug);
+    assertUserPluginSlug(slug);
     const [plugin] = await db
       .select()
       .from(schema.userPlugins)
@@ -343,41 +350,6 @@ export const availabilityConnectionService = {
     logger.info('Removed plugin', { userId, slug, id: plugin.id });
   },
 
-  async create(userId: string, input: CreateAvailabilityConnectionInput): Promise<AvailabilityConnectionPublic> {
-    if (input.consent !== true) {
-      throw new AvailabilityConnectionError('Consent is required to delegate availability access.');
-    }
-    const endpointUrl = assertUrl(input.endpointUrl);
-    const consentScope = (input.consentScope?.trim() || DEFAULT_CONSENT_SCOPE);
-    const name = (input.name?.trim() || `${input.provider ?? 'mcp'} availability`);
-    const plugin = await upsertUserPlugin(userId, MCP_PLUGIN_SLUG);
-    const now = new Date();
-    const [row] = await db
-      .insert(schema.userPluginConnections)
-      .values({
-        userId,
-        userPluginId: plugin.id,
-        connectorId: MCP_CONNECTOR_ID,
-        providerAccountId: endpointUrl,
-        accountEmail: null,
-        credentials: input.authToken?.trim() ? encryptSecret(input.authToken.trim()) : null,
-        scopes: [consentScope],
-        settings: {
-          name,
-          endpointUrl,
-          authHeader: input.authHeader?.trim() || null,
-          consentScope,
-        },
-        status: 'pending',
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
-    if (!row) throw new AvailabilityConnectionError('Could not create connection', 500);
-    logger.info('Created availability connection', { userId, id: row.id, provider: 'mcp' });
-    return toPublic(row, plugin.pluginSlug);
-  },
-
   async getOwned(userId: string, id: string): Promise<{ connection: ConnectionRow; plugin: PluginRow }> {
     const [row] = await db
       .select({ connection: schema.userPluginConnections, plugin: schema.userPlugins })
@@ -385,7 +357,7 @@ export const availabilityConnectionService = {
       .innerJoin(schema.userPlugins, eq(schema.userPluginConnections.userPluginId, schema.userPlugins.id))
       .where(and(eq(schema.userPluginConnections.id, id), eq(schema.userPluginConnections.userId, userId)))
       .limit(1);
-    if (!row) throw new AvailabilityConnectionError('Connection not found', 404);
+    if (!row) throw new UserPluginError('Connection not found', 404);
     return row;
   },
 
@@ -404,7 +376,7 @@ export const availabilityConnectionService = {
     logger.info('Deleted availability connection', { userId, id });
   },
 
-  async completeGoogleOAuth(userId: string, refreshToken: string, opts: Omit<GoogleOAuthStateValue, 'userId' | 'verifier'> = {}): Promise<AvailabilityConnectionPublic> {
+  async completeGoogleOAuth(userId: string, refreshToken: string, opts: Omit<GoogleOAuthStateValue, 'userId' | 'verifier'> = {}): Promise<PluginConnectionPublic> {
     const plugin = await upsertUserPlugin(userId, GOOGLE_PLUGIN_SLUG);
     const now = new Date();
     const credentials = encryptSecret(refreshToken);
@@ -430,7 +402,7 @@ export const availabilityConnectionService = {
         })
         .where(eq(schema.userPluginConnections.id, owned.connection.id))
         .returning();
-      if (!row) throw new AvailabilityConnectionError('Could not update Google Calendar connection', 500);
+      if (!row) throw new UserPluginError('Could not update Google Calendar connection', 500);
       logger.info('Reauthorized Google Calendar connection', { userId, id: row.id });
       return toPublic(row, plugin.pluginSlug);
     }
@@ -459,7 +431,7 @@ export const availabilityConnectionService = {
         })
         .where(eq(schema.userPluginConnections.id, existing.id))
         .returning();
-      if (!row) throw new AvailabilityConnectionError('Could not update Google Calendar connection', 500);
+      if (!row) throw new UserPluginError('Could not update Google Calendar connection', 500);
       logger.info('Updated Google Calendar connection', { userId, id: row.id });
       return toPublic(row, plugin.pluginSlug);
     }
@@ -480,17 +452,17 @@ export const availabilityConnectionService = {
         updatedAt: now,
       })
       .returning();
-    if (!row) throw new AvailabilityConnectionError('Could not create Google Calendar connection', 500);
+    if (!row) throw new UserPluginError('Could not create Google Calendar connection', 500);
     logger.info('Created Google Calendar connection', { userId, id: row.id });
     return toPublic(row, plugin.pluginSlug);
   },
 
   async startGoogleAuthorization(userId: string, opts: { connectionId?: string; additional?: boolean } = {}): Promise<{ authorizeUrl: string }> {
     if (!googleCalendarConfigured()) {
-      throw new AvailabilityConnectionError('Google Calendar is not configured on this server.', 503);
+      throw new UserPluginError('Google Calendar is not configured on this server.', 503);
     }
     if (!isCatalogPluginEnabled(GOOGLE_PLUGIN_SLUG)) {
-      throw new AvailabilityConnectionError('This plugin is not available.', 404);
+      throw new UserPluginError('This plugin is not available.', 404);
     }
     if (opts.connectionId) {
       await this.getOwned(userId, opts.connectionId);
@@ -506,10 +478,10 @@ export const availabilityConnectionService = {
     return { authorizeUrl: buildGoogleAuthorizeUrl(state, verifier) };
   },
 
-  async finishGoogleAuthorization(code: string, state: string): Promise<AvailabilityConnectionPublic> {
+  async finishGoogleAuthorization(code: string, state: string): Promise<PluginConnectionPublic> {
     const stored = await consumeGoogleOAuthState(state);
     if (!stored) {
-      throw new AvailabilityConnectionError('Authorization state was missing or expired', 400);
+      throw new UserPluginError('Authorization state was missing or expired', 400);
     }
     const { refreshToken } = await exchangeAuthorizationCode(code, stored.verifier);
     return this.completeGoogleOAuth(stored.userId, refreshToken, {
@@ -519,16 +491,16 @@ export const availabilityConnectionService = {
     });
   },
 
-  async connectDevTest(userId: string, opts: { additional?: boolean; connectionId?: string } = {}): Promise<AvailabilityConnectionPublic> {
+  async connectDevTest(userId: string, opts: { additional?: boolean; connectionId?: string } = {}): Promise<PluginConnectionPublic> {
     if (!isDevTestVisible()) {
-      throw new AvailabilityConnectionError('This plugin is not available in this environment.', 404);
+      throw new UserPluginError('This plugin is not available in this environment.', 404);
     }
     const plugin = await upsertUserPlugin(userId, DEV_TEST_PLUGIN_SLUG);
     const now = new Date();
     if (opts.connectionId) {
       const owned = await this.getOwned(userId, opts.connectionId);
       if (!isDevTestCalendar(owned.plugin.pluginSlug, owned.connection.connectorId)) {
-        throw new AvailabilityConnectionError('Connection not found', 404);
+        throw new UserPluginError('Connection not found', 404);
       }
       const [row] = await db
         .update(schema.userPluginConnections)
@@ -539,7 +511,7 @@ export const availabilityConnectionService = {
         })
         .where(eq(schema.userPluginConnections.id, owned.connection.id))
         .returning();
-      if (!row) throw new AvailabilityConnectionError('Could not update Dev Test Calendar connection', 500);
+      if (!row) throw new UserPluginError('Could not update Dev Test Calendar connection', 500);
       return toPublic(row, plugin.pluginSlug);
     }
 
@@ -576,14 +548,14 @@ export const availabilityConnectionService = {
         updatedAt: now,
       })
       .returning();
-    if (!row) throw new AvailabilityConnectionError('Could not create Dev Test Calendar connection', 500);
+    if (!row) throw new UserPluginError('Could not create Dev Test Calendar connection', 500);
     logger.info('Created Dev Test Calendar connection', { userId, id: row.id });
     return toPublic(row, plugin.pluginSlug);
   },
 
-  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string }): Promise<AvailabilityConnectionPublic> {
+  async updateConnectionSettings(userId: string, id: string, input: { availability?: boolean; name?: string }): Promise<PluginConnectionPublic> {
     if (input.availability === undefined && input.name === undefined) {
-      throw new AvailabilityConnectionError('No settings to update.');
+      throw new UserPluginError('No settings to update.');
     }
     const { connection, plugin } = await this.getOwned(userId, id);
     const settings: UserPluginConnectionSettings = { ...settingsOf(connection) };
@@ -598,14 +570,14 @@ export const availabilityConnectionService = {
       .set({ settings, updatedAt: new Date() })
       .where(and(eq(schema.userPluginConnections.id, connection.id), eq(schema.userPluginConnections.userId, userId)))
       .returning();
-    if (!row) throw new AvailabilityConnectionError('Could not update connection settings', 500);
+    if (!row) throw new UserPluginError('Could not update connection settings', 500);
     return toPublic(row, plugin.pluginSlug);
   },
 
-  async test(userId: string, id: string, input: TestAvailabilityConnectionInput = {}) {
-    const { connection, plugin } = await this.getOwned(userId, id);
+  async test(userId: string, id: string, _input: TestPluginConnectionInput = {}) {
+    const { connection } = await this.getOwned(userId, id);
     try {
-      if (isGoogleCalendar(plugin.pluginSlug, connection.connectorId)) {
+      if (availabilityAdapter(connection.connectorId) === 'google') {
         await this.readGoogleAvailability(connection, defaultAvailabilityArgs());
         await this.markStatus(connection.id, 'connected', null);
         return {
@@ -614,7 +586,7 @@ export const availabilityConnectionService = {
           call: { tool: 'freebusy.query', isError: false, text: 'Free/busy query succeeded. Times were not stored.', raw: null },
         };
       }
-      if (isDevTestCalendar(plugin.pluginSlug, connection.connectorId)) {
+      if (availabilityAdapter(connection.connectorId) === 'dev-test') {
         queryDevTestFreeBusy(availabilityWindow());
         await this.markStatus(connection.id, 'connected', null);
         return {
@@ -623,27 +595,11 @@ export const availabilityConnectionService = {
           call: { tool: 'dev-test.freebusy', isError: false, text: 'Dev test free/busy query succeeded. Times were not stored.', raw: null },
         };
       }
-      const settings = settingsOf(connection);
-      if (!settings.endpointUrl) {
-        throw new AvailabilityConnectionError('This connection has no endpoint to test.', 400);
-      }
-      const token = connection.credentials ? decryptSecret(connection.credentials) : null;
-      const auth = { header: settings.authHeader ?? null, token };
-      const { tools, session } = await listMcpTools(settings.endpointUrl, auth);
-      const toolName = pickAvailabilityTool(tools, input.tool);
-      let call: { tool: string; isError: boolean; text: string; raw: unknown } | null = null;
-      if (toolName) {
-        const args = input.arguments ?? defaultAvailabilityArgs();
-        const result = await callMcpTool(settings.endpointUrl, auth, toolName, args, session);
-        call = { tool: toolName, isError: !!result.isError, text: result.text, raw: result.raw };
-        if (result.isError) throw new AvailabilityConnectionError('The calendar MCP tool failed.', 502);
-      }
-      await this.markStatus(connection.id, 'connected', null);
-      return { connection: await this.publicById(connection.id), tools, call };
+      throw new UserPluginError('This connection cannot be tested.', 400);
     } catch (err) {
       await this.markStatus(connection.id, 'error', sanitizedConnectionError(err));
-      if (err instanceof AvailabilityConnectionError) throw err;
-      throw new AvailabilityConnectionError('The calendar could not be reached or tested.', 502);
+      if (err instanceof UserPluginError) throw err;
+      throw new UserPluginError('The calendar could not be reached or tested.', 502);
     }
   },
 
@@ -653,12 +609,14 @@ export const availabilityConnectionService = {
       plugin.enabled
       && settingsOf(connection).availability !== false
       && (connection.status === 'connected' || connection.status === 'pending')
+      && connectionOffersAvailability(plugin, connection)
     ));
     const results = [];
     for (const { connection, plugin } of connected) {
-      const name = displayName(plugin.pluginSlug, settingsOf(connection));
+      const name = plugin.customManifest?.name?.trim() || displayName(plugin.pluginSlug, settingsOf(connection));
       try {
-        if (isGoogleCalendar(plugin.pluginSlug, connection.connectorId)) {
+        const adapter = availabilityAdapter(connection.connectorId);
+        if (adapter === 'google') {
           const data = await this.readGoogleAvailability(connection, defaultAvailabilityArgs(window));
           results.push({
             connectionId: connection.id,
@@ -670,7 +628,7 @@ export const availabilityConnectionService = {
           });
           continue;
         }
-        if (isDevTestCalendar(plugin.pluginSlug, connection.connectorId)) {
+        if (adapter === 'dev-test') {
           const range = availabilityWindow(window);
           results.push({
             connectionId: connection.id,
@@ -682,28 +640,6 @@ export const availabilityConnectionService = {
           });
           continue;
         }
-        const settings = settingsOf(connection);
-        if (!settings.endpointUrl) {
-          results.push({ connectionId: connection.id, name, error: 'This connection has no endpoint to read.' });
-          continue;
-        }
-        const token = connection.credentials ? decryptSecret(connection.credentials) : null;
-        const auth = { header: settings.authHeader ?? null, token };
-        const { tools, session } = await listMcpTools(settings.endpointUrl, auth);
-        const toolName = pickAvailabilityTool(tools);
-        if (!toolName) {
-          results.push({ connectionId: connection.id, name, error: 'No tools on this MCP server' });
-          continue;
-        }
-        const result = await callMcpTool(settings.endpointUrl, auth, toolName, defaultAvailabilityArgs(window), session);
-        results.push({
-          connectionId: connection.id,
-          name,
-          provider: publisherProvider(plugin.pluginSlug),
-          tool: toolName,
-          isError: !!result.isError,
-          data: parseMaybeJson(result.text),
-        });
       } catch {
         results.push({
           connectionId: connection.id,
@@ -715,23 +651,23 @@ export const availabilityConnectionService = {
     return { consentScope: 'read_freebusy', connections: results };
   },
 
-  async publicById(id: string): Promise<AvailabilityConnectionPublic> {
+  async publicById(id: string): Promise<PluginConnectionPublic> {
     const [row] = await db
       .select({ connection: schema.userPluginConnections, plugin: schema.userPlugins })
       .from(schema.userPluginConnections)
       .innerJoin(schema.userPlugins, eq(schema.userPluginConnections.userPluginId, schema.userPlugins.id))
       .where(eq(schema.userPluginConnections.id, id))
       .limit(1);
-    if (!row) throw new AvailabilityConnectionError('Connection not found', 404);
+    if (!row) throw new UserPluginError('Connection not found', 404);
     return toPublic(row.connection, row.plugin.pluginSlug);
   },
 
   async readGoogleAvailability(row: ConnectionRow, window: Record<string, unknown>) {
     if (!googleCalendarConfigured()) {
-      throw new AvailabilityConnectionError('Google Calendar is not configured on this server.', 503);
+      throw new UserPluginError('Google Calendar is not configured on this server.', 503);
     }
     if (!row.credentials) {
-      throw new AvailabilityConnectionError('Google Calendar is not connected.', 409);
+      throw new UserPluginError('Google Calendar is not connected.', 409);
     }
     const accessToken = await accessTokenFromRefresh(decryptSecret(row.credentials));
     const range = availabilityWindow({ start: window.start as string | undefined, end: window.end as string | undefined });
@@ -768,7 +704,7 @@ export const availabilityConnectionService = {
       .filter((item) => !('error' in item && item.error))
       .map((item) => item.name);
     if (connectionNames.length === 0) {
-      throw new AvailabilityConnectionError('Connect a calendar first to suggest times.', 409);
+      throw new UserPluginError('Connect a calendar first to suggest times.', 409);
     }
     return { slots, timeZone, text: suggestedTimesText(slots), connectionNames };
   },
@@ -780,12 +716,3 @@ export function defaultAvailabilityArgs(window?: { start?: string; end?: string 
   return { start, end, timeMin: start, timeMax: end };
 }
 
-function parseMaybeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
-export type { McpTool, PluginSlug };

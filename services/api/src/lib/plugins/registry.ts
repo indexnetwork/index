@@ -46,8 +46,12 @@ export function pluginConnectability(slug: string): Pick<CatalogPlugin, 'connect
   return { connectable: false, reason: 'oauth_unavailable' };
 }
 
-export function catalogPlugins(query?: string): CatalogPlugin[] {
-  return listEnabledPluginManifests(process.env.ENABLED_PLUGINS, query, { production: isProductionLike() }).map((plugin) => ({
+export function catalogPlugins(query?: string, opts?: { capabilities?: string[]; match?: 'any' | 'all' }): CatalogPlugin[] {
+  return listEnabledPluginManifests(process.env.ENABLED_PLUGINS, query, {
+    production: isProductionLike(),
+    capabilities: opts?.capabilities,
+    match: opts?.match,
+  }).map((plugin) => ({
     ...plugin,
     ...pluginConnectability(plugin.slug),
   }));

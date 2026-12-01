@@ -5,7 +5,7 @@ import { googleCalendarConfigured, googleCalendarRedirectUri, GOOGLE_CALENDAR_SC
 import { WEB_APP_URL } from '../lib/betterauth/betterauth';
 import { log } from '../lib/log';
 import { Controller, Get, Post, UseGuards } from '../lib/router/router.decorators';
-import { AvailabilityConnectionError, availabilityConnectionService } from '../services/availability-connection.service';
+import { UserPluginError, userPluginService } from '../services/user-plugin.service';
 
 const logger = log.controller.from('availability-google');
 
@@ -53,14 +53,14 @@ export class GoogleAvailabilityController {
       return jsonError(issue?.message ?? 'Invalid request body', 400);
     }
     try {
-      const { authorizeUrl } = await availabilityConnectionService.startGoogleAuthorization(user.id, {
+      const { authorizeUrl } = await userPluginService.startGoogleAuthorization(user.id, {
         connectionId: parsed.data.connectionId,
         additional: parsed.data.additional,
       });
       logger.info('Started Google Calendar authorization', { userId: user.id });
       return Response.json({ authorizeUrl });
     } catch (err) {
-      if (err instanceof AvailabilityConnectionError) {
+      if (err instanceof UserPluginError) {
         return jsonError(err.message, err.status);
       }
       return jsonError('Unexpected error', 500);
@@ -78,7 +78,7 @@ export class GoogleAvailabilityController {
       return appRedirect('error');
     }
     try {
-      await availabilityConnectionService.finishGoogleAuthorization(code, state);
+      await userPluginService.finishGoogleAuthorization(code, state);
       return appRedirect('connected');
     } catch {
       logger.info('Google Calendar authorization could not be completed');

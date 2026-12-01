@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useAvailability } from "@/contexts/APIContext";
-import { listEnabledPluginManifests, matchesPluginSearch, type PluginManifest } from "@indexnetwork/protocol";
+import { listEnabledPluginManifests, matchesPluginSearch, type PluginConnectorManifest, type PluginManifest } from "@indexnetwork/protocol";
 import { getDemoSnapshot, installDemoPlugin, isDemoInstalled, isDemoPluginEnabled, setDemoPluginEnabled, subscribeDemo, uninstallDemoPlugin, type DemoConnectorId, type DemoPluginId } from "@/lib/integrations-demo";
-import type { AvailabilityConnection, AvailabilityTestResult, CatalogPlugin, UserPlugin } from "@/services/availability";
+import type { PluginConnection, AvailabilityTestResult, CatalogPlugin, UserPlugin } from "@/services/availability";
 
 export type IntegrationPluginId = DemoPluginId;
 export type PluginUnavailableReason = "oauth_unavailable";
@@ -62,15 +62,19 @@ function manifestFromCatalog(plugin: CatalogPlugin | PluginManifest): PluginMani
     version: plugin.version,
     tags: plugin.tags,
     dev: "dev" in plugin ? Boolean(plugin.dev) : plugin.slug === "dev-test-calendar",
-    connectors: plugin.connectors.map((connector) => ({
-      id: connector.id,
-      kind: connector.kind as PluginManifest["connectors"][number]["kind"],
-      scopes: connector.scopes,
-    })),
+    connectors: plugin.connectors.map((connector): PluginConnectorManifest => {
+      const manifestConnector = connector as PluginConnectorManifest;
+      return {
+        id: manifestConnector.id,
+        kind: manifestConnector.kind,
+        scopes: manifestConnector.scopes,
+        capabilities: manifestConnector.capabilities ?? [],
+      };
+    }),
   };
 }
 
-function isGoogleConnection(connection: AvailabilityConnection): boolean {
+function isGoogleConnection(connection: PluginConnection): boolean {
   return connection.pluginSlug === "google-calendar"
     || connection.connectorId === "google-calendar"
     || ((connection.kind === "oauth" || connection.kind === "readable_calendar") && connection.provider === "google");
@@ -99,7 +103,7 @@ export function useIntegrations() {
   const availability = useAvailability();
   const demoVersion = useSyncExternalStore(subscribeDemo, getDemoSnapshot, () => 0);
 
-  const [connections, setConnections] = useState<AvailabilityConnection[] | null>(null);
+  const [connections, setConnections] = useState<PluginConnection[] | null>(null);
   const [apiPlugins, setApiPlugins] = useState<UserPlugin[] | null>(null);
   const [catalog, setCatalog] = useState<Array<CatalogPlugin | PluginManifest> | null>(null);
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
@@ -108,7 +112,7 @@ export function useIntegrations() {
   const [starting, setStarting] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, AvailabilityTestResult>>({});
 
-  const applyLoaded = useCallback((list: AvailabilityConnection[], status: { configured: boolean }, installed: UserPlugin[], plugins: Array<CatalogPlugin | PluginManifest>) => {
+  const applyLoaded = useCallback((list: PluginConnection[], status: { configured: boolean }, installed: UserPlugin[], plugins: Array<CatalogPlugin | PluginManifest>) => {
     setConnections(list);
     setGoogleConfigured(status.configured);
     setApiPlugins(installed);
@@ -240,8 +244,6 @@ export function useIntegrations() {
         return;
       }
       throw new Error("Not available yet");
-    } catch (err) {
-      throw err;
     } finally {
       setStarting(null);
     }

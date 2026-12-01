@@ -2,15 +2,20 @@
 
 The integrations catalog is defined in code in `manifests.ts`. It is not a
 database table. Each entry is keyed by slug (`google-calendar`, `calendly`,
-`cal-com`). `mcp` is a reserved API-only slug for existing MCP calendar
-connections and is not listed in the public catalog.
+`cal-com`, and the development-only `dev-test-calendar`). Custom MCP
+plugin rows may later use slugs like `mcp-<6 hex>`; that pattern is
+allowed by the schema only and has no creation flow in this pass.
 
 ## Adding a plugin
 
 1. Add the slug to `PLUGIN_SLUGS`.
 2. Add a `PLUGIN_MANIFESTS` entry with `slug`, `name`, `publisher`,
    `description`, `icon` (monogram), `version`, optional `tags`, and
-   `connectors` (`id`, `kind`, `scopes`).
+   `connectors` (`id`, `kind`, `scopes`, `capabilities`). A plugin's
+   capabilities are the deduped union of its connectors'. Catalog and
+   user-plugin list routes accept `capability` (repeated and/or
+   comma-separated; unknown values return 400) and optional `match=all`
+   (default is any).
 3. Rebuild `@indexnetwork/protocol` (`bun run build` in `packages/protocol`).
    `predev` already does this.
 4. To show the plugin in only some environments, list its slug in
@@ -22,7 +27,7 @@ connections and is not listed in the public catalog.
    configured on the API (today: `GOOGLE_CALENDAR_CLIENT_ID` and
    `GOOGLE_CALENDAR_CLIENT_SECRET` for Google Calendar). Until then it can
    still appear in the catalog; the UI should not imply a broken connect
-   flow. Calendly and Cal.com stay demo-only in this branch.
+   flow. Calendly and Cal.com stay unconnectable until their OAuth is added.
 
 Stored `plugin_slug` and `connector_id` values are plain text, validated
 against this catalog in code, the same way `user_socials.label` is.

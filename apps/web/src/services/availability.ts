@@ -1,10 +1,10 @@
 import { useAuthenticatedAPI } from '../lib/api';
 
-export type AvailabilityKind = 'readable_calendar' | 'booking_link' | 'oauth';
-export type AvailabilityProvider = 'google' | 'ics' | 'caldav' | 'calendly' | 'cal.com' | 'mcp' | 'other';
-export type AvailabilityStatus = 'pending' | 'connected' | 'error';
+export type PluginConnectionKind = 'readable_calendar' | 'booking_link' | 'oauth';
+export type PluginConnectionProvider = 'google' | 'ics' | 'caldav' | 'calendly' | 'cal.com' | 'mcp' | 'other';
+export type PluginConnectionStatus = 'pending' | 'connected' | 'error';
 
-export interface AvailabilityConnection {
+export interface PluginConnection {
   id: string;
   userId: string;
   pluginSlug?: string;
@@ -12,9 +12,9 @@ export interface AvailabilityConnection {
   accountEmail?: string | null;
   providerAccountId?: string;
   name: string;
-  kind: AvailabilityKind;
-  provider: AvailabilityProvider;
-  status: AvailabilityStatus;
+  kind: PluginConnectionKind;
+  provider: PluginConnectionProvider;
+  status: PluginConnectionStatus;
   consentScope: string;
   consentGrantedAt: string | null;
   endpointUrl: string;
@@ -34,20 +34,9 @@ export interface McpToolInfo {
 }
 
 export interface AvailabilityTestResult {
-  connection: AvailabilityConnection;
+  connection: PluginConnection;
   tools: McpToolInfo[];
   call: { tool: string; isError: boolean; text: string; raw: unknown } | null;
-}
-
-export interface CreateAvailabilityConnectionInput {
-  name?: string;
-  kind?: AvailabilityKind;
-  provider?: AvailabilityProvider;
-  endpointUrl: string;
-  authHeader?: string | null;
-  authToken?: string | null;
-  consentScope?: string;
-  consent: true;
 }
 
 export interface GoogleCalendarStatus {
@@ -67,23 +56,46 @@ export interface CatalogPlugin {
   connectable?: boolean;
   reason?: 'oauth_unavailable';
   dev?: boolean;
-  connectors: Array<{ id: string; kind: string; scopes: string[] }>;
+  connectors: Array<{ id: string; kind: string; scopes: string[]; capabilities?: string[] }>;
 }
 
 export interface UserPlugin {
   id: string;
   userId: string;
   slug: string;
+  source?: 'catalog' | 'custom';
+  customManifest?: Record<string, unknown> | null;
   enabled: boolean;
   settings: Record<string, unknown>;
   addedAt: string;
   updatedAt: string;
-  connections: AvailabilityConnection[];
+  connections: PluginConnection[];
+}
+
+export type CapabilityListOpts = {
+  query?: string;
+  capability?: string | string[];
+  capabilities?: string[];
+  match?: 'any' | 'all';
+};
+
+function pluginListQuery(opts?: CapabilityListOpts): string {
+  const params = new URLSearchParams();
+  const query = opts?.query?.trim();
+  if (query) params.set('q', query);
+  const capabilities = [
+    ...(opts?.capabilities ?? []),
+    ...(Array.isArray(opts?.capability) ? opts.capability : opts?.capability ? [opts.capability] : []),
+  ].flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
+  if (capabilities.length > 0) params.set('capability', [...new Set(capabilities)].join(','));
+  if (opts?.match) params.set('match', opts.match);
+  const suffix = params.toString();
+  return suffix ? `?${suffix}` : '';
 }
 
 export const createAvailabilityService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
-  list: async (): Promise<AvailabilityConnection[]> => {
-    const response = await api.get<{ connections?: AvailabilityConnection[] }>('/users/me/availability-connections');
+  list: async (): Promise<PluginConnection[]> => {
+    const response = await api.get<{ connections?: PluginConnection[] }>('/users/me/plugins/connections');
     return Array.isArray(response.connections) ? response.connections : [];
   },
 
@@ -95,32 +107,27 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.post<{ authorizeUrl: string }>('/availability/google/start', { consent: true, ...opts });
   },
 
-  updateConnection: async (id: string, body: { availability?: boolean; name?: string }): Promise<AvailabilityConnection> => {
-    const response = await api.patch<{ connection: AvailabilityConnection }>(`/users/me/availability-connections/${id}`, body);
+  updateConnection: async (id: string, body: { availability?: boolean; name?: string }): Promise<PluginConnection> => {
+    const response = await api.patch<{ connection: PluginConnection }>(`/users/me/plugins/connections/${id}`, body);
     return response.connection;
   },
 
-  listCatalog: async (query?: string): Promise<CatalogPlugin[]> => {
-    const suffix = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
-    const response = await api.get<{ plugins?: CatalogPlugin[] }>(`/integrations/plugins${suffix}`);
+  listCatalog: async (queryOrOpts?: string | CapabilityListOpts): Promise<CatalogPlugin[]> => {
+    const opts = typeof queryOrOpts === 'string' ? { query: queryOrOpts } : queryOrOpts;
+    const response = await api.get<{ plugins?: CatalogPlugin[] }>(`/integrations/plugins${pluginListQuery(opts)}`);
     return Array.isArray(response.plugins) ? response.plugins : [];
   },
 
-  create: async (input: CreateAvailabilityConnectionInput): Promise<AvailabilityConnection> => {
-    const response = await api.post<{ connection: AvailabilityConnection }>('/users/me/availability-connections', input);
-    return response.connection;
-  },
-
   test: async (id: string, body?: { tool?: string; arguments?: Record<string, unknown> }): Promise<AvailabilityTestResult> => {
-    return api.post<AvailabilityTestResult>(`/users/me/availability-connections/${id}/test`, body ?? {});
+    return api.post<AvailabilityTestResult>(`/users/me/plugins/connections/${id}/test`, body ?? {});
   },
 
   remove: async (id: string): Promise<void> => {
-    await api.delete<void>(`/users/me/availability-connections/${id}`);
+    await api.delete<void>(`/users/me/plugins/connections/${id}`);
   },
 
-  listPlugins: async (): Promise<UserPlugin[]> => {
-    const response = await api.get<{ plugins?: UserPlugin[] }>('/users/me/plugins');
+  listPlugins: async (opts?: CapabilityListOpts): Promise<UserPlugin[]> => {
+    const response = await api.get<{ plugins?: UserPlugin[] }>(`/users/me/plugins${pluginListQuery(opts)}`);
     return Array.isArray(response.plugins) ? response.plugins : [];
   },
 
@@ -129,8 +136,8 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return response.plugin;
   },
 
-  connectPlugin: async (slug: string, opts?: { additional?: boolean; connectionId?: string }): Promise<AvailabilityConnection> => {
-    const response = await api.post<{ connection: AvailabilityConnection }>(`/users/me/plugins/${slug}/connections`, opts ?? {});
+  connectPlugin: async (slug: string, opts?: { additional?: boolean; connectionId?: string }): Promise<PluginConnection> => {
+    const response = await api.post<{ connection: PluginConnection }>(`/users/me/plugins/${slug}/connections`, opts ?? {});
     return response.connection;
   },
 

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
-import { isPluginSlug } from '@indexnetwork/protocol';
+import { isPluginSlug, isUserPluginSlug } from '@indexnetwork/protocol';
 
 import { AuthGuard, type AuthenticatedUser } from '../guards/auth.guard';
 import { log } from '../lib/log';
 import { Controller, Delete, Get, Patch, Post, UseGuards } from '../lib/router/router.decorators';
-import { AvailabilityConnectionError, availabilityConnectionService } from '../services/availability-connection.service';
+import { capabilityQueryFromRequest } from '../lib/plugins/capability-query';
+import { UserPluginError, userPluginService } from '../services/user-plugin.service';
 
 const logger = log.controller.from('user-plugins');
 
@@ -29,7 +30,7 @@ function jsonError(error: string, status: number) {
 }
 
 function errorResponse(err: unknown) {
-  if (err instanceof AvailabilityConnectionError) {
+  if (err instanceof UserPluginError) {
     return jsonError(err.message, err.status);
   }
   logger.error('Plugin error', { error: err instanceof Error ? err.message : String(err) });
@@ -58,12 +59,22 @@ function assertCatalogSlug(slug: string): Response | null {
   return jsonError('Unknown plugin.', 400);
 }
 
+function assertOwnedSlug(slug: string): Response | null {
+  if (isUserPluginSlug(slug)) return null;
+  return jsonError('Unknown plugin.', 400);
+}
+
 @Controller('/users/me/plugins')
 export class UserPluginsController {
   @Get('')
   @UseGuards(AuthGuard)
-  async list(_req: Request, user: AuthenticatedUser) {
-    const plugins = await availabilityConnectionService.listPlugins(user.id);
+  async list(req: Request, user: AuthenticatedUser) {
+    const filter = capabilityQueryFromRequest(req);
+    if (!filter.ok) return jsonError(filter.error, 400);
+    const plugins = await userPluginService.listPlugins(user.id, {
+      capabilities: filter.capabilities,
+      match: filter.match,
+    });
     return Response.json({ plugins });
   }
 
@@ -75,7 +86,7 @@ export class UserPluginsController {
     const invalid = assertCatalogSlug(body.slug);
     if (invalid) return invalid;
     try {
-      const plugin = await availabilityConnectionService.addPlugin(user.id, body.slug);
+      const plugin = await userPluginService.addPlugin(user.id, body.slug);
       return Response.json({ plugin }, { status: 201 });
     } catch (err) {
       return errorResponse(err);
@@ -105,7 +116,7 @@ export class UserPluginsController {
       if (slug !== 'dev-test-calendar') {
         return jsonError('Not available yet', 503);
       }
-      const connection = await availabilityConnectionService.connectDevTest(user.id, parsed.data);
+      const connection = await userPluginService.connectDevTest(user.id, parsed.data);
       return Response.json({ connection }, { status: 201 });
     } catch (err) {
       return errorResponse(err);
@@ -117,12 +128,12 @@ export class UserPluginsController {
   async update(req: Request, user: AuthenticatedUser, params?: RouteParams) {
     const slug = params?.slug;
     if (!slug) return jsonError('Plugin slug is required', 400);
-    const invalid = assertCatalogSlug(slug);
+    const invalid = assertOwnedSlug(slug);
     if (invalid) return invalid;
     const body = await parseBody(req, enableSchema);
     if (body instanceof Response) return body;
     try {
-      const plugin = await availabilityConnectionService.setPluginEnabled(user.id, slug, body.enabled);
+      const plugin = await userPluginService.setPluginEnabled(user.id, slug, body.enabled);
       return Response.json({ plugin });
     } catch (err) {
       return errorResponse(err);
@@ -134,10 +145,10 @@ export class UserPluginsController {
   async remove(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
     const slug = params?.slug;
     if (!slug) return jsonError('Plugin slug is required', 400);
-    const invalid = assertCatalogSlug(slug);
+    const invalid = assertOwnedSlug(slug);
     if (invalid) return invalid;
     try {
-      await availabilityConnectionService.removePlugin(user.id, slug);
+      await userPluginService.removePlugin(user.id, slug);
       return new Response(null, { status: 204 });
     } catch (err) {
       return errorResponse(err);

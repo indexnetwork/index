@@ -10,7 +10,7 @@ import { REPORT_NOTE_MAX, introducerService } from '../../services/introducer.se
 import { negotiationService } from '../../services/negotiation.service';
 import { networkService } from '../../services/network.service';
 import { opportunityService } from '../../services/opportunity.service';
-import { AvailabilityConnectionError, availabilityConnectionService } from '../../services/availability-connection.service';
+import { UserPluginError, userPluginService } from '../../services/user-plugin.service';
 import { userService } from '../../services/user.service';
 import { RuntimeConflictError } from '../agent/runtime-errors';
 import { actionLink, appLink } from '../app-link';
@@ -201,7 +201,7 @@ function runTool(
 ): Promise<CallToolResult> {
   return operation()
     .catch((error) => {
-      if (error instanceof AvailabilityConnectionError) {
+      if (error instanceof UserPluginError) {
         const code = error.status === 404 ? 'connection_not_found' : error.status === 502 ? 'connection_unreachable' : 'availability_error';
         return mcpError(code, error.message);
       }
@@ -1006,44 +1006,13 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       annotations: hints('List availability connections', true, false, false, true),
     },
     () => runTool('list_connections', principal, async () => {
-      const connections = await availabilityConnectionService.list(principal.userId);
+      const connections = await userPluginService.list(principal.userId);
       return mcpSuccess({ connections }, connections.length
         ? `You have ${connections.length} availability connection${connections.length === 1 ? '' : 's'}.`
         : 'No availability connections yet.');
     }),
   );
 
-  server.registerTool(
-    'connect_calendar',
-    {
-      description: 'Connect an availability source over MCP (Workflow 1). Requires consent: true. Scope defaults to read free/busy only. The token, if supplied, is stored and never returned later.',
-      inputSchema: z.object({
-        name: z.string().trim().min(1).max(120).optional(),
-        kind: z.enum(['readable_calendar', 'booking_link']).optional(),
-        provider: z.enum(['google', 'ics', 'caldav', 'calendly', 'cal.com', 'mcp', 'other']).optional(),
-        endpointUrl: z.string().trim().min(1),
-        authHeader: z.string().trim().min(1).optional(),
-        authToken: z.string().trim().min(1).optional(),
-        consentScope: z.string().trim().min(1).optional(),
-        consent: z.boolean(),
-      }),
-      annotations: hints('Connect availability', false, false, true, false),
-    },
-    (args) => runTool('connect_calendar', principal, async () => {
-      if (args.consent !== true) return mcpError('consent_required', 'Consent is required to delegate availability access.');
-      const connection = await availabilityConnectionService.create(principal.userId, {
-        name: args.name,
-        kind: args.kind,
-        provider: args.provider,
-        endpointUrl: args.endpointUrl,
-        authHeader: args.authHeader,
-        authToken: args.authToken,
-        consentScope: args.consentScope,
-        consent: true,
-      });
-      return mcpSuccess({ connection }, `Connected ${connection.name}. Test it before relying on it for times.`);
-    }),
-  );
 
   server.registerTool(
     'disconnect_connection',
@@ -1053,7 +1022,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       annotations: hints('Disconnect availability', false, true, false, true),
     },
     ({ id }) => runTool('disconnect_connection', principal, async () => {
-      await availabilityConnectionService.remove(principal.userId, id);
+      await userPluginService.remove(principal.userId, id);
       return mcpSuccess({ id }, 'Availability connection removed.');
     }),
   );
@@ -1069,7 +1038,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       annotations: hints('Get my availability', true, false, true, true),
     },
     (args) => runTool('get_my_availability', principal, async () => {
-      const result = await availabilityConnectionService.getAvailability(principal.userId, { start: args.start, end: args.end });
+      const result = await userPluginService.getAvailability(principal.userId, { start: args.start, end: args.end });
       const ok = result.connections.filter((item) => !('error' in item) || !item.error).length;
       return mcpSuccess(result, ok
         ? `Read availability from ${ok} connection${ok === 1 ? '' : 's'}.`

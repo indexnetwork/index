@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { listEnabledPluginManifests, listPluginManifests, matchesPluginQuery, parseEnabledPlugins } from "./manifests";
+import { generateCustomPluginSlug, isCustomPluginSlug, isPluginSlug, isUserPluginSlug, listEnabledPluginManifests, listPluginManifests, matchesPluginQuery, parseCapabilityParams, parseEnabledPlugins, pluginCapabilities, pluginHasAllCapabilities, pluginHasAnyCapability, pluginHasCapability } from "./manifests";
 
 describe("plugin catalog search", () => {
   const google = listPluginManifests().find((plugin) => plugin.slug === "google-calendar")!;
@@ -54,5 +54,95 @@ describe("ENABLED_PLUGINS", () => {
     expect(matchesPluginQuery(dev, "dev test")).toBe(true);
     expect(matchesPluginQuery(dev, "Index")).toBe(true);
     expect(matchesPluginQuery(dev, "dev")).toBe(true);
+  });
+});
+
+describe("connector capabilities", () => {
+  test("derives plugin capabilities from connectors", () => {
+    const google = listPluginManifests().find((plugin) => plugin.slug === "google-calendar")!;
+    const calendly = listPluginManifests().find((plugin) => plugin.slug === "calendly")!;
+    const dev = listPluginManifests().find((plugin) => plugin.slug === "dev-test-calendar")!;
+    expect(pluginCapabilities(google)).toEqual(["availability"]);
+    expect(pluginCapabilities(dev)).toEqual(["availability"]);
+    expect(pluginCapabilities(calendly)).toEqual(["availability", "booking_link"]);
+    expect(pluginHasCapability(google, "availability")).toBe(true);
+    expect(pluginHasCapability(google, "booking_link")).toBe(false);
+    expect(pluginHasCapability(calendly, "booking_link")).toBe(true);
+  });
+
+  test("filters the catalog by capability", () => {
+    const available = listEnabledPluginManifests(undefined, undefined, { capabilities: ["availability"] });
+    expect(available.map((plugin) => plugin.slug)).toEqual([
+      "google-calendar",
+      "calendly",
+      "cal-com",
+      "dev-test-calendar",
+    ]);
+    const booking = listEnabledPluginManifests(undefined, undefined, { capabilities: ["booking_link"] });
+    expect(booking.map((plugin) => plugin.slug)).toEqual(["calendly", "cal-com"]);
+  });
+
+  test("multi-value filters match ANY capability by default and ALL when requested", () => {
+    const any = listEnabledPluginManifests(undefined, undefined, {
+      capabilities: ["booking_link", "availability"],
+      match: "any",
+    });
+    expect(any.map((plugin) => plugin.slug)).toEqual([
+      "google-calendar",
+      "calendly",
+      "cal-com",
+      "dev-test-calendar",
+    ]);
+    const all = listEnabledPluginManifests(undefined, undefined, {
+      capabilities: ["availability", "booking_link"],
+      match: "all",
+    });
+    expect(all.map((plugin) => plugin.slug)).toEqual(["calendly", "cal-com"]);
+    const calendly = listPluginManifests().find((plugin) => plugin.slug === "calendly")!;
+    const google = listPluginManifests().find((plugin) => plugin.slug === "google-calendar")!;
+    expect(pluginHasAnyCapability(google, ["booking_link", "availability"])).toBe(true);
+    expect(pluginHasAllCapabilities(google, ["availability", "booking_link"])).toBe(false);
+    expect(pluginHasAllCapabilities(calendly, ["availability", "booking_link"])).toBe(true);
+  });
+
+  test("parses repeated and comma-separated capability params and reports unknown values", () => {
+    expect(parseCapabilityParams(["availability", "booking_link,availability"])).toEqual({
+      capabilities: ["availability", "booking_link"],
+      unknown: [],
+    });
+    expect(parseCapabilityParams("availability,nope,booking_link")).toEqual({
+      capabilities: ["availability", "booking_link"],
+      unknown: ["nope"],
+    });
+    expect(parseCapabilityParams(null)).toEqual({ capabilities: [], unknown: [] });
+  });
+});
+
+describe("plugin slugs", () => {
+  test("catalog slugs must match a registered manifest", () => {
+    expect(isPluginSlug("google-calendar")).toBe(true);
+    expect(isPluginSlug("mcp-a1b2c3")).toBe(false);
+    expect(isPluginSlug("mcp")).toBe(false);
+  });
+
+  test("custom slugs are mcp- plus 6 lowercase hex and are not catalog slugs", () => {
+    expect(isCustomPluginSlug("mcp-a1b2c3")).toBe(true);
+    expect(isCustomPluginSlug("mcp-A1B2C3")).toBe(false);
+    expect(isCustomPluginSlug("mcp-a1b2c")).toBe(false);
+    expect(isCustomPluginSlug("mcp")).toBe(false);
+    expect(isCustomPluginSlug("google-calendar")).toBe(false);
+    expect(isUserPluginSlug("google-calendar")).toBe(true);
+    expect(isUserPluginSlug("mcp-a1b2c3")).toBe(true);
+    expect(isUserPluginSlug("mcp")).toBe(false);
+  });
+
+  test("generates unique custom slugs of the form mcp-<6 hex>", () => {
+    const first = generateCustomPluginSlug(() => "abcdef");
+    const second = generateCustomPluginSlug(() => "000001");
+    expect(first).toBe("mcp-abcdef");
+    expect(second).toBe("mcp-000001");
+    expect(isCustomPluginSlug(generateCustomPluginSlug())).toBe(true);
+    const many = new Set(Array.from({ length: 40 }, () => generateCustomPluginSlug()));
+    expect(many.size).toBeGreaterThan(1);
   });
 });

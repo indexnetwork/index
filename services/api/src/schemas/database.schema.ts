@@ -1,4 +1,4 @@
-import { pgTable, pgEnum, text, timestamp, boolean, json, jsonb, integer, uniqueIndex, index, doublePrecision, numeric, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, pgEnum, text, timestamp, boolean, json, jsonb, integer, uniqueIndex, index, doublePrecision, numeric, primaryKey, check } from 'drizzle-orm/pg-core';
 import { vector } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm/relations';
 import { sql } from 'drizzle-orm/sql';
@@ -742,11 +742,25 @@ export type UserPluginConnectionSettings = {
   consentScope?: string;
 };
 
-/** A plugin a user has added. Slug is validated against the code catalog. */
+export const userPluginSources = ['catalog', 'custom'] as const;
+export type UserPluginSource = (typeof userPluginSources)[number];
+
+/** Stored on custom MCP plugin rows. Must not include secrets. */
+export type UserPluginCustomManifest = {
+  name: string;
+  endpointUrl?: string;
+  description?: string;
+  tools?: Array<{ name: string; description?: string }>;
+  capabilities?: string[];
+};
+
+/** A plugin a user has added. Catalog slugs are validated against the code catalog; custom slugs are not. */
 export const userPlugins = pgTable('user_plugins', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   pluginSlug: text('plugin_slug').notNull(),
+  source: text('source').$type<UserPluginSource>().notNull().default('catalog'),
+  customManifest: jsonb('custom_manifest').$type<UserPluginCustomManifest>(),
   settings: jsonb('settings').$type<UserPluginSettings>().default({}).notNull(),
   enabled: boolean('enabled').notNull().default(true),
   addedAt: timestamp('added_at').defaultNow().notNull(),
@@ -754,6 +768,7 @@ export const userPlugins = pgTable('user_plugins', {
 }, (table) => ({
   userPluginsUserIdIdx: index('user_plugins_user_id_idx').on(table.userId),
   userPluginsUserSlugUnique: uniqueIndex('uniq_user_plugins_user_slug').on(table.userId, table.pluginSlug),
+  userPluginsSourceCheck: check('user_plugins_source_check', sql`${table.source} in ('catalog', 'custom')`),
 }));
 
 /**
