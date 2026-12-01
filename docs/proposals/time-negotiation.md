@@ -4,6 +4,8 @@ This is a work-in-progress design discussion, not a decision. It proposes a priv
 
 This document follows the same five-part structure as the supporting [FigJam board](https://www.figma.com/board/L6q83cu7qJjJSnON0hST5t): context, core workflows, data model, systems diagram, and API. UI for Integrations is in a supporting [Figma file](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2): [desktop settings](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2), [mobile](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=39-2), and a [nomenclature diagram](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=44-2).
 
+Implementation of Integrations is tracked in [CHAP-967](https://linear.app/chapters/issue/CHAP-967/index-integrations-plugins-connectors-and-connections), with four layer cards: [data model](https://linear.app/chapters/issue/CHAP-980/integrations-data-model) (CHAP-980), [API](https://linear.app/chapters/issue/CHAP-981/integrations-api) (CHAP-981), [UI](https://linear.app/chapters/issue/CHAP-982/integrations-ui) (CHAP-982), and [OAuth](https://linear.app/chapters/issue/CHAP-983/integrations-oauth) (CHAP-983).
+
 ## 1. Context
 
 Index already covers intents, discovery, agent-to-agent negotiation of fit, and a double opt-in opportunity. When both humans accept, the protocol has answered *whether* these two people should talk. What happens next, today, is logistics in a chat — usually a booking link.
@@ -44,14 +46,11 @@ Five workflows, in order. Workflows 3, 4, and 5 end at "Confirm a time" unless t
 
 A profile-level setup under **Integrations** (Settings › access), separate from intents. An intent describes a goal, not availability. The user adds a plugin, then connects an account on one of that plugin's connectors. Naming is in section 3.
 
-Two kinds of connector:
+Connectors declare a **capabilities** array. A connector can hold several capabilities, starting with `availability`. A plugin's capabilities are the union of its connectors'. Google Calendar's free/busy connector has `availability`. Calendly and Cal.com connectors have `availability` and `booking_link`. Suggesting times picks enabled connections by capability, not by a hard-coded plugin list. Routes can filter by one or more capabilities (`?capability=availability,booking_link`, matching any by default).
 
-- A **readable calendar** (Google Calendar, ICS / CalDAV), which can be read to propose times.
-- A **booking link** that can only be booked against (Calendly, Cal.com).
+Future custom MCP servers (no add flow yet) declare capabilities in `custom_manifest`. Each capability maps to a tool that satisfies an Index-defined contract, validated when the server is added.
 
-The kind is an attribute of the connector. Other third-party providers should fit the same model through the adapter layer in section 4.
-
-Only connection config is stored, never availability data. Availability is read on demand just to suggest times.
+Only connection config is stored, never availability data. Availability is fetched live just to suggest times.
 
 The primitives here are Delegation (limited authority to read the person's time) and Consent (what level of detail is shared). Calendars are the source of facts, not primitives.
 
@@ -111,8 +110,8 @@ Current tables and fields are from `services/api/src/schemas/database.schema.ts`
 The hierarchy below was agreed on November 30, 2026. Visual references: the [nomenclature diagram](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=44-2), [Integrations settings](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2) for desktop, and [mobile](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=39-2).
 
 - **Integrations.** The settings section (Settings › access) and the page that hold everything Index can connect to.
-- **Plugin.** What you add. The first plugins are Google Calendar, Calendly, and Cal.com. Each Google product is its own plugin. A "by Google" publisher label can group them in the UI. Gmail or Google Contacts would be separate plugins later, not connectors under a Google plugin.
-- **Connector.** A service a plugin offers. Google Calendar has one connector for now: free/busy availability. A plugin can have many connectors.
+- **Plugin.** What you add. The first plugins are Google Calendar, Calendly, and Cal.com, plus a development-only Dev Test Calendar. Each Google product is its own plugin. A "by Google" publisher label can group them in the UI. Gmail or Google Contacts would be separate plugins later, not connectors under a Google plugin.
+- **Connector.** A service a plugin offers. Connectors declare a capabilities array (a connector can hold several, starting with `availability`). Google Calendar has one connector for now: free/busy availability. A plugin can have many connectors. A plugin's capabilities are the union across its connectors.
 - **Connection.** A user's signed-in account on a connector, for example you@gmail.com with availability on. One connection per Google account. A connector can have many connections (two Google accounts, for example).
 
 Actions: **add plugins**, **connect**, and **remove plugin** (which removes the plugin and its connections).
@@ -126,7 +125,15 @@ flowchart TD
   Connector --> Connection
 ```
 
-Worked example: the user adds the Google Calendar plugin, connects its free/busy availability connector as you@gmail.com, and can add a second connection for another Google account. Calendly and Cal.com are separate plugins, with booking-link connectors.
+Worked example: the user adds the Google Calendar plugin, connects its free/busy availability connector as you@gmail.com, and can add a second connection for another Google account. Calendly and Cal.com are separate plugins, with connectors that advertise `availability` and `booking_link`.
+
+### Plugin catalog (in code, not a table)
+
+There is no plugins catalog table. Each plugin is a code manifest keyed by slug: `google-calendar`, `calendly`, `cal-com`, and a dev-only `dev-test-calendar`. An `ENABLED_PLUGINS` env allowlist controls which manifests are shown. Unset, empty, `*`, or `all` means every registered catalog slug. Dev-only plugins are hidden in production unless they are explicitly listed.
+
+A manifest carries slug, name, publisher, description, icon, version, tags, and connectors. Each connector has an id, a `kind` (`readable_calendar` | `booking_link`), scopes, and a `capabilities` array (starting with `availability`; `booking_link` is also used for scheduling links). Only connection config is stored in the tables below, never availability data.
+
+Future custom MCP plugins are not catalog slugs. They would use generated slugs such as `mcp-a1b2c3`, with `user_plugins.source = 'custom'` and capabilities declared in `custom_manifest`. There is no add flow for those yet. Each declared capability would map to a tool that satisfies an Index-defined contract, validated when the server is added.
 
 ### Existing tables (relevant subset)
 
@@ -144,16 +151,48 @@ Worked example: the user adds the Google Calendar plugin, connects its free/busy
 - `messages` — `id` (PK); `conversation_id` (FK → `conversations.id`); `session_id` (FK → `conversation_sessions.id`); `sender_id`, `role`, `parts`, `metadata`, `extensions`, `created_at`
 - `conversation_metadata` — `conversation_id` is PK and FK → `conversations.id`; `metadata`, `created_at`, `updated_at`
 
-### Proposed tables (not in the repo)
+### Proposed tables
 
-These are proposed, not implemented.
+`availability_connections` is gone. The two Integrations tables replace it. Credentials are encrypted at rest with AES-256-GCM (`CALENDAR_TOKEN_ENCRYPTION_KEY`). Index conventions still apply: text UUID `id`, `user_id` FK to `users` with cascade, timestamps.
 
-The plugin catalog is not a table. Each plugin is a manifest in code, identified by a slug, which avoids keeping a catalog table in sync across environments. The first manifests are `google-calendar`, `calendly`, and `cal-com`. A manifest carries the plugin's latest metadata (name, publisher such as Google, description, icon, version), its connectors (each with an id, a `kind` of `readable_calendar` | `booking_link`, and required scopes), and any general capabilities attached to it later. Only connection config is stored in the tables below, never availability data.
+- `user_plugins` — which plugins the user has added, for Workflow 1. `id` (PK); `user_id` (FK → `users.id`); `plugin_slug`; `source` (`catalog` | `custom`, default `catalog`); `custom_manifest` (jsonb, for future custom MCP servers); `settings` (jsonb); `enabled` (boolean, default `true`); `added_at`; `updated_at`. Unique on (`user_id`, `plugin_slug`). Catalog slugs are validated against the registry. Disabled plugins keep their connections and are not used for suggesting times.
+- `user_plugin_connections` — one signed-in account on a connector, for Workflow 1. `id` (PK); `user_id` (FK → `users.id`); `user_plugin_id` (FK → `user_plugins.id`, so removing a plugin removes its connections); `connector_id`; `provider_account_id` / `account_email`; encrypted credentials; `scopes`; `settings` (jsonb, e.g. availability on); `status` (`pending` | `active` | `needs_reauth` | `revoked`); `created_at`; `updated_at`. Unique on (`user_id`, `connector_id`, `provider_account_id`).
+- `availability_preferences` — standing rules for Workflow 2 (proposed, not in the Integrations migration). `id` (PK); `user_id` (FK → `users.id`); `hours`, `days`, `meeting_length`, `buffer`, `location_mode`, `autonomy`, `created_at`, `updated_at`
+- `time_confirmations` — Workflow 3 "Confirm a time" (proposed). `id` (PK); `opportunity_id` (FK → `opportunities.id`); `slots`; `status` (`pending` | `confirmed` | `declined` | `expired`); `confirmed_start`, `confirmed_end`, `timezone`, `confirmed_by`, `created_at`, `updated_at`
 
-- `user_plugins` — which plugins the user has added, for Workflow 1. `id` (PK); `user_id` (FK → `users.id`); `plugin_slug` (a manifest slug, e.g. `google-calendar`); `settings` (jsonb); `added_at`. Unique on (`user_id`, `plugin_slug`).
-- `user_plugin_connections` — one signed-in account on a connector, for Workflow 1. `id` (PK); `user_id` (FK → `users.id`); `user_plugin_id` (FK → `user_plugins.id`, so removing a plugin removes its connections); `connector_id`; `provider_account_id` / `account_email`; encrypted credentials; `scopes`; `settings` (jsonb, e.g. availability on); `status`; `created_at`; `updated_at`. Unique on (`user_id`, `connector_id`, `provider_account_id`).
-- `availability_preferences` — standing rules for Workflow 2. `id` (PK); `user_id` (FK → `users.id`); `hours`, `days`, `meeting_length`, `buffer`, `location_mode`, `autonomy`, `created_at`, `updated_at`
-- `time_confirmations` — Workflow 3 "Confirm a time." `id` (PK); `opportunity_id` (FK → `opportunities.id`); `slots`; `status` (`pending` | `confirmed` | `declined` | `expired`); `confirmed_start`, `confirmed_end`, `timezone`, `confirmed_by`, `created_at`, `updated_at`
+```mermaid
+erDiagram
+  users ||--o{ user_plugins : adds
+  users ||--o{ user_plugin_connections : owns
+  user_plugins ||--o{ user_plugin_connections : has
+
+  user_plugins {
+    text id PK
+    text user_id FK
+    text plugin_slug
+    text source
+    jsonb custom_manifest
+    jsonb settings
+    boolean enabled
+    timestamptz added_at
+    timestamptz updated_at
+  }
+
+  user_plugin_connections {
+    text id PK
+    text user_id FK
+    text user_plugin_id FK
+    text connector_id
+    text provider_account_id
+    text account_email
+    text credentials
+    jsonb scopes
+    jsonb settings
+    text status
+    timestamptz created_at
+    timestamptz updated_at
+  }
+```
 
 ### Workflow 5 storage options
 
@@ -162,17 +201,37 @@ The plugin catalog is not a table. Each plugin is a manifest in code, identified
 
 ## 4. Systems diagram
 
-The systems view on the FigJam board places a scheduling layer next to Index's existing API host, agent runtimes, and data stores. Provider adapters sit at the edge. They are how Workflow 1 and Workflow 5 talk to calendars and booking tools, without those products becoming Index primitives.
+The systems view on the FigJam board places a scheduling layer next to Index's existing API host, agent runtimes, and data stores. Provider adapters sit at the edge. They are how Workflow 1 and Workflow 5 talk to calendars and booking tools, without those products becoming Index primitives. The scheduling layer reads availability on demand from enabled connections that advertise the needed capability, and never stores it.
 
-Adapters to support first:
+```mermaid
+flowchart TD
+  UI["Web settings UI<br/>Settings / Access: Integrations<br/>Catalog at /settings/integrations"]
+  CB["Callback page<br/>/integrations/callback"]
+  API["API routes<br/>/api/users/me/plugins<br/>/api/integrations/plugins"]
+  MCP["MCP tools"]
+  SVC[Integrations service]
+  REG["Plugin registry<br/>Code manifests + ENABLED_PLUGINS"]
+  ADAPT["Provider adapters"]
+  PROV[Provider APIs]
+  DB[("user_plugins<br/>user_plugin_connections")]
+  ENC["Token encryption<br/>AES-256-GCM"]
+  SCHED["Scheduling layer<br/>Picks connections by capability"]
 
-- Calendly
-- ICS / CalDAV
-- Cal.com
-- Google Calendar
-- Other third-party providers, through the same adapter interface
+  UI --> API
+  MCP --> API
+  API --> SVC
+  SVC --> REG
+  SVC --> ADAPT
+  SVC --> DB
+  SVC --> ENC
+  ADAPT --> PROV
+  SCHED --> ADAPT
+  SCHED --> DB
+  API --> CB
+  CB -->|"Return to integrations"| UI
+```
 
-The scheduling layer is shown in two variants, matching section 2: a scheduling phase on the existing model, or a separate scheduling layer with a handoff. Session pointer and Agreement write back to Index in the separate-layer case. Clients (web app, personal agents over MCP), notifications (email today), and hosted or external agents (including `@indexnetwork/agent`) stay in their current roles.
+**Rollout.** The first mergeable checkpoint shows Google Calendar, Calendly, and Cal.com in the catalog, greyed out (not connectable) until OAuth exists, plus a connectable `dev-test-calendar` plugin for local development (hidden in production unless explicitly listed in `ENABLED_PLUGINS`). Provider OAuth for Google Calendar, Calendly, and Cal.com, the callback page, and the return-to-integrations button are a later pass ([CHAP-983](https://linear.app/chapters/issue/CHAP-983/integrations-oauth)). Other adapters (for example ICS / CalDAV) can fit the same model later.
 
 A conceptual adapter interface, not built:
 
@@ -183,11 +242,13 @@ A conceptual adapter interface, not built:
 
 Index should not pick a winner among providers or ship its own calendar product.
 
+The scheduling layer is shown in two variants, matching section 2: a scheduling phase on the existing model, or a separate scheduling layer with a handoff. Session pointer and Agreement write back to Index in the separate-layer case. Clients (web app, personal agents over MCP), notifications (email today), and hosted or external agents (including `@indexnetwork/agent`) stay in their current roles.
+
 ## 5. API
 
 REST controllers live under `services/api/src/controllers/`, with prefix `/api` (`GLOBAL_PREFIX` in `services/api/src/main.ts`). MCP tools live in `services/api/src/lib/mcp/mcp.tools.ts`.
 
-### Current REST
+### Current REST (existing Index)
 
 From `opportunity.controller.ts` (`/api/opportunities`): `GET /`, `POST /`, `POST /pair`, `POST /:id/link-action`, `GET /:id`, `PATCH /:id/status`, `POST /:id/start-chat`, `POST /:id/events`, `GET /:id/negotiation`, `POST /:id/negotiation/resume`, `POST /:id/negotiation/turns`.
 
@@ -197,37 +258,53 @@ From `intent.controller.ts`: `POST` and `GET /api/intents/:id/opportunities`, `P
 
 From `conversation.controller.ts`: conversation and message routes, including DMs. From `events.controller.ts`: `GET /api/events/log`, `GET /api/events`.
 
-### Current MCP
+### Current MCP (existing Index)
 
 `get_my_profile`, `update_my_profile`, `enrich_my_profile`, `list_intents`, `get_intent`, `create_intent`, `update_intent`, `pause_intent`, `resume_intent`, `archive_intent`, `join_network`, `list_opportunities`, `get_opportunity`, `list_negotiations`, `get_negotiation`, `get_intent_conversation`, `principal_send_message`, plus `accept_opportunity` and `reject_opportunity`.
 
 Relevant to opportunities, negotiation, and chat after a match. Profile and intent tools are also registered in the same file.
 
-### Proposed (not in the repo today)
+### Integrations REST
 
-Grouped by workflow, as on the board.
+Route names below are the current surface on the Integrations work. Some of this is mid-rename; where a route is not final, it is marked proposed.
 
-**Setup (Workflow 1–2)**
+**Catalog**
 
-- REST: `GET`/`POST /api/users/me/integrations`, `DELETE /api/users/me/integrations/:pluginId`, `GET`/`POST /api/users/me/integrations/connections`, `DELETE /api/users/me/integrations/connections/:id`, `GET`/`PATCH /api/users/me/availability-preferences`
-- MCP: `list_connections`, `connect`, `disconnect`, `get_availability_preferences`, `update_availability_preferences`
+- `GET /api/integrations/plugins?q=&capability=&match=any|all` — available plugins from the registry, filtered by `ENABLED_PLUGINS`. `q` filters by name, publisher, description, and tags. `capability` may be repeated or comma-separated; unknown values are rejected. `match` defaults to `any`. Each plugin includes `connectable` and, when it is not, `reason: oauth_unavailable`.
 
-**Confirm a time (Workflow 3)**
+**Added plugins**
+
+- `GET /api/users/me/plugins?capability=&match=` — the current user's added plugins, with the same capability filter
+- `POST /api/users/me/plugins` `{ slug }` — add a catalog plugin
+- `PATCH /api/users/me/plugins/:slug` `{ enabled }` — enable or disable
+- `DELETE /api/users/me/plugins/:slug` — remove the plugin and, by cascade, its connections
+- `POST /api/users/me/plugins/:slug/connections` — start a connect flow. In the first checkpoint this succeeds for `dev-test-calendar` and returns not-available for the greyed-out catalog plugins.
+
+**Connections**
+
+- `GET /api/users/me/plugins/connections` — the current user's connections
+- `PATCH /api/users/me/plugins/connections/:id` `{ availability?, name? }` — update connection settings
+- `DELETE /api/users/me/plugins/connections/:id` — disconnect one account
+- `POST /api/users/me/plugins/connections/:id/test` — probe a connection (dev / diagnostics)
+
+**OAuth (later pass; not the first checkpoint)**
+
+- Proposed: `GET /api/integrations/:slug/callback` exchanges the authorization code, stores encrypted credentials, and redirects to `/integrations/callback?plugin=:slug&status=success|denied|expired|error`. The callback page and a return-to-integrations button are part of the UI layer.
+- Proposed: `POST /api/users/me/plugins/connections/:id/reauth` starts re-authorization when `status` is `needs_reauth`.
+- Google Calendar currently still has `/api/availability/google/status`, `/start`, and `/callback` on the Integrations branch. Those names are not treated as final; the callback should move to the per-slug integrations callback above.
+- Env vars, once that pass lands: `GOOGLE_CALENDAR_CLIENT_ID` / `GOOGLE_CALENDAR_CLIENT_SECRET` (scope `https://www.googleapis.com/auth/calendar.freebusy`); `CALENDLY_CLIENT_ID` / `CALENDLY_CLIENT_SECRET`; `CALCOM_CLIENT_ID` / `CALCOM_CLIENT_SECRET`. A plugin is connectable only when its flow is implemented and its credentials are configured.
+
+**MCP**
+
+- Current: `list_connections`, `disconnect_connection`, `get_my_availability`. `connect_calendar` is gone. Availability is read on demand and is not stored.
+- Proposed, to match the REST surface: `list_plugins`, `add_plugin`, `update_plugin`, `remove_plugin`, `connect`, `update_connection`.
+
+### Confirm a time (Workflow 3) — proposed
 
 - REST: `GET /api/opportunities/:id/times`, `POST /api/opportunities/:id/confirm`, `POST /api/opportunities/:id/suggest`, `POST /api/opportunities/:id/decline`
 - MCP: `list_proposed_times`, `confirm_time`, `suggest_times`, `decline_times`
 
-**Negotiation (Workflow 4–5)**
+### Negotiation (Workflow 4–5) — proposed
 
 - Workflow 4 MCP: `propose_times`, `respond`, `confirm`. REST: `POST /api/agents/me/callback` (webhook URL).
 - Workflow 5 reuses `POST /api/opportunities/:id/negotiation/turns`. In-model: slot payload on those turns. Separate layer: `POST /api/opportunities/:id/schedule`, plus `/propose`, `/respond`, `/confirm`.
-
-## Open questions
-
-Still open, and not a complete implementation plan:
-
-1. **UX surface.** Should "Confirm a time" live in the Index inbox, the personal agent, or both? Keeping confirmation in Index even when agents do the proposing would help the UX stay recognizable.
-2. **In-model vs separate layer.** The key decision, especially for Workflow 5. The proposed direction is a separate layer that reuses the turn pattern.
-3. **How much slot state Index keeps.** A reasonable default, under the proposed direction, is the session pointer and the confirmed Agreement.
-4. **Notifications.** Index already notifies by email. In-app or push, and the channel after an Agreement, are still open.
-5. **Trust, spam, and federation.** How scheduling inherits Index's trust mechanism, and how this works for a self-hosted network, is still open. A separate layer is meant to federate more cleanly.
