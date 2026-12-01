@@ -671,6 +671,19 @@ export const userPluginService = {
     if (stored.kind === 'custom') {
       const tokens = await this.exchangeAndValidateCustom(stored, code);
       const listed = await listMcpTools(stored.mcpUrl, { token: tokens.accessToken });
+      const credentials = encryptSecret(serializeMcpTokens(tokens));
+      if (stored.connectionId) {
+        const plugin = await this.refreshCustomMcpConnection(stored.userId, stored.connectionId, {
+          credentials,
+          mcpUrl: stored.mcpUrl,
+          tools: listed.tools,
+        });
+        return {
+          kind: 'custom',
+          name: plugin.customManifest?.name ?? listed.serverName ?? 'custom mcp server',
+          toolCount: listed.tools.length,
+        };
+      }
       const pendingId = await keepMcpPending({
         userId: stored.userId,
         mcpUrl: stored.mcpUrl,
@@ -678,7 +691,7 @@ export const userPluginService = {
         serverName: listed.serverName,
         tools: listed.tools,
         suggestions: [],
-        credentials: encryptSecret(serializeMcpTokens(tokens)),
+        credentials,
         tokenEndpoint: tokens.tokenEndpoint,
         clientId: tokens.clientId,
       });
@@ -993,8 +1006,22 @@ export const userPluginService = {
     }
   },
 
-  async startCustomMcpAuthorization(userId: string, url: string): Promise<{ authorizeUrl: string }> {
+  async startCustomMcpAuthorization(userId: string, input: string | { url?: string; connectionId?: string }): Promise<{ authorizeUrl: string }> {
     assertCustomMcpEnabled();
+    const opts = typeof input === 'string' ? { url: input } : input;
+    let url = opts.url?.trim();
+    if (opts.connectionId) {
+      const owned = await this.getOwned(userId, opts.connectionId);
+      if (owned.plugin.source !== 'custom' && owned.connection.connectorId !== CUSTOM_MCP_CONNECTOR_ID) {
+        throw new UserPluginError('This connection cannot be re-authorized that way.', 400);
+      }
+      url = owned.plugin.customManifest?.endpointUrl?.trim() || settingsOf(owned.connection).endpointUrl?.trim() || url;
+      const authType = owned.plugin.customManifest?.authType;
+      if (authType && authType !== 'mcp_oauth') {
+        throw new UserPluginError('This server does not use MCP authorization.', 400);
+      }
+    }
+    if (!url) throw new UserPluginError('The server URL is missing.', 400);
     try {
       const probe = await probeMcpServer(url);
       if (probe.authType !== 'mcp_oauth') {
@@ -1013,6 +1040,7 @@ export const userPluginService = {
         mcpUrl: discovered.mcpUrl,
         redirectUri,
         kind: 'custom',
+        connectionId: opts.connectionId,
         scopes: discovered.scopes,
       });
       return {
@@ -1032,7 +1060,62 @@ export const userPluginService = {
     }
   },
 
+  async refreshCustomMcpConnection(
+    userId: string,
+    connectionId: string,
+    input: {
+      credentials: string;
+      mcpUrl: string;
+      tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
+    },
+  ): Promise<UserPluginPublic> {
+    const { connection, plugin } = await this.getOwned(userId, connectionId);
+    if (plugin.source !== 'custom' && connection.connectorId !== CUSTOM_MCP_CONNECTOR_ID) {
+      throw new UserPluginError('This connection cannot be re-authorized that way.', 400);
+    }
+    const now = new Date();
+    const settings: UserPluginConnectionSettings = {
+      ...settingsOf(connection),
+      lastError: null,
+      lastTestedAt: now.toISOString(),
+      endpointUrl: input.mcpUrl || settingsOf(connection).endpointUrl,
+    };
+    const [row] = await db
+      .update(schema.userPluginConnections)
+      .set({
+        credentials: input.credentials,
+        status: 'connected',
+        settings,
+        updatedAt: now,
+      })
+      .where(and(eq(schema.userPluginConnections.id, connection.id), eq(schema.userPluginConnections.userId, userId)))
+      .returning();
+    if (!row) throw new UserPluginError('Could not update the connection.', 500);
+
+    let pluginRow = plugin;
+    if (plugin.customManifest) {
+      const manifest = {
+        ...plugin.customManifest,
+        endpointUrl: input.mcpUrl || plugin.customManifest.endpointUrl,
+        tools: input.tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+        })),
+      };
+      const [updated] = await db
+        .update(schema.userPlugins)
+        .set({ customManifest: manifest, updatedAt: now })
+        .where(eq(schema.userPlugins.id, plugin.id))
+        .returning();
+      if (updated) pluginRow = updated;
+    }
+    logger.info('Re-authorized custom MCP connection', { userId, connectionId });
+    return toPluginPublic(pluginRow, [row]);
+  },
+
   async startCustomMcpWithSecret(userId: string, url: string, secret?: string, header?: string): Promise<{ plugin: UserPluginPublic }> {
+
     assertCustomMcpEnabled();
     const target = assertMcpServerUrl(url);
     const auth = secret?.trim() ? { token: secret.trim(), header: header?.trim() || 'Authorization' } : undefined;

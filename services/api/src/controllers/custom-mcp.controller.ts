@@ -11,6 +11,13 @@ const urlSchema = z.object({
   url: z.string().trim().min(1, 'URL is required'),
 });
 
+const startSchema = z.object({
+  url: z.string().trim().min(1).optional(),
+  connectionId: z.string().trim().min(1).optional(),
+}).refine((value) => Boolean(value.url) || Boolean(value.connectionId), {
+  message: 'URL is required',
+});
+
 const secretSchema = z.object({
   url: z.string().trim().min(1, 'URL is required'),
   apiKey: z.string().optional(),
@@ -75,10 +82,10 @@ export class CustomMcpController {
   @Post('/start')
   @UseGuards(AuthGuard)
   async start(req: Request, user: AuthenticatedUser) {
-    const body = await parseBody(req, urlSchema);
+    const body = await parseBody(req, startSchema);
     if (body instanceof Response) return body;
     try {
-      const result = await userPluginService.startCustomMcpAuthorization(user.id, body.url);
+      const result = await userPluginService.startCustomMcpAuthorization(user.id, body);
       return Response.json(result);
     } catch (err) {
       return errorResponse(err);

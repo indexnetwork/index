@@ -179,8 +179,9 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.post<{ url: string; authType: 'mcp_oauth' | 'api_key' | 'none' }>('/users/me/plugins/custom/probe', { url });
   },
 
-  startCustomMcp: async (url: string): Promise<{ authorizeUrl: string }> => {
-    return api.post<{ authorizeUrl: string }>('/users/me/plugins/custom/start', { url });
+  startCustomMcp: async (input: string | { url?: string; connectionId?: string }): Promise<{ authorizeUrl: string }> => {
+    const body = typeof input === 'string' ? { url: input } : input;
+    return api.post<{ authorizeUrl: string }>('/users/me/plugins/custom/start', body);
   },
 
   startCustomMcpSecret: async (input: { url: string; apiKey?: string; authHeader?: string }): Promise<{ plugin: UserPlugin }> => {

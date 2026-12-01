@@ -3645,11 +3645,21 @@ button.pl-more:hover,
 }
 .ig-cap {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   flex: none;
+}
+.ig-cap-label,
+.ig-cap-empty {
+  font: 400 11px "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.5px;
+  color: #8a8578;
 }
 .ig-cap-btn {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   height: 22px;
   padding: 0 8px;
   border: 1px solid #e6e6e6;
@@ -3663,6 +3673,11 @@ button.pl-more:hover,
 .ig-cap-btn:disabled {
   color: #8a8578;
   cursor: default;
+}
+.ig-cap-caret {
+  font-size: 9px;
+  line-height: 1;
+  color: #8a8578;
 }
 .ig-cap-menu {
   position: absolute;

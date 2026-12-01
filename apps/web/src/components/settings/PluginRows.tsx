@@ -13,7 +13,7 @@ function capabilityLabel(id: string): string {
 
 function selectedCapabilitiesLabel(selected: string[]): string {
   if (selected.length === 0) return "none";
-  return selected.map(capabilityLabel).join(" · ");
+  return selected.map(capabilityLabel).join(", ");
 }
 
 function IgSwitch({ on, onChange, label }: { on: boolean; onChange: () => void; label: string }) {
@@ -31,13 +31,11 @@ function CapabilitiesSelector({
   declared,
   selected,
   disabled,
-  disabledLabel = "no capabilities mapped yet",
   onChange,
 }: {
   declared: string[];
   selected: string[];
   disabled?: boolean;
-  disabledLabel?: string;
   onChange: (next: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -69,25 +67,27 @@ function CapabilitiesSelector({
   if (unmapped) {
     return (
       <div className="ig-cap">
-        <button type="button" className="ig-cap-btn" disabled aria-disabled="true">
-          {disabledLabel}
-        </button>
+        <span className="ig-cap-label">capabilities</span>
+        <span className="ig-cap-empty" aria-label="capabilities">none mapped yet</span>
       </div>
     );
   }
 
   return (
     <div className="ig-cap" ref={rootRef}>
+      <span className="ig-cap-label">capabilities</span>
       <button
         type="button"
         className="ig-cap-btn"
         ref={buttonRef}
+        aria-label="capabilities"
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
       >
         {selectedCapabilitiesLabel(selected)}
+        <span className="ig-cap-caret" aria-hidden>▾</span>
       </button>
       {open && (
         <div className="ig-cap-menu" id={menuId} role="group" aria-label="capabilities">

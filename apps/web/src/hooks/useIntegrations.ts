@@ -37,6 +37,8 @@ export interface IntegrationConnector {
   reason?: PluginUnavailableReason;
   /** Tooltip, e.g. env-var hint. */
   title?: string;
+  /** Stored MCP server URL for custom connectors. */
+  endpointUrl?: string;
 }
 
 export interface IntegrationPlugin {
@@ -145,6 +147,7 @@ function customPluginFromRow(row: UserPlugin, connections: PluginConnection[]): 
       accounts,
       capabilities,
       connectable: true,
+      endpointUrl: manifest.endpointUrl?.trim() || rows[0]?.endpointUrl || undefined,
     }],
   };
 }
@@ -317,30 +320,15 @@ export function useIntegrations() {
   }, [demoVersion, googleConfigured, googleConnections, connections, apiPlugins, catalog]);
 
   const connect = useCallback(async (connector: IntegrationConnector, opts?: { additional?: boolean; connectionId?: string }) => {
-    if (!connector.connectable) {
-      throw new Error("Not available yet");
-    }
     const startKey = opts?.connectionId ?? `${connector.id}:new`;
     setStarting(startKey);
     try {
-      if (connector.id === "google-calendar") {
-        if (!googleConfigured) throw new Error("Not available yet");
-        const { authorizeUrl } = await availability.startGoogle({
-          additional: opts?.additional,
-          connectionId: opts?.connectionId,
-        });
-        window.location.assign(authorizeUrl);
-        return;
-      }
-      if (connector.id === "dev-test-calendar") {
-        const { authorizeUrl } = await availability.startDevTest({
-          additional: opts?.additional,
-          connectionId: opts?.connectionId,
-        });
-        window.location.assign(authorizeUrl);
-        return;
-      }
-      throw new Error("Not available yet");
+      const authorizeUrl = await authorizeConnector(availability, connector, {
+        additional: opts?.additional,
+        connectionId: opts?.connectionId,
+        googleConfigured: Boolean(googleConfigured),
+      });
+      window.location.assign(authorizeUrl);
     } finally {
       setStarting(null);
     }
@@ -478,6 +466,51 @@ export function pluginSummaryLine(plugin: IntegrationPlugin): string {
     const who = account.email || account.name || "connected";
     return `${who} · ${account.availability ? "availability on" : "availability off"}`;
   }).join(" · ");
+}
+
+export function findConnectorForAccount(plugins: IntegrationPlugin[], account: Pick<IntegrationAccount, "connectorId" | "pluginId">): IntegrationConnector | undefined {
+  return plugins.flatMap((plugin) => plugin.connectors).find((item) => item.id === account.connectorId && item.pluginId === account.pluginId);
+}
+
+export function isCustomMcpConnector(connector: Pick<IntegrationConnector, "id" | "pluginId">): boolean {
+  return connector.id === "custom-mcp" || isCustomPluginSlug(connector.pluginId);
+}
+
+type ConnectorAuthStart = {
+  startGoogle: (opts?: { additional?: boolean; connectionId?: string }) => Promise<{ authorizeUrl: string }>;
+  startDevTest: (opts?: { additional?: boolean; connectionId?: string }) => Promise<{ authorizeUrl: string }>;
+  startCustomMcp: (input: string | { url?: string; connectionId?: string }) => Promise<{ authorizeUrl: string }>;
+};
+
+export async function authorizeConnector(
+  availability: ConnectorAuthStart,
+  connector: IntegrationConnector,
+  opts: { additional?: boolean; connectionId?: string; googleConfigured?: boolean } = {},
+): Promise<string> {
+  if (!connector.connectable) throw new Error("Not available yet");
+  if (connector.id === "google-calendar") {
+    if (!opts.googleConfigured) throw new Error("Not available yet");
+    const { authorizeUrl } = await availability.startGoogle({
+      additional: opts.additional,
+      connectionId: opts.connectionId,
+    });
+    return authorizeUrl;
+  }
+  if (connector.id === "dev-test-calendar") {
+    const { authorizeUrl } = await availability.startDevTest({
+      additional: opts.additional,
+      connectionId: opts.connectionId,
+    });
+    return authorizeUrl;
+  }
+  if (isCustomMcpConnector(connector)) {
+    const { authorizeUrl } = await availability.startCustomMcp({
+      url: connector.endpointUrl,
+      connectionId: opts.connectionId,
+    });
+    return authorizeUrl;
+  }
+  throw new Error("Not available yet");
 }
 
 export function accountNeedsReauth(account: IntegrationAccount): boolean {

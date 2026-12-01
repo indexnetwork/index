@@ -5,7 +5,7 @@ import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useBack } from "@/hooks/useBack";
 import { useCompact } from "@/hooks/useCompact";
-import { connectionCountLabel, pluginMatchesQuery, useIntegrations, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
+import { connectionCountLabel, findConnectorForAccount, pluginMatchesQuery, useIntegrations, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
 import { PluginRow } from "@/components/settings/PluginRows";
 import DevTestSetupDialog from "@/components/settings/DevTestSetupDialog";
 import CustomMcpDialog from "@/components/settings/CustomMcpDialog";
@@ -102,8 +102,11 @@ function IntegrationsCatalog() {
   }
 
   async function onReauth(account: IntegrationAccount) {
-    const connector = integrations.plugins.flatMap((plugin) => plugin.connectors).find((item) => item.id === account.connectorId && item.pluginId === account.pluginId);
-    if (!connector) return;
+    const connector = findConnectorForAccount(integrations.plugins, account);
+    if (!connector) {
+      error("Couldn't start re-authorization", "the connection was not found.");
+      return;
+    }
     try {
       await integrations.connect(connector, { connectionId: account.id });
     } catch (err) {
