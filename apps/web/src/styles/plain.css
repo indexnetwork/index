@@ -3803,24 +3803,12 @@ a.wb-btn {
 .ig-tool-opt {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 10px;
   margin: 0;
   padding: 8px 12px;
-  cursor: pointer;
 }
 .ig-tool-opt + .ig-tool-opt {
   border-top: 1px solid #e6e6e6;
-}
-.ig-tool-opt:hover {
-  background: #ecebe6;
-}
-.ig-tool-opt > input[type="checkbox"] {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin: 2px 0 0;
-  accent-color: #ff8a00;
 }
 .ig-tool-opt-text {
   flex: 1;
