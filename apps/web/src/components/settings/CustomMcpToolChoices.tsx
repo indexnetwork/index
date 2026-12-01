@@ -53,7 +53,7 @@ export function CustomMcpToolChoices({
           className="wb-btn"
           onClick={() => onChange(allOn ? names : [])}
         >
-          {allOn ? "select none" : "select all"}
+          {allOn ? "deselect all" : "select all"}
         </button>
       </div>
     </div>
