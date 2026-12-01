@@ -3541,11 +3541,6 @@ button.pl-more:hover,
   color: #000;
   border-bottom: 1px solid #e6e6e6;
 }
-.ig-more {
-  margin: 14px 0 0;
-  display: flex;
-  justify-content: flex-end;
-}
 .ig-summary {
   margin: 0 0 14px;
 }
@@ -3642,7 +3637,6 @@ button.pl-more:hover,
   gap: 8px;
   padding: 0 14px 12px;
 }
-.ig-more .st-link,
 .ih:not(#_) .pl a.st-link {
   font: 400 12px "IBM Plex Sans", sans-serif;
   color: #000;

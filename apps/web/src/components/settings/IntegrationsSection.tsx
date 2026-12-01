@@ -115,9 +115,6 @@ export default function IntegrationsSection() {
         </>
       )}
 
-      <p className="ig-more">
-        <Link to="/settings/integrations" className="st-link">view all integrations ›</Link>
-      </p>
     </div>
   );
 }
