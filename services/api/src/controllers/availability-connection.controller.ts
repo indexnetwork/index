@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AuthGuard, type AuthenticatedUser } from '../guards/auth.guard';
 import { googleCalendarConfigured } from '../lib/availability/google-oauth';
 import { log } from '../lib/log';
-import { Controller, Delete, Get, Post, UseGuards } from '../lib/router/router.decorators';
+import { Controller, Delete, Get, Patch, Post, UseGuards } from '../lib/router/router.decorators';
 import { AvailabilityConnectionError, availabilityConnectionService } from '../services/availability-connection.service';
 
 const logger = log.controller.from('availability-connection');
@@ -28,6 +28,13 @@ const testSchema = z.object({
   tool: z.string().trim().min(1).optional(),
   arguments: z.record(z.unknown()).optional(),
 }).strict().optional();
+
+const updateSchema = z.object({
+  availability: z.boolean().optional(),
+  name: z.string().max(120).optional(),
+}).refine((value) => value.availability !== undefined || value.name !== undefined, {
+  message: 'No settings to update.',
+});
 
 function jsonError(error: string, status: number) {
   return Response.json({ error }, { status });
@@ -93,6 +100,21 @@ export class AvailabilityConnectionController {
     try {
       const result = await availabilityConnectionService.test(user.id, id, body ?? {});
       return Response.json(result);
+    } catch (err) {
+      return errorResponse(err);
+    }
+  }
+
+  @Patch('/:id')
+  @UseGuards(AuthGuard)
+  async update(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const id = params?.id;
+    if (!id) return jsonError('Connection ID is required', 400);
+    const body = await parseBody(req, updateSchema);
+    if (body instanceof Response) return body;
+    try {
+      const connection = await availabilityConnectionService.updateConnectionSettings(user.id, id, body);
+      return Response.json({ connection });
     } catch (err) {
       return errorResponse(err);
     }

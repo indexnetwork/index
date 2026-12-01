@@ -19,6 +19,11 @@ const enableSchema = z.object({
   enabled: z.boolean(),
 });
 
+const connectSchema = z.object({
+  additional: z.boolean().optional(),
+  connectionId: z.string().trim().min(1).optional(),
+});
+
 function jsonError(error: string, status: number) {
   return Response.json({ error }, { status });
 }
@@ -72,6 +77,36 @@ export class UserPluginsController {
     try {
       const plugin = await availabilityConnectionService.addPlugin(user.id, body.slug);
       return Response.json({ plugin }, { status: 201 });
+    } catch (err) {
+      return errorResponse(err);
+    }
+  }
+
+  @Post('/:slug/connections')
+  @UseGuards(AuthGuard)
+  async connect(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const slug = params?.slug;
+    if (!slug) return jsonError('Plugin slug is required', 400);
+    const invalid = assertCatalogSlug(slug);
+    if (invalid) return invalid;
+    let raw: unknown = {};
+    try {
+      const bodyText = await req.text();
+      if (bodyText.trim()) raw = JSON.parse(bodyText);
+    } catch {
+      return jsonError('Invalid JSON body', 400);
+    }
+    const parsed = connectSchema.safeParse(raw);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return jsonError(issue?.message ?? 'Invalid request body', 400);
+    }
+    try {
+      if (slug !== 'dev-test-calendar') {
+        return jsonError('Not available yet', 503);
+      }
+      const connection = await availabilityConnectionService.connectDevTest(user.id, parsed.data);
+      return Response.json({ connection }, { status: 201 });
     } catch (err) {
       return errorResponse(err);
     }

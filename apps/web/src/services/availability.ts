@@ -22,6 +22,7 @@ export interface AvailabilityConnection {
   hasAuthToken: boolean;
   lastError: string | null;
   lastTestedAt: string | null;
+  availability?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -55,6 +56,20 @@ export interface GoogleCalendarStatus {
   scope: string;
 }
 
+export interface CatalogPlugin {
+  slug: string;
+  name: string;
+  publisher: string;
+  description: string;
+  icon: string;
+  version: string;
+  tags?: string[];
+  connectable?: boolean;
+  reason?: 'oauth_unavailable';
+  dev?: boolean;
+  connectors: Array<{ id: string; kind: string; scopes: string[] }>;
+}
+
 export interface UserPlugin {
   id: string;
   userId: string;
@@ -76,8 +91,19 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
     return api.get<GoogleCalendarStatus>('/availability/google/status');
   },
 
-  startGoogle: async (): Promise<{ authorizeUrl: string }> => {
-    return api.post<{ authorizeUrl: string }>('/availability/google/start', { consent: true });
+  startGoogle: async (opts?: { connectionId?: string; additional?: boolean }): Promise<{ authorizeUrl: string }> => {
+    return api.post<{ authorizeUrl: string }>('/availability/google/start', { consent: true, ...opts });
+  },
+
+  updateConnection: async (id: string, body: { availability?: boolean; name?: string }): Promise<AvailabilityConnection> => {
+    const response = await api.patch<{ connection: AvailabilityConnection }>(`/users/me/availability-connections/${id}`, body);
+    return response.connection;
+  },
+
+  listCatalog: async (query?: string): Promise<CatalogPlugin[]> => {
+    const suffix = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    const response = await api.get<{ plugins?: CatalogPlugin[] }>(`/integrations/plugins${suffix}`);
+    return Array.isArray(response.plugins) ? response.plugins : [];
   },
 
   create: async (input: CreateAvailabilityConnectionInput): Promise<AvailabilityConnection> => {
@@ -101,6 +127,11 @@ export const createAvailabilityService = (api: ReturnType<typeof useAuthenticate
   addPlugin: async (slug: string): Promise<UserPlugin> => {
     const response = await api.post<{ plugin: UserPlugin }>('/users/me/plugins', { slug });
     return response.plugin;
+  },
+
+  connectPlugin: async (slug: string, opts?: { additional?: boolean; connectionId?: string }): Promise<AvailabilityConnection> => {
+    const response = await api.post<{ connection: AvailabilityConnection }>(`/users/me/plugins/${slug}/connections`, opts ?? {});
+    return response.connection;
   },
 
   setPluginEnabled: async (slug: string, enabled: boolean): Promise<UserPlugin> => {

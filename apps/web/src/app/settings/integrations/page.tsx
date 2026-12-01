@@ -5,22 +5,11 @@ import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useBack } from "@/hooks/useBack";
 import { useCompact } from "@/hooks/useCompact";
-import { connectionCountLabel, useIntegrations, type IntegrationPlugin } from "@/hooks/useIntegrations";
+import { connectionCountLabel, pluginMatchesQuery, useIntegrations, type IntegrationAccount, type IntegrationConnector, type IntegrationPlugin } from "@/hooks/useIntegrations";
 import { PluginRow } from "@/components/settings/PluginRows";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import "@/styles/plain.css";
-
-function matchesQuery(plugin: IntegrationPlugin, query: string): boolean {
-  if (!query) return true;
-  const haystack = [
-    plugin.name,
-    plugin.by,
-    ...plugin.tags,
-    ...plugin.connectors.map((connector) => `${connector.name} ${connector.detail}`),
-  ].join(" ").toLowerCase();
-  return haystack.includes(query);
-}
 
 function IntegrationsCatalog() {
   const { success, error } = useNotifications();
@@ -29,11 +18,11 @@ function IntegrationsCatalog() {
   const normalized = query.trim().toLowerCase();
 
   const installed = useMemo(
-    () => integrations.plugins.filter((plugin) => plugin.installed && matchesQuery(plugin, normalized)),
+    () => integrations.plugins.filter((plugin) => plugin.installed && pluginMatchesQuery(plugin, normalized)),
     [integrations.plugins, normalized],
   );
   const available = useMemo(
-    () => integrations.plugins.filter((plugin) => !plugin.installed && matchesQuery(plugin, normalized)),
+    () => integrations.plugins.filter((plugin) => !plugin.installed && pluginMatchesQuery(plugin, normalized)),
     [integrations.plugins, normalized],
   );
   const counts = connectionCountLabel(integrations.plugins);
@@ -41,29 +30,29 @@ function IntegrationsCatalog() {
   const connectionWord = counts.connections === 1 ? "connection" : "connections";
   const summary = `${counts.plugins} ${pluginWord} installed · ${counts.connections} ${connectionWord}`;
 
-  async function onConnect(connector: Parameters<typeof integrations.connect>[0]) {
+  async function onConnect(connector: IntegrationConnector, opts?: { additional?: boolean; connectionId?: string }) {
     try {
-      await integrations.connect(connector);
+      await integrations.connect(connector, opts);
     } catch (err) {
       error("Couldn't start the connection", err instanceof Error ? err.message : undefined);
     }
   }
 
-  async function onDisconnect(connector: Parameters<typeof integrations.disconnect>[0]) {
+  async function onDisconnect(account: IntegrationAccount) {
     try {
-      await integrations.disconnect(connector);
-      success(connector.id === "google-calendar" ? "google calendar disconnected" : "connection removed");
+      await integrations.disconnect(account);
+      success(account.connectorId === "google-calendar" ? "google calendar disconnected" : "connection removed");
     } catch (err) {
       error("Couldn't disconnect", err instanceof Error ? err.message : undefined);
     }
   }
 
-  function onAdd(plugin: Parameters<typeof integrations.addPlugin>[0]) {
+  function onAdd(plugin: IntegrationPlugin) {
     integrations.addPlugin(plugin);
     success(`${plugin.name} plugin added`);
   }
 
-  async function onRemove(plugin: Parameters<typeof integrations.removePlugin>[0]) {
+  async function onRemove(plugin: IntegrationPlugin) {
     try {
       await integrations.removePlugin(plugin);
       success(`${plugin.name} plugin removed`);
@@ -72,11 +61,38 @@ function IntegrationsCatalog() {
     }
   }
 
-  async function onTest() {
+  async function onSetEnabled(plugin: IntegrationPlugin, enabled: boolean) {
     try {
-      const result = await integrations.testGoogle();
+      await integrations.setEnabled(plugin, enabled);
+      success(enabled ? `${plugin.name} enabled` : `${plugin.name} disabled`);
+    } catch (err) {
+      error("Couldn't update the plugin", err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function onToggleAvailability(account: IntegrationAccount) {
+    try {
+      await integrations.updateAccount(account, { availability: !account.availability });
+    } catch (err) {
+      error("Couldn't update the connection", err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function onReauth(account: IntegrationAccount) {
+    const connector = integrations.plugins.flatMap((plugin) => plugin.connectors).find((item) => item.id === account.connectorId && item.pluginId === account.pluginId);
+    if (!connector) return;
+    try {
+      await integrations.connect(connector, { connectionId: account.id });
+    } catch (err) {
+      error("Couldn't start re-authorization", err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function onTest(account: IntegrationAccount) {
+    try {
+      const result = await integrations.testAccount(account);
       if (result) {
-        success("tested google calendar", result.call ? `Called ${result.call.tool}` : `Listed ${result.tools.length} tools`);
+        success(account.connectorId === "dev-test-calendar" ? "tested dev test calendar" : "tested google calendar", result.call ? `Called ${result.call.tool}` : `Listed ${result.tools.length} tools`);
       }
     } catch (err) {
       error("Test failed", err instanceof Error ? err.message : undefined);
@@ -105,14 +121,18 @@ function IntegrationsCatalog() {
             key={plugin.id}
             plugin={plugin}
             catalog
-            onConnect={(connector) => void onConnect(connector)}
-            onDisconnect={(connector) => void onDisconnect(connector)}
+            defaultOpen={plugin.id === "dev-test-calendar"}
+            onConnect={(connector, opts) => void onConnect(connector, opts)}
+            onDisconnect={(account) => void onDisconnect(account)}
             onAdd={(item) => onAdd(item)}
             onRemove={(item) => void onRemove(item)}
-            onTest={plugin.id === "google-calendar" ? () => void onTest() : undefined}
-            connectingId={integrations.starting ? "google-calendar" : null}
-            testing={Boolean(integrations.testingId)}
-            connectDisabledFor={(connector) => Boolean(connector.id === "google-calendar" && integrations.googleConnectDisabled)}
+            onTest={(account) => void onTest(account)}
+            onReauth={(account) => void onReauth(account)}
+            onSetEnabled={(item, enabled) => void onSetEnabled(item, enabled)}
+            onToggleAvailability={(account) => void onToggleAvailability(account)}
+            connectingId={integrations.starting}
+            testingId={integrations.testingId}
+            connectDisabledFor={(connector) => !connector.connectable}
           />
         ))}
       </ul>

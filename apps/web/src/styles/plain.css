@@ -3610,6 +3610,20 @@ button.pl-more:hover,
   gap: 8px;
   padding: 0 14px 12px;
 }
+.ig-plugin.is-unavailable {
+  opacity: 0.6;
+}
+.ig-plugin.is-disabled .st-name {
+  color: #666;
+}
+.ig-tray-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ig-add-account {
+  justify-content: space-between;
+}
 .ih:not(#_) .pl a.st-link {
   font: 400 12px "IBM Plex Sans", sans-serif;
   color: #000;

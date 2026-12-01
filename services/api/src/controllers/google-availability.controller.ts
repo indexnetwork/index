@@ -11,6 +11,8 @@ const logger = log.controller.from('availability-google');
 
 const startSchema = z.object({
   consent: z.literal(true, { errorMap: () => ({ message: 'Consent is required to connect Google Calendar.' }) }),
+  connectionId: z.string().trim().min(1).optional(),
+  additional: z.boolean().optional(),
 });
 
 function jsonError(error: string, status: number) {
@@ -51,7 +53,10 @@ export class GoogleAvailabilityController {
       return jsonError(issue?.message ?? 'Invalid request body', 400);
     }
     try {
-      const { authorizeUrl } = await availabilityConnectionService.startGoogleAuthorization(user.id);
+      const { authorizeUrl } = await availabilityConnectionService.startGoogleAuthorization(user.id, {
+        connectionId: parsed.data.connectionId,
+        additional: parsed.data.additional,
+      });
       logger.info('Started Google Calendar authorization', { userId: user.id });
       return Response.json({ authorizeUrl });
     } catch (err) {

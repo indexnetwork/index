@@ -10,7 +10,8 @@
 export const CONNECTOR_KINDS = ["readable_calendar", "booking_link"] as const;
 export type ConnectorKind = (typeof CONNECTOR_KINDS)[number];
 
-export const PLUGIN_SLUGS = ["google-calendar", "calendly", "cal-com"] as const;
+export const PLUGIN_SLUGS = ["google-calendar", "calendly", "cal-com", "dev-test-calendar"] as const;
+export const DEV_PLUGIN_SLUGS = ["dev-test-calendar"] as const;
 export type PluginSlug = (typeof PLUGIN_SLUGS)[number];
 
 export interface PluginConnectorManifest {
@@ -27,6 +28,8 @@ export interface PluginManifest {
   icon: string;
   version: string;
   tags?: string[];
+  /** Present only on development/testing plugins. Hidden in production unless allowlisted. */
+  dev?: boolean;
   connectors: PluginConnectorManifest[];
 }
 
@@ -69,10 +72,25 @@ export const PLUGIN_MANIFESTS: Record<PluginSlug, PluginManifest> = {
     tags: ["calendar", "booking"],
     connectors: [{ id: "cal-com", kind: "booking_link", scopes: [] }],
   },
+  "dev-test-calendar": {
+    slug: "dev-test-calendar",
+    name: "Dev Test Calendar",
+    publisher: "Index (dev)",
+    description: "deterministic busy times for local development, never stored",
+    icon: "DT",
+    version: "1",
+    tags: ["calendar", "dev"],
+    dev: true,
+    connectors: [{ id: "dev-test-calendar", kind: "readable_calendar", scopes: [] }],
+  },
 };
 
 export function isPluginSlug(value: string): value is PluginSlug {
   return (PLUGIN_SLUGS as readonly string[]).includes(value);
+}
+
+export function isDevPluginSlug(value: string): boolean {
+  return (DEV_PLUGIN_SLUGS as readonly string[]).includes(value);
 }
 
 export function getPluginManifest(slug: string): PluginManifest | undefined {
@@ -90,3 +108,71 @@ export function getConnectorManifest(pluginSlug: string, connectorId: string): P
 export function isCatalogConnector(pluginSlug: string, connectorId: string): boolean {
   return getConnectorManifest(pluginSlug, connectorId) !== undefined;
 }
+
+export function matchesPluginSearch(fields: Array<string | undefined | null>, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return fields.filter((value): value is string => Boolean(value)).join(" ").toLowerCase().includes(needle);
+}
+
+/** Filter a catalog plugin by name, publisher, description, and tags. */
+export function matchesPluginQuery(plugin: PluginManifest, query: string): boolean {
+  return matchesPluginSearch([plugin.name, plugin.publisher, plugin.description, ...(plugin.tags ?? [])], query);
+}
+
+export interface EnabledPluginsConfig {
+  slugs: PluginSlug[];
+  unknown: string[];
+  /** True when ENABLED_PLUGINS was set to an explicit slug list (not the default-all). */
+  explicit: boolean;
+}
+
+/**
+ * Parse ENABLED_PLUGINS (comma- or whitespace-separated slugs).
+ * Unset, empty, `*`, or `all` means every registered catalog slug.
+ * Unknown tokens are returned in `unknown` for the host to reject.
+ */
+export function parseEnabledPlugins(raw?: string | null): EnabledPluginsConfig {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed || trimmed === "*" || trimmed.toLowerCase() === "all") {
+    return { slugs: [...PLUGIN_SLUGS], unknown: [], explicit: false };
+  }
+  const tokens = trimmed.split(/[,\s]+/).map((token) => token.trim()).filter(Boolean);
+  const slugs: PluginSlug[] = [];
+  const unknown: string[] = [];
+  const seen = new Set<PluginSlug>();
+  for (const token of tokens) {
+    if (isPluginSlug(token)) {
+      if (!seen.has(token)) {
+        seen.add(token);
+        slugs.push(token);
+      }
+      continue;
+    }
+    unknown.push(token);
+  }
+  return { slugs, unknown, explicit: true };
+}
+
+/**
+ * Catalog plugins after the ENABLED_PLUGINS allowlist and search.
+ * Dev-only plugins are hidden when `production` is true, unless they were
+ * explicitly listed in ENABLED_PLUGINS.
+ */
+export function listEnabledPluginManifests(
+  raw?: string | null,
+  query?: string,
+  opts?: { production?: boolean },
+): PluginManifest[] {
+  const parsed = parseEnabledPlugins(raw);
+  const allowed = new Set(parsed.slugs);
+  return listPluginManifests()
+    .filter((plugin) => allowed.has(plugin.slug))
+    .filter((plugin) => {
+      if (!plugin.dev && !isDevPluginSlug(plugin.slug)) return true;
+      if (!opts?.production) return true;
+      return parsed.explicit && allowed.has(plugin.slug);
+    })
+    .filter((plugin) => matchesPluginQuery(plugin, query ?? ""));
+}
+

@@ -59,19 +59,26 @@ export { SYSTEM_AGENT_IDS } from './internal/agents/agent.types.js';
 export {
   PLUGIN_MANIFESTS,
   PLUGIN_SLUGS,
+  DEV_PLUGIN_SLUGS,
   CONNECTOR_KINDS,
   GOOGLE_CALENDAR_FREEBUSY_SCOPE,
   getPluginManifest,
   getConnectorManifest,
   isPluginSlug,
+  isDevPluginSlug,
   isCatalogConnector,
   listPluginManifests,
+  listEnabledPluginManifests,
+  matchesPluginQuery,
+  matchesPluginSearch,
+  parseEnabledPlugins,
 } from "./platform/plugins/manifests.js";
 export type {
   PluginManifest,
   PluginConnectorManifest,
   PluginSlug,
   ConnectorKind,
+  EnabledPluginsConfig,
 } from "./platform/plugins/manifests.js";
 
 

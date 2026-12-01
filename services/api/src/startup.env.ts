@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { z } from 'zod';
 
+import { parseEnabledPlugins } from '@indexnetwork/protocol';
+
 import { loadEnvironmentWithTestLock } from './lib/env/test-environment';
 // Runtime env files live at the repo root (see root .env.example). Resolve
 // relative to this file so the path works regardless of cwd. No bare `.env`
@@ -61,6 +63,7 @@ const envSchema = z.object({
   GOOGLE_CALENDAR_CLIENT_ID: z.string().optional(),
   GOOGLE_CALENDAR_CLIENT_SECRET: z.string().optional(),
   CALENDAR_TOKEN_ENCRYPTION_KEY: z.string().optional(),
+  ENABLED_PLUGINS: z.string().optional(),
   TRUSTED_ORIGINS: z.string().optional(),
   STAFF_EMAILS: z.string().optional(),
 
@@ -193,3 +196,9 @@ if (warnings.length > 0) {
 if (!isDeployment && !isTest && !process.env.CALENDAR_TOKEN_ENCRYPTION_KEY?.trim()) {
   console.warn('CALENDAR_TOKEN_ENCRYPTION_KEY is unset; calendar refresh tokens will use a development fallback. Set a dedicated key before staging or production.');
 }
+
+const enabledPlugins = parseEnabledPlugins(process.env.ENABLED_PLUGINS);
+if (enabledPlugins.unknown.length > 0) {
+  throw new Error(`ENABLED_PLUGINS contains unknown plugin slugs: ${enabledPlugins.unknown.join(', ')}`);
+}
+

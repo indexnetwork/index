@@ -1,6 +1,27 @@
 import { beforeEach, describe, expect, test } from "vitest";
 
-import { DEMO_STORAGE_KEY, connectDemo, disconnectDemo, disconnectDemoPlugin, installDemoPlugin, isDemoConnected, isDemoInstalled, listDemoConnections, listDemoInstalled, parseDemoState, uninstallDemoPlugin } from "./integrations-demo";
+import { listPluginManifests, matchesPluginQuery, parseEnabledPlugins } from "@indexnetwork/protocol";
+import { DEMO_STORAGE_KEY, connectDemo, disconnectDemo, disconnectDemoPlugin, installDemoPlugin, isDemoConnected, isDemoInstalled, isDemoPluginEnabled, listDemoConnections, listDemoInstalled, parseDemoState, setDemoPluginEnabled, uninstallDemoPlugin, updateDemoConnection } from "./integrations-demo";
+
+function googleRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "demo:google-calendar:google-calendar",
+    pluginId: "google-calendar",
+    connectorId: "google-calendar",
+    availability: true,
+    ...overrides,
+  };
+}
+
+function calendlyRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "demo:calendly:calendly",
+    pluginId: "calendly",
+    connectorId: "calendly",
+    availability: true,
+    ...overrides,
+  };
+}
 
 describe("integrations demo store", () => {
   beforeEach(() => {
@@ -15,9 +36,10 @@ describe("integrations demo store", () => {
 
   test("connects and disconnects a connector", () => {
     expect(isDemoConnected("google-calendar")).toBe(false);
-    connectDemo("google-calendar", "google-calendar");
+    const row = connectDemo("google-calendar", "google-calendar");
+    expect(row?.id).toBe("demo:google-calendar:google-calendar");
     expect(isDemoConnected("google-calendar")).toBe(true);
-    expect(listDemoConnections()).toEqual([{ pluginId: "google-calendar", connectorId: "google-calendar" }]);
+    expect(listDemoConnections()).toEqual([googleRow({ accountEmail: "demo@google-calendar.example" })]);
     expect(isDemoInstalled("google-calendar")).toBe(true);
     disconnectDemo("google-calendar");
     expect(isDemoConnected("google-calendar")).toBe(false);
@@ -55,9 +77,10 @@ describe("integrations demo store", () => {
     ];
     expect(parseDemoState(legacy)).toEqual({
       installed: ["google-calendar", "calendly"],
+      enabled: {},
       connections: [
-        { pluginId: "google-calendar", connectorId: "google-calendar" },
-        { pluginId: "calendly", connectorId: "calendly" },
+        googleRow(),
+        calendlyRow(),
       ],
     });
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(legacy));
@@ -71,7 +94,13 @@ describe("integrations demo store", () => {
       connections: [{ pluginId: "cal.com", connectorId: "cal.com" }],
     })).toEqual({
       installed: ["google-calendar", "cal-com"],
-      connections: [{ pluginId: "cal-com", connectorId: "cal-com" }],
+      enabled: {},
+      connections: [{
+        id: "demo:cal-com:cal-com",
+        pluginId: "cal-com",
+        connectorId: "cal-com",
+        availability: true,
+      }],
     });
   });
 
@@ -81,12 +110,54 @@ describe("integrations demo store", () => {
       connections: [{ pluginId: "google-calendar", connectorId: "google-calendar" }],
     })).toEqual({
       installed: ["google-calendar"],
-      connections: [{ pluginId: "google-calendar", connectorId: "google-calendar" }],
+      enabled: {},
+      connections: [googleRow()],
     });
-    expect(parseDemoState(null)).toEqual({ installed: [], connections: [] });
-    expect(parseDemoState("nope")).toEqual({ installed: [], connections: [] });
+    expect(parseDemoState(null)).toEqual({ installed: [], enabled: {}, connections: [] });
+    expect(parseDemoState("nope")).toEqual({ installed: [], enabled: {}, connections: [] });
     localStorage.setItem(DEMO_STORAGE_KEY, "{not json");
     expect(listDemoInstalled()).toEqual([]);
     expect(listDemoConnections()).toEqual([]);
+  });
+
+  test("enable and disable keep the plugin and its connections", () => {
+    connectDemo("calendly", "calendly");
+    expect(isDemoPluginEnabled("calendly")).toBe(true);
+    setDemoPluginEnabled("calendly", false);
+    expect(isDemoPluginEnabled("calendly")).toBe(false);
+    expect(isDemoInstalled("calendly")).toBe(true);
+    expect(isDemoConnected("calendly")).toBe(true);
+    setDemoPluginEnabled("calendly", true);
+    expect(isDemoPluginEnabled("calendly")).toBe(true);
+  });
+
+  test("adds another account and updates availability", () => {
+    const first = connectDemo("calendly", "calendly");
+    const second = connectDemo("calendly", "calendly", { additional: true });
+    expect(first?.id).not.toBe(second?.id);
+    expect(listDemoConnections()).toHaveLength(2);
+    const updated = updateDemoConnection(first!.id, { availability: false, displayName: "work" });
+    expect(updated).toMatchObject({ id: first!.id, availability: false, displayName: "work" });
+    expect(listDemoConnections().find((row) => row.id === second!.id)?.availability).toBe(true);
+    disconnectDemo(second!.id);
+    expect(listDemoConnections().map((row) => row.id)).toEqual([first!.id]);
+  });
+});
+
+describe("plugin catalog search", () => {
+  const google = listPluginManifests().find((plugin) => plugin.slug === "google-calendar")!;
+  const calendly = listPluginManifests().find((plugin) => plugin.slug === "calendly")!;
+
+  test("filters by name, publisher, and tags", () => {
+    expect(matchesPluginQuery(google, "google calendar")).toBe(true);
+    expect(matchesPluginQuery(google, "Google")).toBe(true);
+    expect(matchesPluginQuery(google, "availability")).toBe(true);
+    expect(matchesPluginQuery(calendly, "booking")).toBe(true);
+    expect(matchesPluginQuery(google, "calendly")).toBe(false);
+  });
+
+  test("allowlist defaults to all catalog slugs", () => {
+    expect(parseEnabledPlugins(undefined).slugs).toEqual(listPluginManifests().map((plugin) => plugin.slug));
+    expect(parseEnabledPlugins("calendly,nope").unknown).toEqual(["nope"]);
   });
 });
