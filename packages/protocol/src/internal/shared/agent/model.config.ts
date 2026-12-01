@@ -39,9 +39,9 @@ export interface ModelConfig {
 function getBaseModelConfig(config?: ModelConfig) {
   const settings = {
     intentInferrer:       { model: "google/gemini-3.7-flash" },
-    intentVerifier:       { model: "google/gemini-2.5-flash" },
-    intentMutuality:      { model: "google/gemini-2.5-flash", temperature: 0, maxTokens: 32 },
-    intentClarifier:      { model: "google/gemini-2.5-flash" },
+    intentVerifier:       { model: "google/gemini-3.7-flash" },
+    intentMutuality:      { model: "google/gemini-3.7-flash", temperature: 0, maxTokens: 32 },
+    intentClarifier:      { model: "google/gemini-3.7-flash" },
     profileGenerator:     { model: "google/gemini-3.7-flash" },
     opportunityPresenter: { model: "google/gemini-3.7-flash" },
     negotiator:           { model: "google/gemini-3.7-flash" },
@@ -160,8 +160,8 @@ function instantiateModel(agent: string, cfg: ModelSettings, config?: ModelConfi
  * is added.
  */
 const FALLBACK_MODEL_BY_TIER: Record<"pro" | "flash", string> = {
-  pro: "google/gemini-2.5-pro",
-  flash: "google/gemini-2.5-flash",
+  pro: "google/gemini-3.1-pro-preview",
+  flash: "google/gemini-3.6-flash",
 };
 
 function fallbackModelFor(primaryModel: string): string {
