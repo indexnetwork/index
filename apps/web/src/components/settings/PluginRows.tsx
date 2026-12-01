@@ -16,20 +16,6 @@ function selectedCapabilitiesLabel(selected: string[]): string {
   return selected.map(capabilityLabel).join(" · ");
 }
 
-function QuietConfirm({ label, onConfirm, danger }: { label: string; onConfirm: () => void; danger?: boolean }) {
-  const [armed, setArmed] = useState(false);
-  return (
-    <button
-      type="button"
-      className={`ag-link${danger ? " ag-danger" : ""}`}
-      onClick={() => { if (armed) { setArmed(false); onConfirm(); } else setArmed(true); }}
-      onBlur={() => setArmed(false)}
-    >
-      {armed ? "confirm" : label}
-    </button>
-  );
-}
-
 function IgSwitch({ on, onChange, label }: { on: boolean; onChange: () => void; label: string }) {
   return (
     <button type="button" className="ig-switch" role="switch" aria-checked={on} onClick={onChange}>
@@ -166,16 +152,16 @@ function ConnectionRow({
       </div>
       <span className="ig-connection-actions">
         {showReauth && (
-          <button type="button" className="ag-link" disabled={connecting} onClick={onReauth}>
+          <button type="button" className="wb-btn" disabled={connecting} onClick={onReauth}>
             {connecting ? "redirecting…" : reauthLabel}
           </button>
         )}
         {onTest && (
-          <button type="button" className="ag-link" disabled={testing} onClick={onTest}>
+          <button type="button" className="wb-btn" disabled={testing} onClick={onTest}>
             {testing ? "testing…" : "test"}
           </button>
         )}
-        <QuietConfirm label="disconnect" danger onConfirm={onDisconnect} />
+        <ConfirmButton label="disconnect" onConfirm={onDisconnect} />
       </span>
     </div>
   );

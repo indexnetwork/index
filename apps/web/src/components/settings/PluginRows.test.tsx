@@ -132,8 +132,8 @@ describe("PluginRow", () => {
     expect(cap).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("checkbox", { name: "availability" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "enabled" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("button", { name: "test" })).toHaveClass("ag-link");
-    expect(screen.getByRole("button", { name: "disconnect" })).toHaveClass("ag-danger");
+    expect(screen.getByRole("button", { name: "test" })).toHaveClass("wb-btn");
+    expect(screen.getByRole("button", { name: "disconnect" })).toHaveClass("wb-btn");
     expect(screen.queryByRole("button", { name: "re-auth" })).toBeNull();
     expect(screen.queryByRole("button", { name: "+ add account" })).toBeNull();
     expect(screen.queryByText("one account per plugin for now")).toBeNull();
