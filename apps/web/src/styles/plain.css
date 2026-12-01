@@ -3123,6 +3123,12 @@ button.st-danger-toggle {
 .st-lead > .st-note {
   flex: 1;
 }
+.st-lead-aside {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
 /* a field that holds one short value (timezone, server origin) */
 .st-narrow {
   max-width: 360px;
