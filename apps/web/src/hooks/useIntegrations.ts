@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useAvailability } from "@/contexts/APIContext";
-import { DEMO_INTEGRATIONS, connectDemo, disconnectDemo, disconnectDemoPlugin, getDemoSnapshot, isDemoConnected, subscribeDemo, type DemoConnectorId, type DemoPluginId } from "@/lib/integrations-demo";
+import { DEMO_INTEGRATIONS, connectDemo, disconnectDemo, getDemoSnapshot, installDemoPlugin, isDemoConnected, isDemoInstalled, subscribeDemo, uninstallDemoPlugin, type DemoConnectorId, type DemoPluginId } from "@/lib/integrations-demo";
 import type { AvailabilityConnection, AvailabilityTestResult } from "@/services/availability";
 
 export type IntegrationPluginId = DemoPluginId;
@@ -24,6 +24,8 @@ export interface IntegrationPlugin {
   name: string;
   monogram: string;
   by: string;
+  /** Enabled on Access, either added in the demo store or via a real connection. */
+  installed: boolean;
   connectors: IntegrationConnector[];
 }
 
@@ -134,6 +136,7 @@ export function useIntegrations() {
     const google = googleConnectorState(googleConfigured, googleConnection);
     return CATALOG.map((plugin) => ({
       ...plugin,
+      installed: isDemoInstalled(plugin.id) || (plugin.id === "google" && Boolean(googleConnection)),
       connectors: plugin.connectors.map((connector) => {
         if (connector.id === "google-calendar") {
           return { ...connector, pluginId: plugin.id, ...google };
@@ -182,11 +185,15 @@ export function useIntegrations() {
     disconnectDemo(connector.id);
   }, [availability, googleConnection]);
 
+  const addPlugin = useCallback((plugin: IntegrationPlugin) => {
+    installDemoPlugin(plugin.id);
+  }, []);
+
   const removePlugin = useCallback(async (plugin: IntegrationPlugin) => {
     for (const connector of plugin.connectors.filter((item) => item.connected)) {
       await disconnect(connector);
     }
-    disconnectDemoPlugin(plugin.id);
+    uninstallDemoPlugin(plugin.id);
   }, [disconnect]);
 
   const testGoogle = useCallback(async () => {
@@ -215,13 +222,14 @@ export function useIntegrations() {
     results,
     connect,
     disconnect,
+    addPlugin,
     removePlugin,
     testGoogle,
   };
 }
 
 export function connectionCountLabel(plugins: IntegrationPlugin[]): { plugins: number; connections: number } {
-  const installed = plugins.filter((plugin) => plugin.connectors.some((connector) => connector.connected));
+  const installed = plugins.filter((plugin) => plugin.installed);
   const connections = plugins.reduce((sum, plugin) => sum + plugin.connectors.filter((connector) => connector.connected).length, 0);
   return { plugins: installed.length, connections };
 }

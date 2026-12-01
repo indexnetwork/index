@@ -33,7 +33,7 @@ export default function IntegrationsSection() {
     scrollToIntegrations();
   }, [integrations.loading, integrations.loadError, searchParams]);
 
-  const preview = integrations.plugins;
+  const preview = integrations.plugins.filter((plugin) => plugin.installed);
 
   async function onConnect(connector: Parameters<typeof integrations.connect>[0]) {
     try {
@@ -91,6 +91,8 @@ export default function IntegrationsSection() {
         />
       ) : integrations.loading ? (
         <Placeholder.Rows count={2} avatar={false} label="loading integrations" />
+      ) : preview.length === 0 ? (
+        <p className="st-note">no plugins yet. add one to connect your calendar.</p>
       ) : (
         <>
           <h3 className="ig-sub">plugins</h3>

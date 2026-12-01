@@ -64,6 +64,7 @@ export function PluginRow({
   defaultOpen = false,
   onConnect,
   onDisconnect,
+  onAdd,
   onRemove,
   onTest,
   connectingId,
@@ -75,6 +76,7 @@ export function PluginRow({
   defaultOpen?: boolean;
   onConnect: (connector: IntegrationConnector) => void;
   onDisconnect: (connector: IntegrationConnector) => void;
+  onAdd?: (plugin: IntegrationPlugin) => void;
   onRemove: (plugin: IntegrationPlugin) => void;
   onTest?: (connector: IntegrationConnector) => void;
   connectingId?: string | null;
@@ -97,29 +99,23 @@ export function PluginRow({
               {connected && (
                 <span className="st-tag">{connectedCount} {connectionWord}</span>
               )}
-              {!connected && catalog && (
+              {!plugin.installed && catalog && (
                 <span className="st-tag">by {plugin.by}</span>
               )}
             </span>
-            <span className="st-detail">{catalog && connected ? pluginDetailLine(plugin) : plugin.connectors.map((c) => c.name).join(" · ")}</span>
+            <span className="st-detail">{catalog && plugin.installed ? pluginDetailLine(plugin) : plugin.connectors.map((c) => c.name).join(" · ")}</span>
           </span>
-          {connected || !catalog ? (
+          {plugin.installed || !catalog ? (
             <button type="button" className="ag-link" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
               settings ▾
             </button>
           ) : (
-            <button
-              type="button"
-              className="wb-btn"
-              disabled={connectDisabledFor?.(plugin.connectors[0]) || connectingId === plugin.connectors[0]?.id}
-              aria-busy={connectingId === plugin.connectors[0]?.id}
-              onClick={() => plugin.connectors[0] && onConnect(plugin.connectors[0])}
-            >
-              {connectingId === plugin.connectors[0]?.id ? "redirecting…" : "connect"}
+            <button type="button" className="wb-btn" onClick={() => onAdd?.(plugin)}>
+              add
             </button>
           )}
         </div>
-        {open && (
+        {open && plugin.installed && (
           <div className="ig-tray">
             {plugin.connectors.map((connector) => (
               <ConnectorRow
@@ -135,7 +131,7 @@ export function PluginRow({
             ))}
             <div className="ag-tray-foot">
               <span>plugin by {plugin.by} · {plugin.connectors.length} {plugin.connectors.length === 1 ? "connector" : "connectors"}</span>
-              {connected && <ConfirmButton label="remove plugin" onConfirm={() => onRemove(plugin)} />}
+              {plugin.installed && <ConfirmButton label="remove plugin" onConfirm={() => onRemove(plugin)} />}
             </div>
           </div>
         )}

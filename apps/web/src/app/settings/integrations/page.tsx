@@ -31,11 +31,11 @@ function IntegrationsCatalog() {
   const normalized = query.trim().toLowerCase();
 
   const installed = useMemo(
-    () => integrations.plugins.filter((plugin) => plugin.connectors.some((connector) => connector.connected) && matchesQuery(plugin, normalized)),
+    () => integrations.plugins.filter((plugin) => plugin.installed && matchesQuery(plugin, normalized)),
     [integrations.plugins, normalized],
   );
   const available = useMemo(
-    () => integrations.plugins.filter((plugin) => plugin.connectors.every((connector) => !connector.connected) && matchesQuery(plugin, normalized)),
+    () => integrations.plugins.filter((plugin) => !plugin.installed && matchesQuery(plugin, normalized)),
     [integrations.plugins, normalized],
   );
   const counts = connectionCountLabel(integrations.plugins);
@@ -58,6 +58,11 @@ function IntegrationsCatalog() {
     } catch (err) {
       error("Couldn't disconnect", err instanceof Error ? err.message : undefined);
     }
+  }
+
+  function onAdd(plugin: Parameters<typeof integrations.addPlugin>[0]) {
+    integrations.addPlugin(plugin);
+    success(`${plugin.name} plugin added`);
   }
 
   async function onRemove(plugin: Parameters<typeof integrations.removePlugin>[0]) {
@@ -104,6 +109,7 @@ function IntegrationsCatalog() {
             catalog
             onConnect={(connector) => void onConnect(connector)}
             onDisconnect={(connector) => void onDisconnect(connector)}
+            onAdd={(item) => onAdd(item)}
             onRemove={(item) => void onRemove(item)}
             onTest={plugin.id === "google" ? () => void onTest() : undefined}
             connectingId={integrations.starting ? "google-calendar" : null}
