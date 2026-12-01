@@ -2,7 +2,7 @@
 
 This is a work-in-progress design discussion, not a decision. It proposes a privacy-preserving way for agents to negotiate a meeting time after an Index opportunity has been accepted. The proposed direction is marked as such, with tradeoffs left open for discussion.
 
-This document follows the same five-part structure as the supporting [FigJam board](https://www.figma.com/board/L6q83cu7qJjJSnON0hST5t): context, core workflows, data model, systems diagram, and API.
+This document follows the same five-part structure as the supporting [FigJam board](https://www.figma.com/board/L6q83cu7qJjJSnON0hST5t): context, core workflows, data model, systems diagram, and API. UI for Integrations is in a supporting [Figma file](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2): [desktop settings](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2), [mobile](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=39-2), and a [nomenclature diagram](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=44-2).
 
 ## 1. Context
 
@@ -42,14 +42,18 @@ Five workflows, in order. Workflows 3, 4, and 5 end at "Confirm a time" unless t
 
 ### Workflow 1 — Connect availability
 
-A new connection on the user's **profile**, separate from intents. An intent describes a goal, not availability.
+A profile-level setup under **Integrations** (Settings › access), separate from intents. An intent describes a goal, not availability. The user adds a plugin, then connects an account on one of that plugin's connectors. Naming is in section 3.
 
-Two kinds of connection:
+Two kinds of connector:
 
 - A **readable calendar** (Google Calendar, ICS / CalDAV), which can be read to propose times.
 - A **booking link** that can only be booked against (Calendly, Cal.com).
 
-The primitives here are Delegation (limited authority to read the person's time) and Consent (what level of detail is shared). Calendars are the source of facts, not primitives. Other third-party providers should fit the same connection model through the adapter layer in section 4.
+The kind is an attribute of the connector. Other third-party providers should fit the same model through the adapter layer in section 4.
+
+Only connection config is stored, never availability data. Availability is read on demand just to suggest times.
+
+The primitives here are Delegation (limited authority to read the person's time) and Consent (what level of detail is shared). Calendars are the source of facts, not primitives.
 
 ### Workflow 2 — Availability preferences (optional)
 
@@ -102,6 +106,28 @@ Current tables and fields are from `services/api/src/schemas/database.schema.ts`
 
 `opportunities` has no foreign key to intents. The matched intents live on `negotiations.initiator_intent_id` and `negotiations.responder_intent_id`. `conversation_participants.participant_id` and `messages.sender_id` are not formal foreign keys in the schema. Some user-auth and intent-embedding columns are omitted here.
 
+### Integrations and naming
+
+The hierarchy below was agreed on November 30, 2026. Visual references: the [nomenclature diagram](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=44-2), [Integrations settings](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=33-2) for desktop, and [mobile](https://www.figma.com/design/yFKB5dk9KgS4OWuD2k1DSC?node-id=39-2).
+
+- **Integrations.** The settings section (Settings › access) and the page that hold everything Index can connect to.
+- **Plugin.** What you add. The first plugins are Google Calendar, Calendly, and Cal.com. Each Google product is its own plugin. A "by Google" publisher label can group them in the UI. Gmail or Google Contacts would be separate plugins later, not connectors under a Google plugin.
+- **Connector.** A service a plugin offers. Google Calendar has one connector for now: free/busy availability. A plugin can have many connectors.
+- **Connection.** A user's signed-in account on a connector, for example you@gmail.com with availability on. One connection per Google account. A connector can have many connections (two Google accounts, for example).
+
+Actions: **add plugins**, **connect**, and **remove plugin** (which removes the plugin and its connections).
+
+This matches emerging industry usage: Claude and Grok use "connectors"; Cursor and OpenAI use "plugins." MCP servers are the technical layer under connectors. Skills and tools may ride in plugins later; they are not shown in the UI yet.
+
+```mermaid
+flowchart TD
+  Integrations --> Plugin
+  Plugin --> Connector
+  Connector --> Connection
+```
+
+Worked example: the user adds the Google Calendar plugin, connects its free/busy availability connector as you@gmail.com, and can add a second connection for another Google account. Calendly and Cal.com are separate plugins, with booking-link connectors.
+
 ### Existing tables (relevant subset)
 
 - `users` — `id` (PK); `email`, `name`, `timezone`, `intro`, `location`, `created_at`
@@ -122,7 +148,10 @@ Current tables and fields are from `services/api/src/schemas/database.schema.ts`
 
 These are proposed, not implemented.
 
-- `availability_connections` — profile-level connection for Workflow 1. `id` (PK); `user_id` (FK → `users.id`); `kind` (`readable_calendar` | `booking_link`); `provider` (`google` | `ics` | `caldav` | `calendly` | `cal.com`, and other third-party providers through the same adapter); `status`, `consent_scope`, `created_at`, `updated_at`
+The plugin catalog is not a table. Each plugin is a manifest in code, identified by a slug, which avoids keeping a catalog table in sync across environments. The first manifests are `google-calendar`, `calendly`, and `cal-com`. A manifest carries the plugin's latest metadata (name, publisher such as Google, description, icon, version), its connectors (each with an id, a `kind` of `readable_calendar` | `booking_link`, and required scopes), and any general capabilities attached to it later. Only connection config is stored in the tables below, never availability data.
+
+- `user_plugins` — which plugins the user has added, for Workflow 1. `id` (PK); `user_id` (FK → `users.id`); `plugin_slug` (a manifest slug, e.g. `google-calendar`); `settings` (jsonb); `added_at`. Unique on (`user_id`, `plugin_slug`).
+- `user_plugin_connections` — one signed-in account on a connector, for Workflow 1. `id` (PK); `user_id` (FK → `users.id`); `user_plugin_id` (FK → `user_plugins.id`, so removing a plugin removes its connections); `connector_id`; `provider_account_id` / `account_email`; encrypted credentials; `scopes`; `settings` (jsonb, e.g. availability on); `status`; `created_at`; `updated_at`. Unique on (`user_id`, `connector_id`, `provider_account_id`).
 - `availability_preferences` — standing rules for Workflow 2. `id` (PK); `user_id` (FK → `users.id`); `hours`, `days`, `meeting_length`, `buffer`, `location_mode`, `autonomy`, `created_at`, `updated_at`
 - `time_confirmations` — Workflow 3 "Confirm a time." `id` (PK); `opportunity_id` (FK → `opportunities.id`); `slots`; `status` (`pending` | `confirmed` | `declined` | `expired`); `confirmed_start`, `confirmed_end`, `timezone`, `confirmed_by`, `created_at`, `updated_at`
 
@@ -180,8 +209,8 @@ Grouped by workflow, as on the board.
 
 **Setup (Workflow 1–2)**
 
-- REST: `GET`/`POST /api/users/me/availability-connections`, `DELETE /api/users/me/availability-connections/:id`, `GET`/`PATCH /api/users/me/availability-preferences`
-- MCP: `list_connections`, `connect_calendar`, `disconnect_connection`, `get_availability_preferences`, `update_availability_preferences`
+- REST: `GET`/`POST /api/users/me/integrations`, `DELETE /api/users/me/integrations/:pluginId`, `GET`/`POST /api/users/me/integrations/connections`, `DELETE /api/users/me/integrations/connections/:id`, `GET`/`PATCH /api/users/me/availability-preferences`
+- MCP: `list_connections`, `connect`, `disconnect`, `get_availability_preferences`, `update_availability_preferences`
 
 **Confirm a time (Workflow 3)**
 
