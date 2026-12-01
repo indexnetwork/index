@@ -3616,11 +3616,85 @@ button.pl-more:hover,
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.ig-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ig-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid #e6e6e6;
+  border-radius: 2px;
+  background: #fff;
+}
+.ig-card-body {
+  display: grid;
+  gap: 10px;
+  padding: 14px 14px 12px;
+  flex: 1;
+}
+.ig-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ig-card-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.ig-card-blurb {
+  margin: 0;
+  font: 400 13px/1.5 "IBM Plex Sans", sans-serif;
+  color: #5a5548;
+}
+.ig-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid #e6e6e6;
+  flex-wrap: wrap;
+}
+.ig-card-connectors {
+  min-width: 0;
+  flex: 1;
+  font: 400 11px "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.5px;
+  color: #8a8578;
+}
+.ig-card-foot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+.ig-card > .ig-tray {
+  border: 0;
+  border-top: 1px solid #e6e6e6;
+  border-radius: 0;
+}
+@media (max-width: 900px) {
+  .ig-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 720px) {
   .pl-settings .st-lead,
   .st-lead {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .ig-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .ih:not(#_) .pl a.wb-btn,

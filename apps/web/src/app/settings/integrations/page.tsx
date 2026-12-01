@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import PageHead from "@/components/intents-home/PageHead";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
@@ -6,7 +7,7 @@ import { useNotifications } from "@/contexts/NotificationContext";
 import { useBack } from "@/hooks/useBack";
 import { useCompact } from "@/hooks/useCompact";
 import { connectionCountLabel, useIntegrations, type IntegrationPlugin } from "@/hooks/useIntegrations";
-import { PluginRow } from "@/components/settings/PluginRows";
+import { PluginCard, PluginRow } from "@/components/settings/PluginRows";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import "@/styles/plain.css";
@@ -23,6 +24,8 @@ function matchesQuery(plugin: IntegrationPlugin, query: string): boolean {
 
 function IntegrationsCatalog() {
   const { success, error } = useNotifications();
+  const [searchParams] = useSearchParams();
+  const grid = searchParams.get("layout") === "grid";
   const integrations = useIntegrations();
   const [query, setQuery] = useState("");
   const normalized = query.trim().toLowerCase();
@@ -97,6 +100,29 @@ function IntegrationsCatalog() {
       );
     }
     if (plugins.length === 0) return <p className="st-note">{empty}</p>;
+    const rowProps = {
+      onConnect: (connector: Parameters<typeof onConnect>[0]) => void onConnect(connector),
+      onDisconnect: (connector: Parameters<typeof onDisconnect>[0]) => void onDisconnect(connector),
+      onAdd: (item: Parameters<typeof onAdd>[0]) => onAdd(item),
+      onRemove: (item: Parameters<typeof onRemove>[0]) => void onRemove(item),
+      connectingId: integrations.starting ? "google-calendar" : null,
+      testing: Boolean(integrations.testingId),
+      connectDisabledFor: (connector: Parameters<typeof onConnect>[0]) => Boolean(connector.id === "google-calendar" && integrations.googleConnectDisabled),
+    };
+    if (grid) {
+      return (
+        <ul className="ig-grid">
+          {plugins.map((plugin) => (
+            <PluginCard
+              key={plugin.id}
+              plugin={plugin}
+              onTest={plugin.id === "google" ? () => void onTest() : undefined}
+              {...rowProps}
+            />
+          ))}
+        </ul>
+      );
+    }
     return (
       <ul className="st-list">
         {plugins.map((plugin) => (
@@ -104,14 +130,8 @@ function IntegrationsCatalog() {
             key={plugin.id}
             plugin={plugin}
             catalog
-            onConnect={(connector) => void onConnect(connector)}
-            onDisconnect={(connector) => void onDisconnect(connector)}
-            onAdd={(item) => onAdd(item)}
-            onRemove={(item) => void onRemove(item)}
             onTest={plugin.id === "google" ? () => void onTest() : undefined}
-            connectingId={integrations.starting ? "google-calendar" : null}
-            testing={Boolean(integrations.testingId)}
-            connectDisabledFor={(connector) => Boolean(connector.id === "google-calendar" && integrations.googleConnectDisabled)}
+            {...rowProps}
           />
         ))}
       </ul>
