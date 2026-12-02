@@ -5,6 +5,7 @@ import type { PrincipalQuestion } from "@/services/conversation";
 import { questionAsker } from "@/components/IntentNegotiatorChat";
 import UserAvatar from "@/components/UserAvatar";
 import type { Entry } from "@/components/intents-home/stages";
+import { MyAgentAvatar } from "@/components/workbench/agent-avatar";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useUndo } from "@/components/intents-home/undo";
 
@@ -62,13 +63,13 @@ export default function QuestionCard({ question, entriesByIntent, selected, onAn
   };
 
   if (gone) return null;
-  // Their agent wears their photo; yours is the black "ix" square.
+  // Their agent wears their photo; yours wears your photo with your agent's face in the corner.
   const owner = asker.owner as ({ id: string; name: string; avatar?: string | null } | null);
   // Several people waiting on one answer: the first of them stands for the rest.
   const lead = owner ?? (asker.people?.[0] as ({ id: string; name: string; avatar?: string | null } | undefined));
   const face = lead
     ? <Link to={`/u/${lead.id}`} title={`${lead.name}'s profile`} style={{ display: "flex", flex: "none" }}><UserAvatar id={lead.id} name={lead.name} avatar={lead.avatar ?? null} size={36} /></Link>
-    : <span className="sv-mine" aria-hidden>ix</span>;
+    : <MyAgentAvatar size={36} />;
   // One answer reaching several intents says so, so it is never a surprise.
   const reach = (question.intentIds?.length ?? 0) > 1 ? `for ${question.intentIds!.length} of your intents` : null;
   const label = owner ? `${owner.name.split(" ")[0]}'s agent` : asker.label;
