@@ -27,13 +27,12 @@ export interface PanePerson {
 
 /**
  * Who a person is, on top of their pane and their profile page: photo, name,
- * @handle · where. Whatever sits under the name (the tabs) comes as children.
+ * @handle. Whatever sits under the name (the tabs) comes as children.
  */
-export function PersonHead({ person, handle, location, linked = true, actions, onClose, children }: {
+export function PersonHead({ person, handle, linked = true, actions, onClose, children }: {
   person: PanePerson;
   /** "@name", or what to show when there's none yet. */
   handle?: ReactNode;
-  location?: string | null;
   /** Photo and name open their profile (off on the profile itself). */
   linked?: boolean;
   /** Beside the name, e.g. your own profile's "edit profile". */
@@ -51,12 +50,7 @@ export function PersonHead({ person, handle, location, linked = true, actions, o
         <div className="who">
           <div className="sv-pn">{link ? <Link to={`/u/${person.userId}`}>{person.name}</Link> : person.name}</div>
           <div className="sv-pu">
-            {person.notOnIndex ? <span className="loc">not on index yet</span> : (
-              <>
-                {handle}
-                {location && <span className="loc">{handle ? " · " : ""}{location}</span>}
-              </>
-            )}
+            {person.notOnIndex ? <span className="loc">not on index yet</span> : handle}
           </div>
         </div>
         {actions && <div className="sv-pact">{actions}</div>}
@@ -68,7 +62,7 @@ export function PersonHead({ person, handle, location, linked = true, actions, o
 
 /**
  * One person, the same everywhere (home, an intent, conversations, their
- * profile): who they are on top (photo, name, @handle · where), then
+ * profile): who they are on top (photo, name, @handle), then
  * "summary · chat" under the name. The header never moves. Summary is their
  * profile and every opportunity between you two; chat is the conversation in
  * a warm box joined to its composer.
@@ -99,7 +93,7 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
 
   return (
     <div className="sv-person" aria-label={`you and ${first}`}>
-      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} location={profile?.location} linked={linked} actions={actions} onClose={onClose}>
+      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} linked={linked} actions={actions} onClose={onClose}>
         <div className="sv-tabs" role="tablist" aria-label={`${first}: summary or chat`}>
           <button type="button" role="tab" data-sv-key="tab-summary" aria-current={!showChat} onClick={() => onTab("summary")}>summary</button>
           <button type="button" role="tab" data-sv-key="tab-chat" aria-current={showChat} onClick={() => onTab("chat")}>
@@ -311,6 +305,13 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
         <>
           <h4 className="sv-h4">bio</h4>
           {profile ? (profile.intro ? <p>{profile.intro}</p> : <p className="sv-dimp">no bio yet.</p>) : <Placeholder.Text lines={2} label="loading bio" />}
+        </>
+      )}
+
+      {profile?.location && (
+        <>
+          <h4 className="sv-h4">based in</h4>
+          <p>{profile.location}</p>
         </>
       )}
 

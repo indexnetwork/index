@@ -19,10 +19,6 @@ export default function HeroAccess() {
           Open app
           <span className="home-platform-arrow" aria-hidden="true">{"→"}</span>
         </Link>
-        <Link className="home-platform home-platform--secondary" to="/hermes">
-          <img className="home-platform-logo" src="/site/nous-research.png" alt="" />
-          Hermes Agent
-        </Link>
         <CopyPromptButton className="home-platform home-platform--secondary" icon={<CopyIcon />} label="Copy prompt for your agent" />
       </div>
     </div>

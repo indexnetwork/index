@@ -362,7 +362,6 @@ a.sv-soc:hover { background: var(--sv-sel); }
    your agent's turns hang off a black square, theirs off a white one. */
 .sv-alog { padding: 11px 13px 12px; border-radius: 3px; background: var(--sv-sel); }
 .sv-body .sv-alog p { margin: 0; }
-.sv-body .sv-alog p.lead { margin-bottom: 10px; font: 400 11px var(--sv-mono); color: var(--sv-ink2); }
 .sv-alog .rail { position: relative; display: flex; flex-direction: column; gap: 13px; padding-left: 19px; }
 .sv-alog .rail::before { content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; border-left: 1px dashed #b5b2a8; }
 .sv-alog .le { position: relative; }

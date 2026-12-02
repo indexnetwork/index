@@ -60,7 +60,6 @@ export default function NegotiationConversation({ intentId, opportunityId, expan
       {!detail && !error && <Placeholder.Thread label="loading the agent log" />}
       {detail && detail.turns.length === 0 && <p className="sv-dimp">no turns yet.</p>}
       {!!detail?.turns.length && <>
-        <p className="lead">agents spoke for both of you</p>
         <div className="rail">
           {detail.turns.map((turn) => {
             const own = turn.seatUserId === user?.id;

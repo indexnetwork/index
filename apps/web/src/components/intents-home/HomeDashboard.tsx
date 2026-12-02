@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import "@/styles/intents-home.css";
 import "@/styles/plain.css";
@@ -38,6 +38,11 @@ interface Move {
   negotiation: NegotiationSummary;
   turn: NonNullable<NegotiationSummary["lastTurn"]>;
 }
+/** How long Home keeps "in progress" open and loading for intents that were just created. */
+const LOOKING_MS = 10 * 60_000;
+
+/** Intents created a moment ago (onboarding hands them over); the agent is out looking for them. */
+type Looking = Array<{ id: string; text: string }>;
 
 interface Person {
   key: string;
@@ -234,6 +239,30 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
     later(`passed on ${person.name.split(" ")[0]}`, send, () => decide(person.key, null));
   };
 
+  // Straight from creating intents: "in progress" is open from the start and loading, so the
+  // people the agent starts talking with land there as they come. Those intents are reread
+  // every few seconds, until someone is ready for each or a while passes.
+  const handedOver = (useLocation().state as { looking?: Looking } | null)?.looking;
+  const [looking, setLooking] = useState<Looking>(() => (Array.isArray(handedOver) ? handedOver : []));
+  // An intent is still being looked into while nobody on it has got past the agents' talks.
+  const stillLooking = looking.filter((intent) => (entriesByIntent[intent.id] ?? []).every((entry) => entry.stage === "talks"));
+  const lookingKey = stillLooking.map((intent) => intent.id).join(",");
+  useEffect(() => {
+    if (!lookingKey) return;
+    const ids = lookingKey.split(",");
+    const poll = setInterval(() => { for (const id of ids) void loadRadar(id, "skeleton"); }, ANSWER_POLL_MS);
+    return () => clearInterval(poll);
+  }, [lookingKey, loadRadar]);
+  useEffect(() => {
+    if (!looking.length) return;
+    // The handover is spent once shown: a reload opens the ordinary Home.
+    navigate(".", { replace: true, state: null });
+    const stop = setTimeout(() => setLooking([]), LOOKING_MS);
+    return () => clearTimeout(stop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The agent is at work on something this page is watching: an answer just given, or new intents.
+  const working = refreshingIds.length > 0 || stillLooking.length > 0;
   const loadingPeople = !intentsLoaded || intents.some((intent) => !radar[intent.id] && !radarFailed[intent.id]);
   // Everyone your agent is still talking with, wherever else they sit: someone
   // waiting on you for one intent can be mid-conversation for another.
@@ -242,6 +271,8 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       .filter((person) => person.entries.some((e) => e.stage === "talks")),
     [byStage],
   );
+  // Fresh intents with nobody in talks yet: "in progress" says the agent is out looking.
+  const lookingOnly = stillLooking.length > 0 && talking.length === 0;
   // At most 3 question cards before "show all ›"; one opened from a /q/ link stays in view past them.
   const questionList = useShowMore(questions, (question) => question.groupId === linkedGroup, 3);
   const waitingList = useShowMore(waitingRows);
@@ -281,7 +312,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   usePublishHomeSections(embedded ? [] : [
         { id: "questions", label: "questions", count: questionsLoaded ? questions.length : undefined },
         { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waitingCount },
-        ...(talking.length || refreshingIds.length ? [{ id: "progress", label: "in progress", count: talking.length, loading: refreshingIds.length > 0 }] : []),
+        ...(talking.length || working ? [{ id: "progress", label: "in progress", count: talking.length, loading: working }] : []),
   ]);
 
   // A card opens its match beside Home; links and buttons inside it keep their own jobs.
@@ -313,7 +344,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
     };
   };
 
-  if (!embedded && intentsLoaded && intents.length === 0 && questionsLoaded && questions.length === 0 && radar["opportunity:inbox"]?.length === 0) {
+  if (!embedded && intentsLoaded && intents.length === 0 && questionsLoaded && questions.length === 0 && radar["opportunity:inbox"]?.length === 0 && !stillLooking.length) {
     return split(
       <div className="sv-empty">
         <p className="sv-p"><b>welcome to index.</b></p>
@@ -334,7 +365,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       {!questionsLoaded ? (
         <div className="sv-empty"><Placeholder.Rows count={2} avatar={false} label="loading questions" /></div>
       ) : questions.length === 0 ? (
-        <div className="sv-empty">no questions right now.</div>
+        <div className="sv-empty">nothing to answer yet. your agent asks here when it needs a call from you.</div>
       ) : (
         <>
           {questionList.shown.map((question) => (
@@ -392,7 +423,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
         </>
       )}
 
-      {(talking.length > 0 || refreshingIds.length > 0) && (
+      {(talking.length > 0 || working) && (
         <>
           <ListHead id="progress">
             in progress
@@ -411,13 +442,18 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
               ))}
             </span>
             <span className="sv-strip-t">
-              {refreshingIds.length > 0
+              {lookingOnly
+                // New intents, nobody in talks yet: say so on the line where they will be counted.
+                ? <>your agent is out looking for the right people. the ones it starts talking with show up here.</>
+                : refreshingIds.length > 0
                 ? <>your agent is talking with <Placeholder.Count label="updating" /> people</>
                 : <>your agent is talking with {talking.length} {talking.length === 1 ? "person" : "people"}</>}
             </span>
-            <button type="button" className="sv-open" aria-expanded={wireOpen} onClick={() => setWireOpen((open) => !open)}>
-              {wireOpen ? "show fewer" : "see all ›"}
-            </button>
+            {!lookingOnly && (
+              <button type="button" className="sv-open" aria-expanded={wireOpen} onClick={() => setWireOpen((open) => !open)}>
+                {wireOpen ? "show fewer" : "see all ›"}
+              </button>
+            )}
           </div>
           {/* Open, one row per person: what the agents said last, in one whole sentence, and the way into its log. */}
           {wireOpen && talkingRows.map((person) => {
