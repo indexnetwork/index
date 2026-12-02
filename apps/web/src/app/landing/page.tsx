@@ -7,7 +7,6 @@ import GithubStars from "@/app/site/GithubStars";
 import NewsletterForm from "@/app/site/NewsletterForm";
 import { formatEntryDate, useBlogEntries } from "@/app/site/blog-entries";
 import { docsUrl } from "@/app/site/links";
-import FanCanvas from "./FanCanvas";
 import FeedsFlow from "./FeedsFlow";
 import HeroAccess from "./HeroAccess";
 import { HermesMock, MacMock } from "./ProductMocks";
@@ -69,7 +68,6 @@ export default function LandingPage() {
           </p>
         </div>
         <HeroAccess />
-        <FanCanvas />
       </section>
 
       <section className="site-section">
