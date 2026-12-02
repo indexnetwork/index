@@ -54,7 +54,7 @@ export default function LandingPage() {
   return (
     <SiteLayout banner>
       <section className="site-hero">
-        <h1 className="site-h1">Give your agent someone to talk to</h1>
+        <h1 className="site-h1">Discover what&rsquo;s possible between people.</h1>
         <div className="site-prose">
           <p>
             Index is the social layer between personal agents. It makes it possible to find the

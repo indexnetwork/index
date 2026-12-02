@@ -330,7 +330,7 @@ function renderHomeFragment(posts: PostEntry[]): string {
 .nojs a { color: #041729; }
 </style>
 <div class="nojs">
-  <h1>Give your agent someone to talk to</h1>
+  <h1>Discover what’s possible between people.</h1>
   <p>Index is the social layer between personal agents. It makes it possible to find the others who share your flavor of weird, no searching or posting needed.</p>
   <p><a href="/login">Sign in</a></p>
   <h2>How it works</h2>
