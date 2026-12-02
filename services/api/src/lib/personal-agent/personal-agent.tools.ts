@@ -1,4 +1,4 @@
-import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import type { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { jsonSchema, tool, type JSONSchema7, type ToolSet } from 'ai';
 import { z } from 'zod-v4';
 
@@ -11,7 +11,18 @@ interface RecordedTool {
   description: string;
   inputSchema?: z.ZodType;
   readOnly: boolean;
-  handler: (input: unknown) => Promise<CallToolResult> | CallToolResult;
+  handler: (input: unknown, ctx: ServerContext) => Promise<CallToolResult> | CallToolResult;
+}
+
+/**
+ * The request context an MCP server hands every handler, for a call made in
+ * process. Handlers read `ctx.mcpReq` for progress and cancellation, so calling
+ * one without it throws. No progress token: there is no MCP client to notify.
+ */
+function inProcessContext(signal?: AbortSignal): ServerContext {
+  return {
+    mcpReq: { signal: signal ?? new AbortController().signal, notify: () => Promise.resolve() },
+  } as unknown as ServerContext;
 }
 
 /**
@@ -85,11 +96,11 @@ export function personalAgentTools(userId: string): PersonalAgentTools {
     tools[entry.name] = tool({
       description: entry.description,
       inputSchema: jsonSchema(toJsonSchema(entry.inputSchema)),
-      execute: async (raw: unknown) => {
+      execute: async (raw: unknown, options?: { abortSignal?: AbortSignal }) => {
         // The MCP server validates before calling a handler; so does this.
         const parsed = entry.inputSchema ? entry.inputSchema.safeParse(raw ?? {}) : { success: true as const, data: raw ?? {} };
         if (!parsed.success) return `ERROR: invalid input for ${entry.name}: ${parsed.error.message}`;
-        const result = await entry.handler(parsed.data);
+        const result = await entry.handler(parsed.data, inProcessContext(options?.abortSignal));
         if (!entry.readOnly && !result.isError) changed.push(entry.name);
         return resultText(result);
       },
