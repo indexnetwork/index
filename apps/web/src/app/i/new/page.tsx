@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 
 import "@/styles/intents-home.css";
@@ -21,7 +21,9 @@ import { useIndexingToast } from "@/components/intents-home/useIndexingToast";
 import { PageView } from "@/components/intents-home/SplitView";
 
 const OPENING_PROMPT = "what are you looking for right now?";
-const PICKS_PROMPT = "here's what i found about you, so this is where i'd start. pick as many as you like, and i'll take them to other agents on index and bring the opportunities back to you.";
+const PICKS_PROMPT = "here's where i'd start.";
+const PICKS_SUB = "from what i found about you. keep the ones you like and add your own. i'll take them to other agents on index and bring the opportunities back to you.";
+const OWN_PLACEHOLDER = "add your own";
 const MORE_PROMPT = "i'm on it. anything else you're looking for?";
 const OPENING_PLACEHOLDER = "type what you're thinking about or tinkering on…";
 const OPENING_OPTIONS = [
@@ -43,7 +45,7 @@ export default function NewIntentPage() {
   const compact = useCompact();
   useVisualViewport();
   const { isAuthenticated, user, refetchUser, signOut } = useAuthContext();
-  // Read once: creating the picks finishes onboarding, but the flow keeps its three steps.
+  // Read once: creating the picks finishes onboarding, but the flow carries on as it started.
   const [onboarding] = useState(() => awaitsFirstIntent(user));
   const showIndexing = useIndexingToast();
   // The app loaded its intent list before these existed: reload it, or home still reads as empty.
@@ -53,8 +55,13 @@ export default function NewIntentPage() {
   const [chosenStage, setStage] = useState<Stage>(onboarding ? "picks" : "opening");
   // Nothing to suggest: onboarding goes straight to writing one.
   const stage: Stage = chosenStage === "picks" && suggestions !== "loading" && !suggestions.length ? "opening" : chosenStage;
-  const [createdIds, setCreatedIds] = useState<string[]>([]);
+  const [created, setCreatedState] = useState<Array<{ id: string; text: string }>>([]);
+  // What this visit has created so far, readable from a handler that started before the last render.
+  const createdRef = useRef(created);
+  const setCreated = (next: Array<{ id: string; text: string }>) => { createdRef.current = next; setCreatedState(next); };
   const [picksNote, setPicksNote] = useState("");
+  // Picks that did not save, so "try again" takes them along with the written one.
+  const [unsaved, setUnsaved] = useState<IntentSuggestion[]>([]);
   const [payload, setPayload] = useState("");
   const [recoveryFields, setRecoveryFields] = useState<RecoveryField[]>([]);
   const [preparationReceipt, setPreparationReceipt] = useState("");
@@ -86,29 +93,53 @@ export default function NewIntentPage() {
     }
   };
 
-  /** Each pick is created as it stands; the server admits it or says why not. */
+  /**
+   * Each pick is created as it stands. The agent drafted these broad on purpose, so they go in
+   * as a second pass, which is admitted: a first pass would ask to narrow them and save nothing.
+   */
   const createPicks = async (picked: IntentSuggestion[]) => {
+    if (!picked.length) return [];
     setCreating(true);
-    const results = await Promise.allSettled(picked.map((s) => intentService.create(s.text)));
-    const ids = results.flatMap((r) => (r.status === "fulfilled" ? [r.value.intentId] : []));
-    const saved = picked.filter((_, i) => results[i].status === "fulfilled");
+    const results = await Promise.allSettled(picked.map(async (s) => {
+      const prepared = await intentService.prepare(s.text, [], 2);
+      if (prepared.status !== "ready") throw new Error(prepared.feedback);
+      return intentService.create(prepared.payload, prepared.preparationReceipt);
+    }));
+    const saved = picked.flatMap((s, i) => {
+      const r = results[i];
+      return r.status === "fulfilled" ? [{ id: r.value.intentId, text: s.text }] : [];
+    });
+    const ids = saved.map((s) => s.id);
     // The first intent after the profile review finishes onboarding, as on the Mac.
     if (ids[0]) void onboardingService.complete(ids[0]).then(() => refetchUser()).catch(() => {});
     if (ids.length) refetchIntents();
     const failed = picked.length - ids.length;
     setPicksNote(failed ? `couldn't save ${failed === 1 ? "one of those" : `${failed} of those`}. write it below if you still want it.` : "");
-    setCreatedIds(ids);
-    if (saved.length) setTurns([{ id: "picks", prompt: PICKS_PROMPT, answer: saved.map((s) => `· ${s.text}`).join("\n"), at: new Date().toISOString() }]);
-    setStage("opening");
+    setUnsaved(picked.filter((_, i) => results[i].status !== "fulfilled"));
+    // A second go adds to what the first one saved.
+    const all = [...createdRef.current, ...saved];
+    setCreated(all);
+    if (all.length) setTurns((current) => [{ id: "picks", prompt: PICKS_PROMPT, answer: all.map((s) => `· ${s.text}`).join("\n"), at: new Date().toISOString() }, ...current.filter((t) => t.id !== "picks")]);
     setCreating(false);
+    return saved;
   };
 
-  const openingPrompt = createdIds.length ? MORE_PROMPT : OPENING_PROMPT;
+  /** Onboarding's one screen: the picks left ticked are created, then the one written in, if any. */
+  const start = async (picked: IntentSuggestion[], own: string) => {
+    const saved = await createPicks(picked);
+    // Written in: it is checked like any typed intent, and may be asked to narrow down.
+    if (own) { setStage("opening"); submitOpening(own, saved.length ? MORE_PROMPT : OPENING_PROMPT); return; }
+    // All saved: home. One that did not save is said on the writing step, where it can be typed again.
+    if (saved.length && saved.length === picked.length) goHome(saved);
+    else setStage("opening");
+  };
 
-  const submitOpening = (text: string) => {
+  const openingPrompt = created.length ? MORE_PROMPT : OPENING_PROMPT;
+
+  const submitOpening = (text: string, prompt = openingPrompt) => {
     const answer = text.trim();
     if (!answer) return;
-    setTurns((current) => [...current.filter((t) => t.id !== "intent"), { id: "intent", prompt: openingPrompt, answer, at: new Date().toISOString() }]);
+    setTurns((current) => [...current.filter((t) => t.id !== "intent"), { id: "intent", prompt, answer, at: new Date().toISOString() }]);
     setPayload(answer);
     void runPrepare(answer);
   };
@@ -117,15 +148,16 @@ export default function NewIntentPage() {
     if (creating || !description.trim() || description.length > 65_536 || !receipt) return;
     setCreating(true);
     try {
-      const created = await intentService.create(description, receipt);
+      const made = await intentService.create(description, receipt);
       refetchIntents();
       // The first intent after the profile review finishes onboarding, as on the Mac.
       if (awaitsFirstIntent(user)) {
-        void onboardingService.complete(created.intentId).then(() => refetchUser()).catch(() => {});
+        void onboardingService.complete(made.intentId).then(() => refetchUser()).catch(() => {});
       }
       // Onboarding ends on the home page, where the new intents' updates come in.
-      if (!onboarding) showIndexing({ id: created.intentId, text: description });
-      navigate(onboarding ? "/" : `/i/${created.intentId}`);
+      if (!onboarding) showIndexing({ id: made.intentId, text: description });
+      if (onboarding) goHome([...createdRef.current, { id: made.intentId, text: description }]);
+      else navigate(`/i/${made.intentId}`);
     } catch (error) {
       setPreparationReceipt("");
       setFeedback(`that didn't go through. ${createFailureReason(error)}`);
@@ -134,11 +166,14 @@ export default function NewIntentPage() {
     }
   };
 
+  /** Home, saying what the agent has just gone looking for, if anything was created here. */
+  const goHome = (made = createdRef.current) => navigate("/", made.length ? { state: { looking: made } } : undefined);
+
   if (!isAuthenticated) return <Navigate to="/" replace />;
 
-  const steps = onboarding ? ["picks", "opening"] : ["opening"];
-  const stepIdx = steps.includes(stage) ? steps.indexOf(stage) + 1 : steps.length + 1;
-  const stepCount = steps.length + 1;
+  // Two steps either way: say what you want, then sharpen it if the agent asks.
+  const stepIdx = stage === "picks" || stage === "opening" ? 1 : 2;
+  const stepCount = 2;
   const settingUp = creating || (thinking && recoveryUsed);
 
   // First run on a desktop: the last onboarding step, a card on the blue desktop with
@@ -162,8 +197,8 @@ export default function NewIntentPage() {
         <AgentSays><span className="pl-dim">reading that</span><Placeholder.Text lines={2} label="reading that" style={{ width: 220, marginTop: 6 }} /></AgentSays>
       ) : stage === "retry" ? (
         <AgentSays>
-          couldn&apos;t reach your agent.
-          <div className="pl-ni-actions"><button type="button" className="go" onClick={() => void runPrepare(payload)}>try again</button></div>
+          couldn&apos;t reach your agent.{unsaved.length > 0 && ` ${unsaved.length === 1 ? "one of the picks" : `${unsaved.length} of the picks`} didn't save either.`}
+          <div className="pl-ni-actions"><button type="button" className="go" onClick={() => void (unsaved.length ? start(unsaved, payload) : runPrepare(payload))}>try again</button></div>
         </AgentSays>
       ) : stage === "summary" ? (
         <AgentSays>
@@ -187,14 +222,14 @@ export default function NewIntentPage() {
       ) : stage === "recovery" ? (
         <Recovery fields={recoveryFields} feedback={feedback} onSubmit={(answers) => void runPrepare(payload, answers, 2)} />
       ) : stage === "picks" ? (
-        <Picks suggestions={suggestions} onCreate={(picked) => void createPicks(picked)} onSkip={() => setStage("opening")} />
+        <Picks suggestions={suggestions} onCreate={(picked, own) => void start(picked, own)} />
       ) : (
         <Opening
           prompt={openingPrompt}
           note={picksNote}
           examples={examples.length ? examples : OPENING_OPTIONS}
           onSubmit={submitOpening}
-          onDone={createdIds.length ? () => navigate("/") : undefined}
+          onDone={created.length ? () => goHome() : undefined}
         />
       )}
     </>
@@ -235,17 +270,19 @@ export default function NewIntentPage() {
           <PageHead
             // First run steps back to how-it-works, until an intent exists and onboarding is over.
             back={!card ? { label: "intents", onClick: () => navigate("/intents") }
-              : createdIds.length ? undefined
+              : created.length ? undefined
               : { label: "back", onClick: () => navigate("/onboarding", { state: { step: "how" } }) }}
-            title="new intent"
-            status={<span className="pl-new-steps">step {stepIdx} of {stepCount}
+            // First run has no title either: the agent's line is the heading.
+            title={onboarding ? null : "new intent"}
+            // First run has no counter while picking: a second step only exists if the agent asks to sharpen a written one.
+            status={onboarding && stepIdx === 1 ? undefined : <span className="pl-new-steps">step {stepIdx} of {stepCount}
               <span className="pl-new-bar" aria-hidden>
                 {Array.from({ length: stepCount }, (_, i) => <span key={i} className={i < stepIdx - 1 ? "done" : i === stepIdx - 1 ? "now" : undefined} />)}
               </span>
             </span>}
           >
             {/* First run can be put off: home opens without an intent, and this step comes back at "new intent". */}
-            <button type="button" onClick={() => navigate("/")}>{card ? "i'll do it later" : "close"}</button>
+            <button type="button" onClick={() => goHome()}>{card ? "i'll do it later" : "close"}</button>
           </PageHead>
           <OpenAgentLines.Provider value>
           <div className="pl-page pl-new-chat">{chat}</div>
@@ -303,34 +340,62 @@ function Opening({ prompt, note, examples, onSubmit, onDone }: {
   );
 }
 
-/** Onboarding step one: the agent's drafts from the profile, any number picked. */
-function Picks({ suggestions, onCreate, onSkip }: {
+/** Onboarding: the agent's drafts from the profile, ticked to begin with, and a box to add your own. */
+function Picks({ suggestions, onCreate }: {
   suggestions: IntentSuggestion[] | "loading";
-  onCreate: (picked: IntentSuggestion[]) => void;
-  onSkip: () => void;
+  onCreate: (picked: IntentSuggestion[], own: string) => void;
 }) {
-  const [picked, setPicked] = useState<number[]>([]);
+  // Tracked as what was unticked, so every draft starts ticked however late they load.
+  const [dropped, setDropped] = useState<number[]>([]);
+  const [own, setOwn] = useState("");
   if (suggestions === "loading") {
     return <AgentWorking kind="look" size={150}>reading what i found about you</AgentWorking>;
   }
-  const toggle = (i: number) => setPicked((current) => current.includes(i) ? current.filter((x) => x !== i) : [...current, i]);
+  const toggle = (i: number) => setDropped((current) => current.includes(i) ? current.filter((x) => x !== i) : [...current, i]);
+  const picked = suggestions.filter((_, i) => !dropped.includes(i));
+  const written = own.trim();
+  const count = picked.length + (written ? 1 : 0);
   return (
-    <AgentSays>
-      {PICKS_PROMPT}
-      <div className="pl-q-options pl-chips">
-        {suggestions.map((s, i) => (
-          <label key={s.text}>
-            <input type="checkbox" checked={picked.includes(i)} onChange={() => toggle(i)} /> {s.text}
-          </label>
-        ))}
+    // Laid out like the first question on the writing step: who's asking, the line in bold,
+    // then a box per draft, and a box for the one you write yourself.
+    <div className="pl-open">
+      <MyAgentAvatar size={36} />
+      <div className="pl-open-body">
+        <div className="pl-open-who">your agent</div>
+        <div className="pl-open-q">{PICKS_PROMPT}</div>
+        <div className="pl-picks-sub">{PICKS_SUB}</div>
+        <div className="pl-picks">
+          {suggestions.map((s, i) => (
+            <label key={s.text}>
+              <input type="checkbox" checked={!dropped.includes(i)} onChange={() => toggle(i)} />
+              <span>{s.text}</span>
+            </label>
+          ))}
+        </div>
+        {/* One more, written in, in its own box under the drafts: it counts as soon as there is something in it. */}
+        <div className="pl-open-box pl-picks-own">
+          <textarea
+            aria-label="Your own intent"
+            value={own}
+            rows={3}
+            maxLength={65_536}
+            placeholder={OWN_PLACEHOLDER}
+            onChange={(event) => setOwn(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                if (count) onCreate(picked, written);
+              }
+            }}
+          />
+        </div>
+        <div className="pl-picks-foot">
+          <button type="button" className="go" disabled={!count} onClick={() => onCreate(picked, written)}>
+            {count > 1 ? `create these ${count}` : "create this"}
+          </button>
+        </div>
       </div>
-      <div className="pl-ni-actions pl-actions">
-        <button type="button" className="go" disabled={!picked.length} onClick={() => onCreate(picked.sort().map((i) => suggestions[i]))}>
-          {picked.length > 1 ? `create these ${picked.length}` : "create this"}
-        </button>
-        <button type="button" className="pl-skip" onClick={onSkip}>none of these, i&apos;ll write my own</button>
-      </div>
-    </AgentSays>
+    </div>
   );
 }
 
