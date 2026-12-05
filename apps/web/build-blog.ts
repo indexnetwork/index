@@ -80,7 +80,6 @@ body {
 ::selection { background: var(--blue); color: var(--bg); }
 a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 a:hover { color: var(--blue); }
-@keyframes blink { 0%, 49% { opacity: 1 } 50%, 100% { opacity: 0 } }
 .col { max-width: 836px; margin: 0 auto; padding: 0 24px; }
 .nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 26px 0; }
 .nav-logo { display: flex; align-items: center; text-decoration: none; }
@@ -88,13 +87,26 @@ a:hover { color: var(--blue); }
 .nav-links { display: flex; gap: 18px; align-items: center; font-size: 13px; }
 .nav-links a { text-decoration: none; color: var(--green); }
 .nav-links a.btn {
-  background: var(--ink); color: var(--bg); display: inline-flex; align-items: center;
-  height: 32px; line-height: 1; padding: 0 12px; margin: -8px 0;
+  background: var(--ink); color: var(--bg); display: inline-flex; align-items: center; justify-content: center;
+  height: 32px; line-height: 1; padding: 0 12px; margin: -8px 0; white-space: nowrap;
 }
 .nav-links a:hover { color: var(--blue); }
 .nav-links a.btn:hover { background: var(--blue); color: var(--bg); }
-.nav-links a.btn--ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
-.nav-links a.btn--ghost:hover { background: var(--ink); color: var(--bg); }
+/* Menu button below 640px, no JS: a checkbox the label toggles. */
+.nav-toggle-input { position: absolute; opacity: 0; pointer-events: none; }
+.nav-toggle { display: none; position: relative; width: 32px; height: 32px; margin: -9px -6px -9px 0; cursor: pointer; }
+.nav-toggle-bar { position: absolute; left: 7px; right: 7px; height: 1.5px; background: var(--ink); transition: transform .18s ease, top .18s ease; }
+.nav-toggle-bar:first-child { top: 12px; }
+.nav-toggle-bar:last-child { top: 19px; }
+.nav-toggle-input:checked + .nav-toggle .nav-toggle-bar:first-child { top: 15.5px; transform: rotate(45deg); }
+.nav-toggle-input:checked + .nav-toggle .nav-toggle-bar:last-child { top: 15.5px; transform: rotate(-45deg); }
+@media (max-width: 640px) {
+  .nav-toggle { display: block; }
+  .nav-links { display: none; flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 0; padding-top: 14px; font-size: 15px; }
+  .nav-toggle-input:checked ~ .nav-links { display: flex; }
+  .nav-links a:not(.btn) { padding: 12px 0; border-bottom: 1px solid var(--divider); }
+  .nav-links a.btn { margin: 18px 0 0; height: 42px; }
+}
 .frame { padding: 70px 0 10px; display: flex; flex-direction: column; }
 .display, .post-title {
   margin: 0; font-family: var(--serif); font-size: 40px; line-height: 1.2;
@@ -146,8 +158,6 @@ a:hover { color: var(--blue); }
 }
 .foot a { font-family: 'Public Sans', system-ui, sans-serif; font-size: 12px; color: var(--green); }
 .foot a:hover { color: var(--blue); }
-.foot-copy { margin-left: auto; }
-.foot-copy span { animation: blink 1.2s step-end infinite; }
 @media (max-width: 520px) {
   .display, .post-title { font-size: 34px; }
   .row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; }
@@ -159,13 +169,13 @@ const NAV = `
 <div class="col">
 <header class="nav">
   <a class="nav-logo" href="/" aria-label="Index Network"><img src="/site/index-logo.svg" alt="Index Network" /></a>
-  <nav class="nav-links">
-    <a href="/">home</a>
-    <a href="/hermes">hermes</a>
+  <input type="checkbox" id="nav-toggle" class="nav-toggle-input" aria-label="Menu" />
+  <label for="nav-toggle" class="nav-toggle" aria-hidden="true"><span class="nav-toggle-bar"></span><span class="nav-toggle-bar"></span></label>
+  <nav class="nav-links" aria-label="primary">
     <a href="/blog">blog</a>
+    <a href="https://docs.index.network" target="_blank" rel="noreferrer">docs</a>
     <a href="/about">about</a>
-    <a class="btn btn--ghost" href="https://github.com/indexnetwork/index" aria-label="Star Index Network on GitHub"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="margin-right:5px"><path fill-rule="evenodd" fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>&#9733;</a>
-    <a class="btn" href="/login">Sign in</a>
+    <a class="btn" href="/login">Get Index</a>
   </nav>
 </header>`.trim();
 
@@ -177,7 +187,6 @@ const FOOT = `
   <a href="https://x.com/indexnetwork_">X</a>
   <a href="/pages/privacy-policy">Privacy</a>
   <a href="/pages/terms-of-use">Terms</a>
-  <span class="foot-copy">&copy; ${new Date().getFullYear()}<span>&#9646;</span></span>
 </footer>`.trim();
 
 function renderDocument(options: {
