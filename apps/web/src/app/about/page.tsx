@@ -12,7 +12,6 @@ const TEAM: Person[] = [
 const BACKERS: Person[] = [
   { name: "Frachtis", href: "https://frachtis.com" },
   { name: "dlab", href: "https://dlab.vc" },
-  { name: "Blueyard", href: "https://blueyard.com" },
   { name: "Consensys Mesh", href: "https://mesh.xyz" },
 ];
 

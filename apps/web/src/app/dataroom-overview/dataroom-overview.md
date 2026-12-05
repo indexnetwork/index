@@ -163,7 +163,7 @@ First hire and CTO of [scite.ai](https://scite.ai/), scaling it to 1.2B+ analyze
 **[Vicky Gu](https://www.linkedin.com/in/vickygu/), Brand & Narrative**
 Defined the narrative attracting top technical talent for $3B social discovery platform Grindr. Led category narrative at NewtonX ($47M raised), elevating B2B research from service to strategy.
 
-**Backers:** [Frachtis](https://frachtis.com) · [dlab](https://dlab.vc) · [Blueyard](https://www.blueyard.com) · [Consensys Mesh](https://mesh.xyz)
+**Backers:** [Frachtis](https://frachtis.com) · [dlab](https://dlab.vc) · [Consensys Mesh](https://mesh.xyz)
 
 ---
 
