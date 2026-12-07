@@ -100,6 +100,11 @@ jobs:
       - name: Type check API
         run: cd services/api && bun run build
 
+      - name: Check Google account recovery
+        run: |
+          bunx vitest run services/api/src/adapters/auth.adapter.test.ts services/api/src/lib/betterauth/google-account-recovery.test.ts
+          bun run --cwd apps/web test src/components/AuthForm.test.tsx src/lib/sign-in-recovery.test.ts
+
       - name: Check agent
         run: bun run --cwd packages/agent check
 
