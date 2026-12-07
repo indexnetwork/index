@@ -45,6 +45,7 @@ const networkDb = new ChatDatabaseAdapter();
 
 export const auth = createAuth({
   authDb,
+  verifyUnclaimedGoogleEmail: (email) => authDb.verifyUnclaimedGoogleEmail(email),
   getTrustedOrigins,
   sendMagicLinkEmail,
   sendVerificationEmail,

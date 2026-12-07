@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { authClient } from '@/lib/auth-client';
+import { signInRecoveryURL } from '@/lib/sign-in-recovery';
 import { ensureLandingFonts } from '@/app/landing/fonts';
 import { protocolOrigin } from '@/lib/protocol-origin';
 import { signInBrowserKeyHash } from '@/lib/sign-in-browser-key';
@@ -165,10 +166,15 @@ export default function AuthForm({ callbackURL, onAuthenticated, variant = 'defa
     setLoading(true);
     setError(null);
     try {
-      await authClient.signIn.social({
+      const { error: socialError } = await authClient.signIn.social({
         provider: 'google',
         callbackURL: resolvedCallbackURL,
+        errorCallbackURL: signInRecoveryURL(resolvedCallbackURL, window.location.href),
       });
+      if (socialError) {
+        setError(socialError.message || 'Google sign in failed');
+        setLoading(false);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign in failed');
       setLoading(false);

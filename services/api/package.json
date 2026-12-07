@@ -54,6 +54,7 @@
     "@indexnetwork/client": "workspace:*"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
     "@langchain/langgraph-cli": "1.4.5",
     "@types/bun": "^1.3.5",
     "@types/busboy": "^1.5.4",
