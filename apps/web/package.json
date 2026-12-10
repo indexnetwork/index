@@ -4,8 +4,9 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite --host ::",
-    "build": "bun run build:blog && vite build",
+    "build": "bun run build:blog && bun run build:overview-llms && vite build",
     "build:blog": "bun run build-blog.ts",
+    "build:overview-llms": "bun run build-overview-llms.ts",
     "start": "bun server.ts",
     "lint": "eslint src/",
     "test": "bun --bun vitest run",

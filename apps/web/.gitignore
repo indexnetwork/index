@@ -47,6 +47,9 @@ yarn-error.log*
 /public/blog/
 /public/noscript-*.html
 
+# overview llms.txt build output
+/public/9db20a5fbe/overview/
+
 # playwright
 test-results/
 playwright-report/

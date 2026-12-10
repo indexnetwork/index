@@ -190,6 +190,7 @@
 .dro a.dro-btn{font-family:'Public Sans', system-ui, sans-serif;font-size:12.5px;font-weight:600;line-height:1.4;white-space:nowrap;color:#6b6b66;text-decoration:none;transition:color .15s ease;}
 .dro a.dro-btn:hover,.dro a.dro-btn:focus-visible{color:var(--ink);}
 .dro a.dro-btn-deck::after{content:' \2197';}
+.dro a.dro-btn-llms::after{content:' \2193';}
 .dro a.dro-btn-join::after,.dro a.dro-btn-meet::after{content:' \2192';}
 .dro a.dro-btn-meet{color:var(--accent);}
 .dro a.dro-btn-meet:hover,.dro a.dro-btn-meet:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
