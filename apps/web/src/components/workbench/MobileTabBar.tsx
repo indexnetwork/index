@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import UserAvatar from "@/components/UserAvatar";
 import InviteNetworksModal from "@/components/modals/InviteNetworksModal";
 import { QCount } from "@/components/workbench/Workbench";
-import { AgentGlyph, ChatGlyph, IntentGlyph } from "@/components/workbench/nav-glyphs";
+import { ChatGlyph, HomeGlyph, IntentGlyph } from "@/components/workbench/nav-glyphs";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useConversation } from "@/contexts/ConversationContext";
 import { useNetworksState } from "@/contexts/NetworksContext";
@@ -12,10 +12,10 @@ import { isVisibleH2HConversation } from "@/lib/conversation-visibility";
 
 /** Screens that show the tab bar. Anything deeper is a drill-in with a back box instead. */
 export function isTabRoot(pathname: string): boolean {
-  return pathname === "/" || pathname === "/chat" || pathname === "/agents";
+  return pathname === "/" || pathname === "/intents" || pathname === "/chat";
 }
 
-type TabId = "intents" | "chats" | "agents" | "you";
+type TabId = "home" | "intents" | "chats" | "you";
 
 function Tab({ label, icon, active, badge, onClick }: {
   label: string;
@@ -36,8 +36,8 @@ function Tab({ label, icon, active, badge, onClick }: {
 /**
  * Compact navigation. Desktop reaches these from the home window's shelf and
  * profile menu; on a phone the hub would mean a round trip for every hop, so
- * the primary places sit one tap away and the rest (networks included) live
- * in the "you" sheet.
+ * the primary places sit one tap away and the rest (agents and networks
+ * included) live in the "you" sheet.
  */
 export default function MobileTabBar() {
   const navigate = useNavigate();
@@ -56,7 +56,7 @@ export default function MobileTabBar() {
     0,
   );
 
-  const active: TabId | null = pathname === "/" ? "intents" : pathname === "/chat" ? "chats" : pathname === "/agents" ? "agents" : null;
+  const active: TabId | null = pathname === "/" ? "home" : pathname === "/intents" ? "intents" : pathname === "/chat" ? "chats" : null;
 
   // Route changes close the sheet, including the ones it starts.
   useEffect(() => { setSheetOpen(false); }, [pathname]);
@@ -64,9 +64,9 @@ export default function MobileTabBar() {
   return (
     <>
       <nav className="wb-tabbar" aria-label="primary">
-        <Tab label="intents" icon={<IntentGlyph />} active={active === "intents"} onClick={() => navigate("/")} />
+        <Tab label="home" icon={<HomeGlyph size={20} />} active={active === "home"} onClick={() => navigate("/")} />
+        <Tab label="intents" icon={<IntentGlyph />} active={active === "intents"} onClick={() => navigate("/intents")} />
         <Tab label="conversations" icon={<ChatGlyph size={19} />} active={active === "chats"} badge={unread} onClick={() => navigate("/chat")} />
-        <Tab label="agents" icon={<AgentGlyph size={22} />} active={active === "agents"} onClick={() => navigate("/agents")} />
         <Tab
           label="you"
           icon={<UserAvatar id={user?.id} name={user?.name} avatar={user?.avatar} size={22} />}
@@ -101,6 +101,7 @@ function YouSheet({ pendingJoins, onClose, onInvite }: { pendingJoins: number; o
   }, [onClose]);
 
   const rows: Array<{ label: string; to?: string; action?: () => void; badge?: number }> = [
+    { label: "agents", to: "/agents" },
     { label: "networks", to: "/networks", badge: pendingJoins },
     { label: "profile", to: "/profile" },
     { label: "settings", to: "/settings" },

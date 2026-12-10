@@ -695,3 +695,22 @@ a.sv-soc:hover { background: var(--sv-sel); }
 /* A page title's place mark (PlaceTitle): a black icon in front of the name. */
 .sv-place { display: inline-flex; align-items: center; gap: 8px; }
 .sv-place-ic { display: block; flex: none; color: #000; }
+
+/* Home on a phone (see MobileHome): the page alone on the screen, above the
+   tab bar. A match or the agent's chat opens as a full screen over both. */
+@media (max-width: 720px) {
+  .ih.ih-phone { flex-direction: column; }
+  .ih-phone .sv-page-col { padding: 0 0 32px; }
+  .ih-phone .sv-page-head { padding: calc(20px + env(safe-area-inset-top)) 16px 14px; }
+  .ih-phone .sv-page-head .sv-title { flex-wrap: wrap; gap: 12px; }
+  .ih-phone .sv-page-t { flex: 1 1 100%; font-size: 20px; }
+  .ih-phone .sv-page-head .sv-title > :not(.sv-page-t) { margin-top: 0; }
+  .ih-phone .sv-lh, .ih-phone .sv-empty, .ih-phone .sv-card, .ih-phone .sv-row, .ih-phone .sv-strip, .ih-phone .sv .sv-page-col > .sv-more { padding-left: 16px; padding-right: 16px; }
+  /* Thumbs: the page's small buttons get a taller target. */
+  .ih-phone .sv .sv-btn { height: 34px; padding: 0 16px; font-size: 12.5px; }
+  .ih-phone .sv .sv-btn.sm { height: 32px; padding: 0 12px; font-size: 12px; }
+  /* iOS zooms into any field under 16px. */
+  .ih-phone input:not([type="checkbox"]):not([type="radio"]), .ih-phone textarea { font-size: 16px !important; }
+  .ih-phone > .ih-agentwin { position: fixed; top: 0; left: 0; right: 0; z-index: 40; width: auto; height: var(--vv-h, 100dvh); border: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .ih-phone .sv-toast { bottom: calc(72px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); }
+}

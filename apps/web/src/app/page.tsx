@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
-import { Navigate, useNavigate, useSearchParams } from "react-router";
+import { Navigate, useNavigate } from "react-router";
 
 import { useAuthContext } from "@/contexts/AuthContext";
 import { firstRunFirst, needsOnboarding } from "@/services/onboarding";
 import { takePendingPairRedirect } from "@/lib/pending-pair";
 import { clearAfterFirstRun, readAfterFirstRun } from "@/lib/after-first-run";
-import DiscoverHome from "@/components/DiscoverHome";
 import HomeDashboard from "@/components/intents-home/HomeDashboard";
-import { showsDashboard } from "@/components/intents-home/personal-questions";
+import MobileHome from "@/components/intents-home/MobileHome";
 import { useCompact } from "@/hooks/useCompact";
 import LandingPage from "@/app/landing/page";
 
@@ -21,7 +20,6 @@ import LandingPage from "@/app/landing/page";
 function RootPage() {
   const { isAuthenticated, user } = useAuthContext();
   const compact = useCompact();
-  const [params] = useSearchParams();
   const navigate = useNavigate();
   // First run ends here. Where the account was headed before it (a network it
   // joined, a chat a link opened) comes next.
@@ -41,9 +39,10 @@ function RootPage() {
     const pendingPairPath = takePendingPairRedirect();
     if (pendingPairPath) return <Navigate to={pendingPairPath} replace />;
     if (afterFirstRun) return null;
-    // Desktop: the dashboard beside the sidebar. Phones keep the shelf,
-    // except when a /q/<id> link brought them to a question.
-    return showsDashboard(compact, params.get("q")) ? <HomeDashboard /> : <DiscoverHome />;
+    // Desktop: the dashboard beside the sidebar, inside the shell. A phone has
+    // no shell, so Home there carries what it needs (and the intents shelf is
+    // its own tab, at /intents).
+    return compact ? <MobileHome /> : <HomeDashboard />;
   }
 
   return <LandingPage />;

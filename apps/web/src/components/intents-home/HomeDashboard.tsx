@@ -22,6 +22,7 @@ import type { NegotiationSummary } from "@/services/negotiations";
 import { useIntentsData } from "@/contexts/IntentsDataContext";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { useShowMore } from "@/components/ui/ShowMore";
+import { useCompact } from "@/hooks/useCompact";
 
 /** How often to reread an intent right after an answer, and for how long. */
 const ANSWER_POLL_MS = 3_000;
@@ -88,11 +89,18 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   // The agent has its own window on the desktop (see AppFrame); Home only opens it.
   const { setOpen: toggleAgent, log: openLog, setLog, decisions, decide } = useAgentWindow();
   const later = useUndo();
+  // A phone has no dock beside the page, so the way to the agent sits in the head.
+  const compact = useCompact();
   // A page in the middle; your agent, or whoever you open, docks on the right (see AppFrame).
   const split = (page: ReactNode) => embedded ? <>{page}</> : (
     <PageView
       title={<>{user?.name ? `hi ${user.name.split(" ")[0].toLowerCase()}.` : "hi."} {HOME_STATUS_LINE}</>}
-      actions={<button type="button" className="sv-btn go sm" onClick={() => navigate("/i/new")}>+ new intent</button>}
+      actions={
+        <span className="sv-actions">
+          {compact && <button type="button" className="sv-btn sm" onClick={() => toggleAgent(true)}>talk to your agent</button>}
+          <button type="button" className="sv-btn go sm" onClick={() => navigate("/i/new")}>+ new intent</button>
+        </span>
+      }
     >
       {page}
     </PageView>

@@ -85,7 +85,7 @@ export default function DataroomOverviewPage() {
 
   return (
     <UnlistedDoc
-      title="Index Network: Agent-to-agent opportunity discovery"
+      title="Index Network: Intent-driven discovery between personal agents"
       scope="dro"
       bodyHtml={bodyHtml}
     />
