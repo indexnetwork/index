@@ -70,6 +70,10 @@ jobs:
 
       - name: Install sentry-cli
         if: steps.config.outputs.enabled == 'true'
+        # Pinned to 3.x: unpinned, the installer now installs Sentry CLI v4,
+        # which runs as `sentry` and does not provide `sentry-cli`.
+        env:
+          SENTRY_CLI_VERSION: "3.8.4"
         run: curl -sL https://sentry.io/get-cli/ | bash
 
       - name: Create Sentry release and upload source maps
