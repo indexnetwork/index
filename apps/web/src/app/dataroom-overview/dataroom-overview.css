@@ -143,6 +143,22 @@
 .dro .dro-lb-toggle:checked + .dro-lb img{opacity:1;transform:none;}
 .dro .dro-lb-toggle:focus-visible + .dro-lb{outline:none;}
 
+/* A recorded talk, hosted elsewhere: a poster frame that opens the video in a
+   new tab. Not an embed, so the page loads no third-party script or player. */
+.dro a.dro-video{position:relative;display:block;line-height:0;background:#111;}
+.dro a.dro-video img{width:100%;display:block;transition:opacity .2s ease;}
+.dro a.dro-video:hover img,.dro a.dro-video:focus-visible img{opacity:.88;}
+.dro a.dro-video::after{
+  content:'';position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;
+  background:rgba(17,17,17,.72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Cpath d='M9 6.5v11l9-5.500z'/%3E%3C/svg%3E") center/30px no-repeat;
+  transition:background-color .2s ease,transform .2s ease;
+}
+.dro a.dro-video:hover::after,.dro a.dro-video:focus-visible::after{background-color:var(--accent);transform:scale(1.06);}
+.dro .dro-video-len{
+  position:absolute;right:10px;bottom:10px;padding:4px 8px;border-radius:4px;background:rgba(17,17,17,.72);color:#fff;
+  font-family:'Public Sans', system-ui, sans-serif;font-size:11.5px;font-weight:600;line-height:1.4;
+}
+
 @media (prefers-reduced-motion:reduce){
   .dro .dro-shot img,.dro .dro-lb,.dro .dro-lb img{transition-duration:.01ms;}
   .dro .dro-lb img{transform:none;}
@@ -180,7 +196,7 @@
 /* Top menu and the action links. The actions are quiet text links in the
    same voice as the section links; only Schedule a meeting is in green. On
    wide screens they sit in the left column under the section links, in their
-   own area with a "Next steps" label; below that width they sit in the top
+   own area under a rule; below that width they sit in the top
    menu, since the section links become a bar there. */
 .dro .dro-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;margin-bottom:40px;font-family:'Public Sans', system-ui, sans-serif;}
 .dro .dro-mark{display:block;flex-shrink:0;line-height:0;}
@@ -191,10 +207,11 @@
 .dro a.dro-btn:hover,.dro a.dro-btn:focus-visible{color:var(--ink);}
 .dro a.dro-btn-deck::after{content:' \2197';}
 .dro a.dro-btn-llms::after{content:' \2193';}
+/* The talk is a video: a play mark in front, where the others carry an arrow behind. */
+.dro a.dro-btn-talk::before{content:'\25B6\FE0E';display:inline-block;margin-right:6px;font-size:.72em;vertical-align:.08em;}
 .dro a.dro-btn-join::after,.dro a.dro-btn-meet::after{content:' \2192';}
 .dro a.dro-btn-meet{color:var(--accent);}
 .dro a.dro-btn-meet:hover,.dro a.dro-btn-meet:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
-.dro .dro-side-label{font-family:'Public Sans', system-ui, sans-serif;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#a3a39e;}
 
 /* The wrapper only matters on wide screens; elsewhere it steps out of the
    layout so the section bar stays sticky against the article. */
