@@ -7,7 +7,7 @@
    Not buttons in this sense: text links (back, skip, more), list rows,
    tabs, the photo picker, the opportunity chip in chat and the trace's "ran N queries" toggle.
    --------------------------------------------------------------------------- */
-.ih:not(#_) .pl button:not(:where(.pl-row, .pl-back, .pl-more, .pl-edit-photo, .pl-skip, .profile-opp-row, .pl-tabs > *, .opp-divider > *, .wb-trace-toggle, .pl-plain-btn)),
+.ih:not(#_) .pl button:not(:where(.pl-row, .pl-back, .pl-more, .pl-edit-photo, .pl-skip, .profile-opp-row, .pl-tabs > *, .opp-divider > *, .wb-trace-toggle, .pl-plain-btn, .ig-switch, .ag-link)),
 .ih:not(#_) :is(.wb-btn, .ih-ghost, .ih-pass, .ih-filter, .ih-option, .ih-accept, .ih-send) {
   height: auto;
   min-height: 0;
@@ -23,7 +23,7 @@
   transform: none;
   cursor: pointer;
 }
-.ih:not(#_) .pl button:not(:where(.pl-row, .pl-back, .pl-more, .pl-edit-photo, .pl-skip, .profile-opp-row, .pl-tabs > *, .opp-divider > *, .wb-trace-toggle, .pl-plain-btn)):hover:not(:disabled),
+.ih:not(#_) .pl button:not(:where(.pl-row, .pl-back, .pl-more, .pl-edit-photo, .pl-skip, .profile-opp-row, .pl-tabs > *, .opp-divider > *, .wb-trace-toggle, .pl-plain-btn, .ig-switch, .ag-link)):hover:not(:disabled),
 .ih:not(#_) :is(.wb-btn, .ih-ghost, .ih-pass, .ih-filter, .ih-option, .ih-accept, .ih-send):hover:not(:disabled) {
   background: #fff6e8;
   color: #000;
@@ -41,7 +41,7 @@
   background: #ff9d2b;
 }
 /* pressed: the bevel flips and the box sinks */
-.ih:not(#_) .pl button:not(:where(.pl-row, .pl-back, .pl-more, .pl-edit-photo, .pl-skip, .profile-opp-row, .pl-tabs > *, .opp-divider > *, .wb-trace-toggle, .pl-plain-btn)):active:not(:disabled),
+.ih:not(#_) .pl button:not(:where(.pl-row, .pl-back, .pl-more, .pl-edit-photo, .pl-skip, .profile-opp-row, .pl-tabs > *, .opp-divider > *, .wb-trace-toggle, .pl-plain-btn, .ig-switch, .ag-link)):active:not(:disabled),
 .ih:not(#_) :is(.wb-btn, .ih-ghost, .ih-pass, .ih-filter, .ih-option, .ih-accept, .ih-send):active:not(:disabled) {
   background: #f0f0f0;
   color: #000;

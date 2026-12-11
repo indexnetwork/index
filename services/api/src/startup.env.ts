@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { z } from 'zod';
 
+import { parseEnabledPlugins } from '@indexnetwork/protocol';
+
 import { loadEnvironmentWithTestLock } from './lib/env/test-environment';
 // Runtime env files live at the repo root (see root .env.example). Resolve
 // relative to this file so the path works regardless of cwd. No bare `.env`
@@ -58,6 +60,11 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   AUTH_VIA_WEB_APP: optionalBoolean,
+  GOOGLE_CALENDAR_CLIENT_ID: z.string().optional(),
+  GOOGLE_CALENDAR_CLIENT_SECRET: z.string().optional(),
+  CALENDAR_TOKEN_ENCRYPTION_KEY: z.string().optional(),
+  ENABLED_PLUGINS: z.string().optional(),
+  ENABLE_CUSTOM_MCP_SERVERS: optionalBoolean,
   TRUSTED_ORIGINS: z.string().optional(),
   STAFF_EMAILS: z.string().optional(),
 
@@ -174,6 +181,9 @@ function collectEnvWarnings(): string[] {
   warnMissing('PARALLELS_API_KEY', 'web crawling/profile extraction for links is disabled.');
 
   warnPartial(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'], 'set both values or Google OAuth will not work.');
+  warnPartial(['GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET'], 'set both values or Google Calendar availability will not work.');
+  warnMissing('CALENDAR_TOKEN_ENCRYPTION_KEY', 'set a dedicated key to encrypt Google Calendar refresh tokens. There is no fallback in staging or production.');
+
   return warnings;
 }
 
@@ -184,3 +194,12 @@ if (warnings.length > 0) {
     console.warn(`   ${warning}`);
   }
 }
+if (!isDeployment && !isTest && !process.env.CALENDAR_TOKEN_ENCRYPTION_KEY?.trim()) {
+  console.warn('CALENDAR_TOKEN_ENCRYPTION_KEY is unset; calendar refresh tokens will use a development fallback. Set a dedicated key before staging or production.');
+}
+
+const enabledPlugins = parseEnabledPlugins(process.env.ENABLED_PLUGINS);
+if (enabledPlugins.unknown.length > 0) {
+  throw new Error(`ENABLED_PLUGINS contains unknown plugin slugs: ${enabledPlugins.unknown.join(', ')}`);
+}
+

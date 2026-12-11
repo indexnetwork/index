@@ -56,6 +56,47 @@ export { SYSTEM_AGENT_IDS } from './internal/agents/agent.types.js';
 
 // ─── Shared schemas ───────────────────────────────────────────────────────────
 
+export {
+  PLUGIN_MANIFESTS,
+  PLUGIN_SLUGS,
+  DEV_PLUGIN_SLUGS,
+  CONNECTOR_KINDS,
+  CONNECTOR_CAPABILITIES,
+  CUSTOM_PLUGIN_SLUG_PATTERN,
+  GOOGLE_CALENDAR_FREEBUSY_SCOPE,
+  getPluginManifest,
+  getConnectorManifest,
+  isPluginSlug,
+  isDevPluginSlug,
+  isCustomPluginSlug,
+  isUserPluginSlug,
+  isCatalogConnector,
+  generateCustomPluginSlug,
+  listPluginManifests,
+  listEnabledPluginManifests,
+  matchesPluginQuery,
+  matchesPluginSearch,
+  parseEnabledPlugins,
+  pluginCapabilities,
+  pluginHasCapability,
+  pluginHasAnyCapability,
+  pluginHasAllCapabilities,
+  pluginMatchesCapabilities,
+  isConnectorCapability,
+  parseCapabilityParams,
+  customManifestHasCapability,
+  connectorHasCapability,
+} from "./platform/plugins/manifests.js";
+export type {
+  PluginManifest,
+  PluginConnectorManifest,
+  PluginSlug,
+  ConnectorKind,
+  ConnectorCapability,
+  EnabledPluginsConfig,
+} from "./platform/plugins/manifests.js";
+
+
 export { ChatContextDigestSchema, type ChatContextDigest } from "./protocol/schemas/chat-context.schema.js";
 export { UnderspecificationTypeSchema } from "./protocol/schemas/underspecification.schema.js";
 export type { UnderspecificationType } from "./protocol/schemas/underspecification.schema.js";
