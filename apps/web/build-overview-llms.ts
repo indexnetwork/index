@@ -3,6 +3,11 @@
 // text: each SVG already carries a <title> and <desc>, charts become lists and
 // tables become Markdown tables.
 //
+// The full Index docs (docs.index.network/llms-full.txt) are appended after the
+// overview, so one file gives a model the pitch and the protocol together. They
+// are fetched at build time; if the docs site can't be reached, the file links
+// to them instead and the build carries on.
+//
 // Output: public/9db20a5fbe/overview/llms.txt (gitignored, rebuilt on every
 // `bun run build`). The page is unlisted, so this file is linked only from the
 // page itself, never from a site-wide llms.txt.
@@ -15,6 +20,7 @@ import { ORIGIN } from "./meta.config";
 const SOURCE = join(import.meta.dir, "src/app/dataroom-overview/dataroom-overview-body.html");
 const OUTPUT = join(import.meta.dir, "public/9db20a5fbe/overview/llms.txt");
 const PAGE_URL = `${ORIGIN}/9db20a5fbe/overview`;
+const DOCS_FULL_URL = "https://docs.index.network/llms-full.txt";
 
 type El = Element;
 
@@ -180,7 +186,34 @@ function convert(html: string): string {
   return `${blocks.filter(Boolean).join("\n\n")}\n`;
 }
 
-const output = convert(readFileSync(SOURCE, "utf-8"));
+/** Moves every Markdown heading two levels down (docs pages become ### under
+ *  "## Index docs"), leaving code blocks alone. */
+function demoteHeadings(md: string): string {
+  let inFence = false;
+  return md
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+      return !inFence && /^#{1,4} /.test(line) ? `##${line}` : line;
+    })
+    .join("\n");
+}
+
+/** The whole docs site as text, under one heading below the overview. */
+async function docsAppendix(): Promise<string> {
+  const heading = "## Index docs";
+  try {
+    const res = await fetch(DOCS_FULL_URL, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const docs = (await res.text()).trim();
+    return `${heading}\n\nThe full Index documentation follows, from ${DOCS_FULL_URL}.\n\n${demoteHeadings(docs)}\n`;
+  } catch (err) {
+    console.warn(`Could not fetch ${DOCS_FULL_URL} (${(err as Error).message}); linking to the docs instead.`);
+    return `${heading}\n\nThe full Index documentation is at ${DOCS_FULL_URL}.\n`;
+  }
+}
+
+const output = `${convert(readFileSync(SOURCE, "utf-8"))}\n${await docsAppendix()}`;
 mkdirSync(dirname(OUTPUT), { recursive: true });
 writeFileSync(OUTPUT, output);
 console.log(`Built overview llms.txt (${output.length.toLocaleString()} chars) to ${OUTPUT}`);
