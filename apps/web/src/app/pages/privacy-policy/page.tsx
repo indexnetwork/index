@@ -103,8 +103,8 @@ export const SECTIONS: LegalSection[] = [
           </li>
           <li>
             <strong>Your Google Calendar, on Introduce</strong> — only if you
-            click &ldquo;rank by who you meet&rdquo; on the Introduce page. With
-            your permission we read the guest list of events on your primary
+            allow it on Google&apos;s consent screen when you connect Google on
+            the Introduce page. With your permission we read the guest list of events on your primary
             calendar from the past year: each guest&apos;s email address, and
             whether you declined. We do not read event titles, descriptions,
             locations, times, or attachments. From the guest lists we count how
