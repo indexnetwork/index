@@ -84,8 +84,8 @@ export const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          Index uses Google in two places. Each asks for its own permission on
-          Google&apos;s consent screen, and the second one is optional.
+          Index uses Google in three places. Each asks for its own permission on
+          Google&apos;s consent screen, and the second and third are optional.
         </p>
         <ul className="legal-list">
           <li>
@@ -101,7 +101,24 @@ export const SECTIONS: LegalSection[] = [
             Google lists because you emailed them). We read them again once a
             day while you stay connected.
           </li>
+          <li>
+            <strong>Your Google Calendar, on Introduce</strong> — only if you
+            click &ldquo;rank by who you meet&rdquo; on the Introduce page. With
+            your permission we read the guest list of events on your primary
+            calendar from the past year: each guest&apos;s email address, and
+            whether you declined. We do not read event titles, descriptions,
+            locations, times, or attachments. From the guest lists we count how
+            many meetings of two to eight people you had with each of your
+            contacts, keep only that number on the contact, and discard the
+            rest. We count again once a day while you stay connected. We never
+            create, change, or delete events.
+          </li>
         </ul>
+        <p>
+          We use the meeting counts only to put the contacts you meet most at
+          the top of Introduce. They are never shown to anyone else and never
+          sent to any other company.
+        </p>
         <p>We use your contacts only to run Introduce for you:</p>
         <ul className="legal-list">
           <li>
