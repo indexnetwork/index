@@ -1,13 +1,15 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import { type McpServer, ProtocolError, ProtocolErrorCode, type ServerCapabilities } from '@modelcontextprotocol/server';
+import { opportunityFromScope } from '@indexnetwork/client';
+import { type CallToolResult, type McpServer, ProtocolError, ProtocolErrorCode, type ServerCapabilities } from '@modelcontextprotocol/server';
 import { z } from 'zod-v4';
 
 import { getRedisClient } from '../../adapters/cache.adapter';
 import { appLink } from '../app-link';
 import { ensureUserEventGroup, skipUserEventGroupToTail } from '../user-events';
-import { WebhookUrlError, postWebhook } from '../webhook';
+import { WebhookUrlError, postWebhook, type WebhookSignatureFormat } from '../webhook';
 
+import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
 import type { McpCredential, McpPrincipal } from './mcp.types';
 
 /** Consumer group the dispatcher reads every subscribed user's stream with. */
@@ -19,6 +21,28 @@ const MIN_TTL_MS = 60 * 60 * 1000;
 const ROTATION_MS = 24 * 60 * 60 * 1000;
 const VERIFIED_TTL_S = 24 * 60 * 60;
 const CALLBACK_ENDPOINT_ERROR = -32015;
+/** Burst grouping window for tool-registered webhook subscriptions (e.g. Grok Bot routines). */
+export const DEFAULT_TOOL_COALESCE_MS = 60_000;
+
+const GROK_WEBHOOK_HOST = 'api2.cursor.sh';
+const GROK_WEBHOOK_PATH = /^\/automations\/webhook\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether `raw` matches a Grok Bot routine webhook endpoint (`https://api2.cursor.sh/automations/webhook/<uuid>`). */
+export function isGrokWebhookUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:'
+      && url.hostname === GROK_WEBHOOK_HOST
+      && url.port === ''
+      && !url.username
+      && !url.password
+      && GROK_WEBHOOK_PATH.test(url.pathname)
+      && !url.search
+      && !url.hash;
+  } catch {
+    return false;
+  }
+}
 
 /** A frame as stored on a user's event stream. */
 export interface EventFrame {
@@ -50,11 +74,11 @@ function intentEvent(description: string): EventDefinition {
 }
 
 /**
- * Events ChatGPT can subscribe to. Payloads are pointers plus server-written
+ * Events MCP clients can subscribe to. Payloads are pointers plus server-written
  * copy. The owner reads an intent's chat with get_intent_conversation and
  * answers with principal_send_message. The hosted negotiator writes the
- * agent's side. `message`, `principal.input`, `question.pending` and the
- * negotiation events are omitted; read negotiations with list_negotiations.
+ * agent's side. `message`, `principal.input`, and the negotiation events are
+ * omitted; read negotiations with list_negotiations.
  */
 export const MCP_EVENT_CATALOG: Record<string, EventDefinition> = {
   'intent.created': intentEvent('The owner created an intent. Read it with get_intent.'),
@@ -94,6 +118,28 @@ export const MCP_EVENT_CATALOG: Record<string, EventDefinition> = {
       url: appLink('o', String(data.opportunityId)),
     }),
   },
+  'question.pending': {
+    description: 'The owner\'s Index agent needs an answer before it can continue. Read the full question and options with get_intent_conversation (pass intentId), show it as a choice prompt, and save their reply with principal_send_message and that questionId.',
+    args: z.object({ intentId: intentFilter }).strict(),
+    payload: z.object({
+      questionId: z.string(),
+      intentId: z.string(),
+      scope: z.string(),
+      opportunityId: z.string().nullable(),
+      url: z.string(),
+    }).strict(),
+    toPayload: ({ data = {} }) => {
+      const intentId = String(data.intentId);
+      const scopeOpportunityId = opportunityFromScope(intentId);
+      return {
+        questionId: String(data.questionId),
+        intentId,
+        scope: String(data.scope ?? 'intent'),
+        opportunityId: (data.opportunityId as string | null | undefined) ?? null,
+        url: scopeOpportunityId ? appLink('o', scopeOpportunityId) : appLink('i', intentId),
+      };
+    },
+  },
   'introduction.status': {
     description: 'An introduction the owner made between two other people moved: agreed, met, no_fit, quiet, or private (it ended and one side keeps how private). Read every introduction with list_introductions.',
     args: z.object({}).strict(),
@@ -116,9 +162,14 @@ export interface McpEventSubscription {
   arguments: Record<string, unknown>;
   url: string;
   secret: string;
+  /** Signing format for webhook deliveries; defaults to Standard Webhooks. */
+  signatureFormat?: WebhookSignatureFormat;
+  /** When set, buffer bursts for this many ms before delivering to this URL. */
+  coalesceMs?: number;
   previousSecret?: string;
   rotatedAt?: number;
-  expiresAt: number;
+  /** Absent for tool-registered subscriptions, which live as long as their credential. */
+  expiresAt?: number;
 }
 
 /** An event body as POSTed to a callback. */
@@ -128,6 +179,81 @@ export interface McpEvent {
   timestamp: string;
   data: Record<string, unknown>;
   cursor: null;
+}
+
+/** Several events delivered in one POST after burst coalescing. */
+export interface McpEventBatch {
+  eventId: string;
+  name: 'events.batch';
+  timestamp: string;
+  events: McpEvent[];
+  cursor: null;
+}
+
+export type McpEventDelivery = McpEvent | McpEventBatch;
+
+const MAX_COALESCE_BATCH = 50;
+
+/**
+ * Buffers burst events per `(userId, url)` for subscriptions with `coalesceMs`
+ * set so bursts (such as multiple questions from one intent) trigger one
+ * webhook delivery instead of N separate runs.
+ */
+export class EventCoalescer {
+  private readonly pending = new Map<string, {
+    subscription: McpEventSubscription;
+    events: McpEvent[];
+    timer: ReturnType<typeof setTimeout>;
+  }>();
+
+  constructor(
+    private readonly deliverFn: (subscription: McpEventSubscription, payload: McpEventDelivery) => Promise<void>,
+    private readonly maxBatch = MAX_COALESCE_BATCH,
+    private readonly onError?: (error: unknown, subscription: McpEventSubscription, payload: McpEventDelivery) => void,
+  ) {}
+
+  enqueue(subscription: McpEventSubscription, event: McpEvent): void {
+    const key = `${subscription.userId}\n${subscription.url}`;
+    const existing = this.pending.get(key);
+    if (existing) {
+      existing.subscription = subscription;
+      if (!existing.events.some((queued) => queued.eventId === event.eventId)) {
+        existing.events.push(event);
+      }
+      if (existing.events.length >= this.maxBatch) void this.flush(key);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void this.flush(key);
+    }, subscription.coalesceMs!);
+    this.pending.set(key, { subscription, events: [event], timer });
+  }
+
+  async flush(key: string): Promise<void> {
+    const bucket = this.pending.get(key);
+    if (!bucket) return;
+    this.pending.delete(key);
+    clearTimeout(bucket.timer);
+    const { subscription, events } = bucket;
+    const payload: McpEventDelivery = events.length === 1
+      ? events[0]!
+      : {
+          eventId: `evt_batch_${events[0]!.eventId.slice(4)}`,
+          name: 'events.batch',
+          timestamp: events[events.length - 1]!.timestamp,
+          events,
+          cursor: null,
+        };
+    try {
+      await this.deliverFn(subscription, payload);
+    } catch (error) {
+      this.onError?.(error, subscription, payload);
+    }
+  }
+
+  async flushAll(): Promise<void> {
+    await Promise.all([...this.pending.keys()].map((key) => this.flush(key)));
+  }
 }
 
 /** Subscription identity: owner, callback, event, and canonical arguments. */
@@ -174,10 +300,19 @@ const subscriptionKey = (id: string) => `mcp:sub:${id}`;
 const USER_SUBSCRIPTIONS_PREFIX = 'mcp:subs:user:';
 
 async function saveSubscription(subscription: McpEventSubscription): Promise<void> {
-  await getRedisClient().multi()
-    .set(subscriptionKey(subscription.id), JSON.stringify(subscription), 'PXAT', subscription.expiresAt)
-    .sadd(`${USER_SUBSCRIPTIONS_PREFIX}${subscription.userId}`, subscription.id)
-    .exec();
+  const multi = getRedisClient().multi();
+  if (subscription.expiresAt !== undefined) {
+    multi.set(subscriptionKey(subscription.id), JSON.stringify(subscription), 'PXAT', subscription.expiresAt);
+  } else {
+    multi.set(subscriptionKey(subscription.id), JSON.stringify(subscription));
+  }
+  await multi.sadd(`${USER_SUBSCRIPTIONS_PREFIX}${subscription.userId}`, subscription.id).exec();
+}
+
+/** A user's first subscription reads their stream from now on, not its retained history. */
+async function startReading(userId: string): Promise<void> {
+  await ensureUserEventGroup(userId, MCP_EVENTS_GROUP);
+  await skipUserEventGroupToTail(userId, MCP_EVENTS_GROUP);
 }
 
 export async function deleteSubscription(userId: string, id: string): Promise<void> {
@@ -185,6 +320,18 @@ export async function deleteSubscription(userId: string, id: string): Promise<vo
     .del(subscriptionKey(id))
     .srem(`${USER_SUBSCRIPTIONS_PREFIX}${userId}`, id)
     .exec();
+}
+
+/** Remove every non-expiring (or matching) subscription for one owner and callback URL. */
+export async function deleteSubscriptionsForUrl(
+  userId: string,
+  url: string,
+  filter?: (subscription: McpEventSubscription) => boolean,
+): Promise<number> {
+  const matches = (await listSubscriptions(userId))
+    .filter((subscription) => subscription.url === url && (!filter || filter(subscription)));
+  await Promise.all(matches.map((subscription) => deleteSubscription(userId, subscription.id)));
+  return matches.length;
 }
 
 /** A user's live subscriptions. Ids whose subscription expired are pruned. */
@@ -218,18 +365,30 @@ function sameText(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** Prove the callback holds the secret before any application data reaches it. Cached per owner and URL. */
-async function verifyCallback(userId: string, id: string, url: string, secret: string): Promise<void> {
+/**
+ * Prove the callback holds the secret before any application data reaches it.
+ * Standard callbacks must echo the challenge; Grok Bot webhook URLs verify the
+ * Stripe-style signature server-side (401 on mismatch) and reply `{ success: true }`.
+ */
+export async function verifyCallback(
+  userId: string,
+  id: string,
+  url: string,
+  secret: string,
+  signatureFormat: WebhookSignatureFormat = 'standard',
+): Promise<void> {
   const redis = getRedisClient();
-  const cacheKey = `mcp:verified:${createHash('sha256').update(`${userId}\n${url}`).digest('hex')}`;
+  const cacheKey = `mcp:verified:${createHash('sha256').update(`${userId}\n${url}\n${signatureFormat}\n${secret}`).digest('hex')}`;
   if (await redis.exists(cacheKey)) return;
 
   const challenge = randomBytes(24).toString('base64url');
+  const grok = signatureFormat === 'stripe' && isGrokWebhookUrl(url);
   let reason = 'challenge_failed';
   try {
     const response = await postWebhook({
       url,
       secrets: [secret],
+      signatureFormat,
       id: `msg_verification_${randomBytes(12).toString('hex')}`,
       subscriptionId: id,
       body: JSON.stringify({ type: 'verification', challenge }),
@@ -237,8 +396,11 @@ async function verifyCallback(userId: string, id: string, url: string, secret: s
     if (!response.ok) {
       reason = 'http_error';
     } else {
-      const echoed = ((await response.json().catch(() => null)) as { challenge?: unknown } | null)?.challenge;
-      if (typeof echoed === 'string' && sameText(echoed, challenge)) {
+      const body = (await response.json().catch(() => null)) as { challenge?: unknown; success?: unknown } | null;
+      const verified = grok
+        ? body?.success === true
+        : typeof body?.challenge === 'string' && sameText(body.challenge, challenge);
+      if (verified) {
         await redis.set(cacheKey, '1', 'EX', VERIFIED_TTL_S);
         return;
       }
@@ -294,20 +456,17 @@ export function registerMcpEvents(server: McpServer, principal: McpPrincipal): v
 
     const { userId } = principal;
     const id = subscriptionId(userId, delivery.url, name, args);
-    await verifyCallback(userId, id, delivery.url, delivery.secret);
+    await verifyCallback(userId, id, delivery.url, delivery.secret, 'standard');
 
     const current = await listSubscriptions(userId);
-    if (!current.length) {
-      await ensureUserEventGroup(userId, MCP_EVENTS_GROUP);
-      await skipUserEventGroupToTail(userId, MCP_EVENTS_GROUP);
-    }
+    if (!current.length) await startReading(userId);
     const previous = current.find((subscription) => subscription.id === id);
     const rotation = previous && previous.secret !== delivery.secret
       ? { previousSecret: previous.secret, rotatedAt: Date.now() }
       : { previousSecret: previous?.previousSecret, rotatedAt: previous?.rotatedAt };
     const expiresAt = Date.now() + Math.min(Math.max(ttlMs ?? MAX_TTL_MS, MIN_TTL_MS), MAX_TTL_MS);
 
-    await saveSubscription({ id, userId, credential, name, arguments: args, url: delivery.url, secret: delivery.secret, ...rotation, expiresAt });
+    await saveSubscription({ id, userId, credential, name, arguments: args, url: delivery.url, secret: delivery.secret, signatureFormat: 'standard', ...rotation, expiresAt });
     return { id, refreshBefore: new Date(expiresAt).toISOString(), cursor: null, truncated: false };
   });
 
@@ -323,4 +482,136 @@ export function registerMcpEvents(server: McpServer, principal: McpPrincipal): v
     }
     return {};
   });
+}
+
+const EVENT_NAMES = Object.keys(MCP_EVENT_CATALOG) as [string, ...string[]];
+const DEFAULT_TOOL_EVENTS = ['opportunity.new', 'question.pending', 'introduction.status', 'introduction.report'] as const;
+const DEFAULT_INTENT_EVENTS = ['opportunity.new', 'question.pending'] as const;
+const eventNamesSchema = z.array(z.enum(EVENT_NAMES)).min(1).optional();
+const webhookUrlSchema = z.string().trim().url();
+
+/**
+ * Webhook event subscriptions exposed as ordinary MCP tools for hosts that do
+ * not support MCP Events (such as Grok Bot webhook routines). Subscriptions
+ * live as long as their credential and coalesce bursts before delivery.
+ */
+export function registerEventTools(server: McpServer, principal: McpPrincipal): void {
+  const { userId } = principal;
+  const run = (tool: string, operation: () => Promise<CallToolResult>) =>
+    operation().catch((error) => captureMcpToolFailure(error, tool, principal));
+
+  server.registerTool(
+    'subscribe_events',
+    {
+      description: 'For hosts without MCP Events that can receive signed webhooks (such as Grok Bot webhook routines): POST future Index events to url, signed with secret. Subscriptions stay active as long as the credential is live, and burst events are grouped into one delivery (either a single event or name="events.batch" with an events array). events defaults to opportunity.new, question.pending, introduction.status, and introduction.report (or opportunity.new and question.pending when intentId is set). signatureFormat defaults to "stripe" (webhook-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body"> using raw secret) for Grok Bot webhook URLs and "standard" (Standard Webhooks with a whsec_ secret) otherwise. Index sends one verification POST with type="verification" before saving.',
+      inputSchema: z.object({
+        url: webhookUrlSchema,
+        secret: z.string().trim().min(16).max(256),
+        events: eventNamesSchema,
+        intentId: z.string().trim().min(1).optional(),
+        signatureFormat: z.enum(['stripe', 'standard']).optional(),
+      }).strict(),
+      annotations: { title: 'Subscribe to events', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    ({ url, secret, events, intentId, signatureFormat }) => run('subscribe_events', async () => {
+      const { credential } = principal;
+      if (!credential) {
+        return mcpError('credential_required', 'Event subscriptions need an OAuth, API key, or device session credential.');
+      }
+      const format: WebhookSignatureFormat = signatureFormat ?? (isGrokWebhookUrl(url) ? 'stripe' : 'standard');
+      if (format === 'standard' && !isSigningSecret(secret)) {
+        return mcpError('invalid_secret', 'Standard Webhooks signing requires secret to be whsec_ followed by 24-64 base64-encoded bytes.');
+      }
+      const selected = [...new Set(events ?? (intentId ? DEFAULT_INTENT_EVENTS : DEFAULT_TOOL_EVENTS))];
+      const parsed: { name: string; args: Record<string, unknown>; id: string }[] = [];
+      for (const name of selected) {
+        try {
+          const args = parseArguments(name, intentId ? { intentId } : {});
+          parsed.push({ name, args, id: subscriptionId(userId, url, name, args) });
+        } catch (error) {
+          return mcpError('invalid_arguments', error instanceof Error ? error.message : `Invalid arguments for ${name}`);
+        }
+      }
+
+      try {
+        await verifyCallback(userId, parsed[0]!.id, url, secret, format);
+      } catch (error) {
+        if (error instanceof ProtocolError) {
+          const reason = (error.data as { reason?: string } | undefined)?.reason ?? 'verification_failed';
+          return mcpError('callback_verification_failed', `Callback verification failed (${reason}). Check the URL and signing secret on the routine.`, { reason });
+        }
+        throw error;
+      }
+
+      const current = await listSubscriptions(userId);
+      if (!current.length) await startReading(userId);
+      for (const { name, args, id } of parsed) {
+        const previous = current.find((subscription) => subscription.id === id);
+        const rotation = previous && previous.secret !== secret
+          ? { previousSecret: previous.secret, rotatedAt: Date.now() }
+          : { previousSecret: previous?.previousSecret, rotatedAt: previous?.rotatedAt };
+        await saveSubscription({
+          id,
+          userId,
+          credential,
+          name,
+          arguments: args,
+          url,
+          secret,
+          signatureFormat: format,
+          coalesceMs: DEFAULT_TOOL_COALESCE_MS,
+          ...rotation,
+        });
+      }
+      return mcpSuccess({
+        url,
+        events: selected,
+        intentId: intentId ?? null,
+        signatureFormat: format,
+        coalesceMs: DEFAULT_TOOL_COALESCE_MS,
+      }, `Subscribed to ${selected.join(', ')}.`);
+    }),
+  );
+
+  server.registerTool(
+    'list_event_subscriptions',
+    {
+      description: 'List the owner\'s active Index event subscriptions: event name, filters, callback URL, signing format, and expiry (null when tied to the credential).',
+      inputSchema: z.object({}).strict(),
+      annotations: { title: 'List event subscriptions', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    () => run('list_event_subscriptions', async () => {
+      const subscriptions = (await listSubscriptions(userId)).map(({ id, name, arguments: args, url, signatureFormat, expiresAt }) => ({
+        id,
+        name,
+        arguments: args,
+        url,
+        signatureFormat: signatureFormat ?? 'standard',
+        expiresAt: expiresAt !== undefined ? new Date(expiresAt).toISOString() : null,
+      }));
+      return mcpSuccess(
+        { subscriptions },
+        subscriptions.length
+          ? `Active subscriptions (${subscriptions.length}): ${subscriptions.map((s) => s.name).join(', ')}`
+          : 'No active event subscriptions.',
+      );
+    }),
+  );
+
+  server.registerTool(
+    'unsubscribe_events',
+    {
+      description: 'Stop POSTing Index events to this callback URL. Omit events to remove every subscription for that URL.',
+      inputSchema: z.object({ url: webhookUrlSchema, events: eventNamesSchema }).strict(),
+      annotations: { title: 'Unsubscribe from events', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ url, events }) => run('unsubscribe_events', async () => {
+      const removed = await deleteSubscriptionsForUrl(
+        userId,
+        url,
+        events ? (subscription) => events.includes(subscription.name) : undefined,
+      );
+      return mcpSuccess({ url, removed }, removed ? `Removed ${removed} event subscription${removed === 1 ? '' : 's'}.` : 'No matching subscriptions found.');
+    }),
+  );
 }

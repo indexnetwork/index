@@ -6,7 +6,7 @@ import { authenticateApiKey, SessionOnlyGuard } from '../../guards/auth.guard';
 import { userService } from '../../services/user.service';
 import { log } from '../log';
 
-import { registerMcpEvents } from './mcp.events';
+import { registerEventTools, registerMcpEvents } from './mcp.events';
 import { mcpInstructions } from './mcp.instructions';
 import { registerMcpTools } from './mcp.tools';
 import type { McpPrincipal } from './mcp.types';
@@ -127,6 +127,7 @@ function createIndexMcpServer(principal: McpPrincipal, onboarding: 'instructions
   }, { instructions: mcpInstructions(onboarding === 'instructions') });
   registerMcpTools(server, onboarding === 'result' ? { ...principal, onboarding: true } : principal);
   registerMcpEvents(server, principal);
+  registerEventTools(server, principal);
   return server;
 }
 

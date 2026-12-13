@@ -176,7 +176,7 @@ export function IndexChips({
   hermesTitle = "Hermes plugin",
   hermesBody = "Already use Hermes? Add Index to the agent you have.",
   agentTitle = "Your agent",
-  agentBody = "Paste a prompt into Claude, Cursor, or any agent that takes MCP servers.",
+  agentBody = "Paste a prompt into Claude, ChatGPT, Grok Bot, Cursor, or any agent that takes MCP servers.",
   columns = false,
 }: {
   appHref?: string;
@@ -233,7 +233,7 @@ export default function Download({ overlay }: { overlay?: boolean }) {
       hermesTitle="hermes plugin"
       hermesBody="already use hermes? add index to the agent you have."
       agentTitle="your agent"
-      agentBody="paste a prompt into claude, cursor, or any agent that takes mcp servers."
+      agentBody="paste a prompt into claude, chatgpt, grok bot, cursor, or any agent that takes mcp servers."
     />
   );
 

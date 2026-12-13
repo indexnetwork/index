@@ -23,9 +23,9 @@ export function agentPrompt(invite?: { networkTitle: string; inviteUrl: string }
   ];
   if (invite) {
     lines.push(`Once it's connected, join the ${invite.networkTitle} network for me: call join_network with this invite: ${invite.inviteUrl}`);
-    lines.push(`Tell me whether I'm in or waiting for an admin to approve me, then follow its instructions to set me up.`);
+    lines.push(`Tell me whether I'm in or waiting for an admin to approve me, then call get_instructions and follow them to set me up.`);
   } else {
-    lines.push(`Once it's connected, follow its instructions to set me up.`);
+    lines.push(`Once it's connected, call get_instructions and follow them to set me up.`);
   }
   return lines.join("\n");
 }

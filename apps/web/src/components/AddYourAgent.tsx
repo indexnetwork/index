@@ -106,7 +106,7 @@ export function AddYourAgent({
         <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 10 }}>
           <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 3 }}>
             <span style={title_}>any other agent</span>
-            <span style={blurb}>paste this into claude, cursor, or another mcp client.</span>
+            <span style={blurb}>paste this into claude, chatgpt, grok bot, cursor, or another mcp client.</span>
           </span>
           <button type="button" className="wb-btn small" onClick={() => copy("mcp", prompt)}>{copied === "mcp" ? "copied" : "copy"}</button>
         </div>
