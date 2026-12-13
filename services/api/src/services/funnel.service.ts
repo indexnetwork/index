@@ -62,6 +62,30 @@ export interface FunnelBar { label: string; n: number; note?: string }
 export interface FunnelPerson { id: string; name: string; username: string | null; detail: string; days: number | null }
 export interface FunnelNetworkRate { id: string; title: string; reached: number; next: number; rate: number }
 
+/** One week on a step's timeline. */
+export interface FunnelWeek {
+  /** Monday of the UTC week, YYYY-MM-DD. */
+  week: string;
+  /** First reached this step that week. */
+  n: number;
+  /** Of those, how many have reached the next step by now. */
+  next: number;
+  /** next / n, or null when the week has too few to say. */
+  rate: number | null;
+  /** Recent enough that more of them may still move on. */
+  settling: boolean;
+  /** The current week, still in progress. */
+  partial: boolean;
+}
+
+export interface FunnelTimeline {
+  /** The next step's label, or null for the last recorded step. */
+  nextLabel: string | null;
+  /** Days within which three quarters of recent movers reached the next step. */
+  settleDays: number | null;
+  weeks: FunnelWeek[];
+}
+
 export interface FunnelView {
   k: string;
   label: string;
@@ -73,6 +97,7 @@ export interface FunnelView {
   newLast30: number;
   medianDays: number | null;
   medianFrom: string | null;
+  timeline: FunnelTimeline | null;
   stuck: { n: number; label: string; aging: FunnelBar[]; agingTitle: string } | null;
   breakdown: { title: string; unit: 'people' | 'matches' | 'intros'; rows: FunnelBar[] } | null;
   extra: { title: string; rows: FunnelBar[] } | null;
@@ -114,6 +139,7 @@ export interface FunnelPersonView {
   reached: number;
   rate: number | null;
   stuckN: number;
+  timeline: FunnelTimeline | null;
   breakdown: FunnelBar[];
   items: FunnelSeatItem[];
   moreItems: number;
@@ -158,6 +184,63 @@ const AGE_EDGES = [
   { label: '1 to 4 weeks', max: 28 },
   { label: 'over 4 weeks', max: Infinity },
 ];
+
+const WEEKS = 26;
+/** A week needs this many people before its rate is shown; fewer is noise. */
+const MIN_WEEK_BASE = 3;
+/** How far back to look when judging how long moving on usually takes. */
+const RECENT_GAP_DAYS = 91;
+
+function quantile(xs: number[], q: number): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))];
+}
+
+/**
+ * Week by week: who first reached a step, and how many of them have reached
+ * the next one since. A recent week is "settling" while it is younger than the
+ * time three quarters of movers take, so a low recent rate isn't read as a drop.
+ */
+function timeline<T>(items: T[], at: (t: T) => Date | null, nextAt: ((t: T) => Date | null) | null, nextLabel: string | null, now: number): FunnelTimeline {
+  const cur = Date.parse(`${weekOf(new Date(now))}T00:00:00Z`);
+  const byWeek = new Map<string, { n: number; next: number }>();
+  const gaps: number[] = [];
+  let earliest = cur;
+  for (const t of items) {
+    const a = at(t);
+    if (!a) continue;
+    const w = weekOf(a);
+    earliest = Math.min(earliest, Date.parse(`${w}T00:00:00Z`));
+    const e = byWeek.get(w) ?? { n: 0, next: 0 };
+    e.n += 1;
+    const b = nextAt?.(t);
+    if (b) {
+      e.next += 1;
+      // Recent movers only: matching started late, so older gaps say how long a backlog took, not how long people take.
+      const g = (b.getTime() - a.getTime()) / DAY;
+      if (g >= 0 && now - a.getTime() < RECENT_GAP_DAYS * DAY) gaps.push(g);
+    }
+    byWeek.set(w, e);
+  }
+  if (byWeek.size === 0) return { nextLabel, settleDays: null, weeks: [] };
+  const p75 = quantile(gaps, 0.75);
+  const settleDays = nextAt && p75 != null ? Math.min(28, Math.max(7, Math.ceil(p75))) : null;
+  const weeks: FunnelWeek[] = [];
+  for (let w = Math.max(earliest, cur - (WEEKS - 1) * 7 * DAY); w <= cur; w += 7 * DAY) {
+    const key = new Date(w).toISOString().slice(0, 10);
+    const e = byWeek.get(key) ?? { n: 0, next: 0 };
+    weeks.push({
+      week: key,
+      n: e.n,
+      next: e.next,
+      rate: nextAt && e.n >= MIN_WEEK_BASE ? e.next / e.n : null,
+      settling: Boolean(nextAt) && (w === cur || (settleDays != null && w + 7 * DAY + settleDays * DAY > now)),
+      partial: w === cur,
+    });
+  }
+  return { nextLabel, settleDays, weeks };
+}
 
 /** Index of the last step each person reached, -1 if none (nested). */
 function depth(p: FunnelPersonRow): number {
@@ -290,7 +373,7 @@ export class FunnelService {
     if (unrecorded) {
       return {
         k, label: unrecorded.label, def: unrecorded.def, question: 'Did the people who talked actually meet?', recorded: false,
-        reached: 0, rate: null, newLast30: 0, medianDays: null, medianFrom: null, stuck: null, breakdown: null, extra: null,
+        reached: 0, rate: null, newLast30: 0, medianDays: null, medianFrom: null, timeline: null, stuck: null, breakdown: null, extra: null,
         note: 'Not recorded yet. Index only learns about a meeting when an introducer files a report, which has happened a handful of times. To count meetings, ask both people a week after the intro ("did you two meet?") and store the answer as a met event on the opportunity.',
         networks: null, people: [],
         ideas: ['Send a one-tap "did you meet?" check-in 7 days after an intro and record a met event.', 'Count a calendar invite between the two (when both connected Google) as a meeting.'],
@@ -316,6 +399,7 @@ export class FunnelService {
       newLast30: reachedRows.filter((p) => now - at(p)!.getTime() < 30 * DAY).length,
       medianDays: med == null ? null : Math.round(med * 10) / 10,
       medianFrom: i ? PEOPLE_STEPS[i - 1].label.toLowerCase() : null,
+      timeline: timeline(reachedRows, at, next ? (p) => (depth(p) > i ? next.at(p) : null) : null, next?.label ?? null, now),
       stuck: next ? {
         n: stuckRows.length,
         label: STUCK_LABEL[k] ?? `reached "${s.label}" but not "${next.label}"`,
@@ -332,20 +416,6 @@ export class FunnelService {
     switch (k) {
       case 'joined': {
         base.question = 'Who is arriving, and do they get started?';
-        const months = new Map<string, { n: number; w: number }>();
-        for (const p of rows) {
-          const m = p.joinedAt.toISOString().slice(0, 7);
-          const e = months.get(m) ?? { n: 0, w: 0 };
-          e.n += 1; if (p.firstIntentAt) e.w += 1;
-          months.set(m, e);
-        }
-        base.breakdown = {
-          title: 'Joined per month · share who then wrote an intent', unit: 'people',
-          rows: [...months.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6).map(([m, e]) => ({
-            label: new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-            n: e.n, note: `${Math.round((e.w / e.n) * 100)}% wrote one`,
-          })),
-        };
         base.people.forEach((p) => { p.detail = p.days ? `joined ${dayWords(p.days)} ago, no intent` : 'joined today, no intent'; });
         base.ideas = ['Their agent asks one short question ("who are you looking for?") 3 days after joining; the answer becomes a draft intent.', 'Draft an intent from their profile for people quiet over a week; they approve it in one tap.'];
         break;
@@ -492,6 +562,7 @@ export class FunnelService {
     }
     const i = defs.findIndex((s) => s.k === step);
     const stuck = seats.filter((s) => d(s) === i);
+    const nextDef = defs[i + 1];
     const who = (s: FunnelSeatRow) => s.otherName || 'someone';
     const detail = (s: FunnelSeatRow): string => {
       switch (defs[i].k) {
@@ -515,6 +586,7 @@ export class FunnelService {
       k: defs[i].k, label: defs[i].label, def: defs[i].def,
       reached: c[i], rate: i && c[i - 1] ? c[i] / c[i - 1] : null,
       stuckN: stuck.length,
+      timeline: timeline(seats.filter((s) => d(s) >= i), defs[i].at, nextDef ? (s) => (d(s) > i ? nextDef.at(s) : null) : null, nextDef?.label ?? null, now),
       breakdown: [...tally.entries()].sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n })),
       items, moreItems: Math.max(0, stuck.length - items.length),
     };

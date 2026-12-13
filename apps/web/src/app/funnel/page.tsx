@@ -6,6 +6,8 @@ import { useAuthContext } from "@/contexts/AuthContext";
 import { APIError, useAuthenticatedAPI } from "@/lib/api";
 import { createFunnelService, type FunnelBar, type FunnelLens, type FunnelOverview, type FunnelStep, type FunnelUserHit } from "@/services/funnel";
 
+import { Timeline } from "./Timeline";
+
 import "./funnel.css";
 
 const LENSES: { l: FunnelLens; label: string }[] = [
@@ -16,6 +18,8 @@ const LENSES: { l: FunnelLens; label: string }[] = [
 ];
 
 const fmt = (n: number) => n.toLocaleString("en-US");
+/** Under this many weeks a timeline is one or two bars and says nothing. */
+const MIN_TIMELINE_WEEKS = 3;
 const pct = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 
 /** One sentence that says where to look first. */
@@ -246,6 +250,9 @@ export default function FunnelPage() {
                         <div className="fn-kpi"><b>{pct(shown.person.rate)}</b><span>from the step before</span></div>
                         <div className="fn-kpi"><b>{fmt(shown.person.stuckN)}</b><span>{shown.person.k === "talked" ? "talked" : "went no further"}</span></div>
                       </div>
+                      {shown.person.timeline && shown.person.timeline.weeks.length >= MIN_TIMELINE_WEEKS && (
+                        <div className="fn-block"><h3>over time</h3><Timeline t={shown.person.timeline} unit="matches" /></div>
+                      )}
                       {shown.person.breakdown.length > 0 && (
                         <div className="fn-block"><h3>where they stopped</h3><Bars rows={shown.person.breakdown} /></div>
                       )}
@@ -292,6 +299,10 @@ function StepView({ view, lens, onFocus, onDownload, downloading }: {
           <div className="fn-kpi"><b>{view.medianDays == null ? "—" : view.medianDays < 1 ? `${Math.max(1, Math.round(view.medianDays * 24))} h` : `${view.medianDays} d`}</b><span>{view.medianFrom ? `median time after "${view.medianFrom}"` : "median time to get here"}</span></div>
           <div className="fn-kpi"><b>{view.stuck ? fmt(view.stuck.n) : "—"}</b><span>{view.stuck ? view.stuck.label : "last recorded step"}</span></div>
         </div>
+      )}
+
+      {view.timeline && view.timeline.weeks.length >= MIN_TIMELINE_WEEKS && (
+        <div className="fn-block"><h3>over time</h3><Timeline t={view.timeline} unit="people" /></div>
       )}
 
       {(view.stuck || view.breakdown) && (

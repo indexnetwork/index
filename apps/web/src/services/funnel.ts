@@ -14,6 +14,22 @@ export interface FunnelStep {
 
 export interface FunnelBar { label: string; n: number; note?: string }
 
+export interface FunnelWeek {
+  /** Monday of the UTC week, YYYY-MM-DD. */
+  week: string;
+  n: number;
+  next: number;
+  rate: number | null;
+  settling: boolean;
+  partial: boolean;
+}
+
+export interface FunnelTimeline {
+  nextLabel: string | null;
+  settleDays: number | null;
+  weeks: FunnelWeek[];
+}
+
 export interface FunnelView {
   k: string;
   label: string;
@@ -25,6 +41,7 @@ export interface FunnelView {
   newLast30: number;
   medianDays: number | null;
   medianFrom: string | null;
+  timeline: FunnelTimeline | null;
   stuck: { n: number; label: string; aging: FunnelBar[]; agingTitle: string } | null;
   breakdown: { title: string; unit: 'people' | 'matches' | 'intros'; rows: FunnelBar[] } | null;
   extra: { title: string; rows: FunnelBar[] } | null;
@@ -41,6 +58,7 @@ export interface FunnelPersonView {
   reached: number;
   rate: number | null;
   stuckN: number;
+  timeline: FunnelTimeline | null;
   breakdown: FunnelBar[];
   items: { opportunityId: string; other: string; otherUsername: string | null; network: string | null; detail: string; days: number }[];
   moreItems: number;
