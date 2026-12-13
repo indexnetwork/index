@@ -11,10 +11,10 @@ The hosted Index agent keeps negotiating. This does not register a negotiator, d
 `~/.index/brief.json` is the continuity file:
 
 ```json
-{"lastBriefAt": null, "shown": {}, "asked": {}}
+{"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}}
 ```
 
-`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
+`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once. If only `intros` is missing, add it empty and keep the rest.
 
 ## Setup
 
@@ -31,11 +31,13 @@ When the owner asks to turn on the Index brief:
 
 ## Daily brief
 
-Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, and `list_negotiations`. Page with `limit` and `offset` until a page is short. Skip paused or archived intents.
+Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, `list_negotiations`, and `list_introductions`. Page with `limit` and `offset` until a page is short. Skip paused or archived intents.
 
 A person is fresh when their opportunity is `pending`, `viewerCommitted` is not true, and their id is not in `shown`. An item with `priorOpportunity` or `peerChat` is someone they already know: never present it as new, and never let it be the only reason to post.
 
-Post nothing when there is no fresh person and no waiting question. Still set `lastBriefAt` to now.
+An introduction the owner made has news when it is in `intros` and its `phase` differs from the stored one, or it has more `reports` than the stored `notes`. An introduction not yet in `intros` is new: store its phase and report count without posting about it.
+
+Post nothing when there is no fresh person and no waiting question. Introduction news alone is never a reason to post; leave its `intros` entry unchanged so it shows in the next brief. Still store new introductions and set `lastBriefAt` to now.
 
 When you post:
 
@@ -43,6 +45,7 @@ When you post:
 - Name at most 3 fresh people. Link the name with the tool's link. One line of context from the headline. Offer accept and pass. If more fresh people remain, add "and N more" linked to https://index.network. Record every fresh id from this run in `shown`, including the ones only counted in "and N more".
 - Already connected: when you are posting anyway, one separate line for each `pending` item with `priorOpportunity` or `peerChat`. Say they are already connected, and link the chat when `peerChat` has one. This block never appears alone and never counts as a fresh person.
 - Notes, only when `lastBriefAt` is set: the latest agent message per intent since `lastBriefAt` that is not itself a question, at most 2 intents, first two sentences, with the intent link.
+- Introductions, one line for each introduction with news: link both names with the tool's links, say the new phase in plain words (agreed to meet, met, not a fit, gone quiet, or ended with the outcome kept private), and quote the newest note when one came back. Never say which side sent a note. Then store its phase and report count in `intros`.
 - Questions: waiting questions from `get_intent_conversation`, at most 3. Each one is a choice prompt built from `prompt`, `options`, and `allowFreeText`, never inline in the brief. Record each asked questionId in `asked`.
 
 Then set `lastBriefAt` to now.
