@@ -23,6 +23,8 @@ export interface FunnelPersonRow {
   username: string | null;
   email: string;
   joinedAt: Date;
+  /** How they arrived: `mcp` when an agent connected for them within an hour of joining Index, else `web`. */
+  source: FunnelSource;
   firstIntentAt: Date | null;
   /** Has an intent shared with at least one network. */
   shared: boolean;
@@ -73,12 +75,26 @@ export interface FunnelSeatRow {
   msgs: number;
 }
 
+export type FunnelSource = 'web' | 'mcp';
+
 export interface FunnelNetworkRow { id: string; title: string; members: number }
 export interface FunnelUserHit { id: string; name: string; username: string | null; email: string }
 
 const SNAPSHOT_SQL = `
 with
 u as (select id, name, key as username, email, created_at from users where deleted_at is null),
+-- Sign-up always happens in a browser, so "came through MCP" means an agent
+-- connected for them within an hour of joining: its first MCP call, an MCP
+-- app's OAuth token, or an API key that was then used.
+src as (
+  select u.id as user_id,
+    case when least(
+      (select (x.onboarding->>'mcpOnboardedAt')::timestamptz from users x where x.id = u.id),
+      (select min(t.created_at) from oauth_access_token t where t.user_id = u.id) at time zone 'UTC',
+      (select min(k.created_at) from apikey k where k.reference_id = u.id and k.last_request is not null)
+    ) < (u.created_at at time zone 'UTC') + interval '1 hour' then 'mcp' else 'web' end as source
+  from u
+),
 scopes as (
   select 'all'::text as scope, u.id as user_id, u.created_at as joined_at from u
   union all
@@ -166,7 +182,7 @@ agg as (
     coalesce(sum(msgs) filter (where intro_at is not null), 0) as msgs_after_intro
   from scoped_seat group by scope, user_id
 )
-select sc.scope, sc.user_id, u.name, u.username, u.email, sc.joined_at,
+select sc.scope, sc.user_id, u.name, u.username, u.email, sc.joined_at, src.source,
   it.first_intent_at, it.shared, it.discovered, it.active,
   agg.first_found_at, agg.first_agreed_at, agg.first_yes_at, agg.first_intro_at, agg.first_talk_at,
   agg.n_found, agg.n_agent_declined, agg.n_expired_unagreed, agg.n_negotiating,
@@ -175,6 +191,7 @@ select sc.scope, sc.user_id, u.name, u.username, u.email, sc.joined_at,
   agg.n_intros, agg.n_intro_none, agg.n_intro_one, agg.n_intro_both, agg.msgs_after_intro
 from scopes sc
 join u on u.id = sc.user_id
+join src on src.user_id = sc.user_id
 left join it on it.scope = sc.scope and it.user_id = sc.user_id
 left join agg on agg.scope = sc.scope and agg.user_id = sc.user_id
 `;
@@ -190,6 +207,7 @@ function toPerson(r: Row): FunnelPersonRow {
     username: (r.username as string | null) ?? null,
     email: String(r.email ?? ''),
     joinedAt: date(r.joined_at) ?? new Date(0),
+    source: r.source === 'mcp' ? 'mcp' : 'web',
     firstIntentAt: date(r.first_intent_at),
     shared: r.shared === true,
     discovered: r.discovered === true,

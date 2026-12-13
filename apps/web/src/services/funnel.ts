@@ -1,6 +1,7 @@
 import { useAuthenticatedAPI } from '../lib/api';
 
 export type FunnelLens = 'all' | 'network' | 'cohort' | 'person';
+export type FunnelSource = 'all' | 'web' | 'mcp';
 
 export interface FunnelStep {
   k: string;
@@ -14,11 +15,12 @@ export interface FunnelStep {
 
 export interface FunnelBar { label: string; n: number; note?: string }
 
-export interface FunnelWeek {
-  /** Monday of the UTC week, YYYY-MM-DD. */
-  week: string;
+export interface FunnelDay {
+  /** The UTC day, YYYY-MM-DD. */
+  day: string;
   n: number;
   next: number;
+  /** Share of the 7 days up to this day who reached the next step by now. */
   rate: number | null;
   settling: boolean;
   partial: boolean;
@@ -27,7 +29,9 @@ export interface FunnelWeek {
 export interface FunnelTimeline {
   nextLabel: string | null;
   settleDays: number | null;
-  weeks: FunnelWeek[];
+  rateWindow: number;
+  minBase: number;
+  days: FunnelDay[];
 }
 
 export interface FunnelView {
@@ -76,11 +80,13 @@ export interface FunnelOverview {
   options: {
     networks: { id: string; title: string; members: number }[];
     cohorts: { id: string; label: string; n: number }[];
+    sources: { web: number; mcp: number };
   };
+  source: FunnelSource;
   generatedAt: string;
 }
 
-export interface FunnelStuckPerson { name: string; email: string; username: string | null; reachedAt: string | null; daysStuck: number | null }
+export interface FunnelStuckPerson { name: string; email: string; username: string | null; source: 'web' | 'mcp'; reachedAt: string | null; daysStuck: number | null }
 export interface FunnelUserHit { id: string; name: string; username: string | null; email: string }
 
 const query = (params: Record<string, string | null | undefined>) => {
@@ -91,12 +97,12 @@ const query = (params: Record<string, string | null | undefined>) => {
 
 export const createFunnelService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
   // Staff-only: step counts for a lens, plus the closer view of one step.
-  overview: (lens: FunnelLens, id: string | null, step: string | null) =>
-    api.get<FunnelOverview>(`/staff/funnel?${query({ lens, id, step })}`),
+  overview: (lens: FunnelLens, id: string | null, step: string | null, source: FunnelSource) =>
+    api.get<FunnelOverview>(`/staff/funnel?${query({ lens, id, step, source: source === 'all' ? null : source })}`),
 
   // Staff-only: everyone stuck at one step, with email, for a download.
-  stuck: async (lens: FunnelLens, id: string | null, step: string): Promise<FunnelStuckPerson[]> => {
-    const res = await api.get<{ people: FunnelStuckPerson[] }>(`/staff/funnel/stuck?${query({ lens, id, step })}`);
+  stuck: async (lens: FunnelLens, id: string | null, step: string, source: FunnelSource): Promise<FunnelStuckPerson[]> => {
+    const res = await api.get<{ people: FunnelStuckPerson[] }>(`/staff/funnel/stuck?${query({ lens, id, step, source: source === 'all' ? null : source })}`);
     return res.people || [];
   },
 

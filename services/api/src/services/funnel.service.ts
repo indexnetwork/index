@@ -1,4 +1,4 @@
-import { funnelDatabaseAdapter, type FunnelDatabaseAdapter, type FunnelPersonRow, type FunnelSeatRow } from '../adapters/funnel.database.adapter';
+import { funnelDatabaseAdapter, type FunnelDatabaseAdapter, type FunnelPersonRow, type FunnelSeatRow, type FunnelSource } from '../adapters/funnel.database.adapter';
 
 /**
  * The staff funnel: one row per step, and a closer view of any one step.
@@ -12,6 +12,10 @@ const DAY = 86_400_000;
 const SNAPSHOT_TTL_MS = 5 * 60_000;
 
 export type FunnelLens = 'all' | 'network' | 'cohort' | 'person';
+/** Everyone, or only people who arrived on the web or through an MCP agent. */
+export type FunnelSourceFilter = 'all' | FunnelSource;
+
+const SOURCE_LABEL: Record<FunnelSource, string> = { web: 'web arrivals', mcp: 'MCP arrivals' };
 
 type Milestone = (p: FunnelPersonRow) => Date | null;
 
@@ -62,19 +66,23 @@ export interface FunnelBar { label: string; n: number; note?: string }
 export interface FunnelPerson { id: string; name: string; username: string | null; detail: string; days: number | null }
 export interface FunnelNetworkRate { id: string; title: string; reached: number; next: number; rate: number }
 
-/** One week on a step's timeline. */
-export interface FunnelWeek {
-  /** Monday of the UTC week, YYYY-MM-DD. */
-  week: string;
-  /** First reached this step that week. */
+/** One day on a step's timeline. */
+export interface FunnelDay {
+  /** The UTC day, YYYY-MM-DD. */
+  day: string;
+  /** First reached this step that day. */
   n: number;
   /** Of those, how many have reached the next step by now. */
   next: number;
-  /** next / n, or null when the week has too few to say. */
+  /**
+   * Of everyone who reached this step in the 7 days up to and including this
+   * day, the share who have reached the next step by now. A single day is too
+   * few people to read; null when those 7 days hold too few.
+   */
   rate: number | null;
   /** Recent enough that more of them may still move on. */
   settling: boolean;
-  /** The current week, still in progress. */
+  /** Today, still in progress. */
   partial: boolean;
 }
 
@@ -83,7 +91,11 @@ export interface FunnelTimeline {
   nextLabel: string | null;
   /** Days within which three quarters of recent movers reached the next step. */
   settleDays: number | null;
-  weeks: FunnelWeek[];
+  /** Days in the rolling window behind each rate. */
+  rateWindow: number;
+  /** The fewest arrivals in that window for a rate to be shown. */
+  minBase: number;
+  days: FunnelDay[];
 }
 
 export interface FunnelView {
@@ -119,7 +131,10 @@ export interface FunnelOverview {
   options: {
     networks: { id: string; title: string; members: number }[];
     cohorts: { id: string; label: string; n: number }[];
+    /** How many people arrived each way, across all of Index. */
+    sources: Record<FunnelSource, number>;
   };
+  source: FunnelSourceFilter;
   generatedAt: string;
 }
 
@@ -185,9 +200,10 @@ const AGE_EDGES = [
   { label: 'over 4 weeks', max: Infinity },
 ];
 
-const WEEKS = 26;
-/** A week needs this many people before its rate is shown; fewer is noise. */
-const MIN_WEEK_BASE = 3;
+const TIMELINE_DAYS = 90;
+const RATE_WINDOW = 7;
+/** A rate needs this many arrivals in its window; fewer is noise. */
+const MIN_RATE_BASE = 3;
 /** How far back to look when judging how long moving on usually takes. */
 const RECENT_GAP_DAYS = 91;
 
@@ -197,22 +213,26 @@ function quantile(xs: number[], q: number): number | null {
   return s[Math.min(s.length - 1, Math.floor(q * s.length))];
 }
 
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+
 /**
- * Week by week: who first reached a step, and how many of them have reached
- * the next one since. A recent week is "settling" while it is younger than the
- * time three quarters of movers take, so a low recent rate isn't read as a drop.
+ * Day by day, over the last 90 days: who first reached a step, and how many of
+ * them have reached the next one since. The rate rolls over 7 days, because a
+ * single day holds a handful of people. A recent day is "settling" while it is
+ * younger than the time three quarters of movers take, so a low recent rate
+ * isn't read as a drop.
  */
 function timeline<T>(items: T[], at: (t: T) => Date | null, nextAt: ((t: T) => Date | null) | null, nextLabel: string | null, now: number): FunnelTimeline {
-  const cur = Date.parse(`${weekOf(new Date(now))}T00:00:00Z`);
-  const byWeek = new Map<string, { n: number; next: number }>();
+  const today = Date.parse(`${dayOf(new Date(now))}T00:00:00Z`);
+  const byDay = new Map<string, { n: number; next: number }>();
   const gaps: number[] = [];
-  let earliest = cur;
+  let earliest = today;
   for (const t of items) {
     const a = at(t);
     if (!a) continue;
-    const w = weekOf(a);
-    earliest = Math.min(earliest, Date.parse(`${w}T00:00:00Z`));
-    const e = byWeek.get(w) ?? { n: 0, next: 0 };
+    const d = dayOf(a);
+    earliest = Math.min(earliest, Date.parse(`${d}T00:00:00Z`));
+    const e = byDay.get(d) ?? { n: 0, next: 0 };
     e.n += 1;
     const b = nextAt?.(t);
     if (b) {
@@ -221,25 +241,33 @@ function timeline<T>(items: T[], at: (t: T) => Date | null, nextAt: ((t: T) => D
       const g = (b.getTime() - a.getTime()) / DAY;
       if (g >= 0 && now - a.getTime() < RECENT_GAP_DAYS * DAY) gaps.push(g);
     }
-    byWeek.set(w, e);
+    byDay.set(d, e);
   }
-  if (byWeek.size === 0) return { nextLabel, settleDays: null, weeks: [] };
+  const base = { nextLabel, rateWindow: RATE_WINDOW, minBase: MIN_RATE_BASE };
+  if (byDay.size === 0) return { ...base, settleDays: null, days: [] };
   const p75 = quantile(gaps, 0.75);
-  const settleDays = nextAt && p75 != null ? Math.min(28, Math.max(7, Math.ceil(p75))) : null;
-  const weeks: FunnelWeek[] = [];
-  for (let w = Math.max(earliest, cur - (WEEKS - 1) * 7 * DAY); w <= cur; w += 7 * DAY) {
-    const key = new Date(w).toISOString().slice(0, 10);
-    const e = byWeek.get(key) ?? { n: 0, next: 0 };
-    weeks.push({
-      week: key,
+  const settleDays = nextAt && p75 != null ? Math.min(28, Math.max(2, Math.ceil(p75))) : null;
+  const first = Math.max(earliest, today - (TIMELINE_DAYS - 1) * DAY);
+  const days: FunnelDay[] = [];
+  for (let t = first; t <= today; t += DAY) {
+    const key = dayOf(new Date(t));
+    const e = byDay.get(key) ?? { n: 0, next: 0 };
+    let wn = 0;
+    let wnext = 0;
+    for (let k = 0; k < RATE_WINDOW; k += 1) {
+      const w = byDay.get(dayOf(new Date(t - k * DAY)));
+      if (w) { wn += w.n; wnext += w.next; }
+    }
+    days.push({
+      day: key,
       n: e.n,
       next: e.next,
-      rate: nextAt && e.n >= MIN_WEEK_BASE ? e.next / e.n : null,
-      settling: Boolean(nextAt) && (w === cur || (settleDays != null && w + 7 * DAY + settleDays * DAY > now)),
-      partial: w === cur,
+      rate: nextAt && wn >= MIN_RATE_BASE ? wnext / wn : null,
+      settling: Boolean(nextAt) && (t === today || (settleDays != null && t + DAY + settleDays * DAY > now)),
+      partial: t === today,
     });
   }
-  return { nextLabel, settleDays, weeks };
+  return { ...base, settleDays, days };
 }
 
 /** Index of the last step each person reached, -1 if none (nested). */
@@ -282,7 +310,7 @@ export class FunnelService {
   }
 
   /** The funnel for one lens, and the closer view of one step. */
-  async overview(lens: FunnelLens, id: string | null, stepKey: string | null): Promise<FunnelOverview | { error: string; status: number }> {
+  async overview(lens: FunnelLens, id: string | null, stepKey: string | null, source: FunnelSourceFilter = 'all'): Promise<FunnelOverview | { error: string; status: number }> {
     const snap = await this.snapshot();
     const now = snap.at;
     const all = snap.rows.filter((r) => r.scope === 'all');
@@ -291,7 +319,9 @@ export class FunnelService {
     for (const p of all) cohortMap.set(weekOf(p.joinedAt), (cohortMap.get(weekOf(p.joinedAt)) ?? 0) + 1);
     const cohorts = [...cohortMap.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12)
       .map(([w, n]) => ({ id: w, label: weekLabel(w), n }));
-    const options = { networks: networks.filter((n) => n.members > 0), cohorts };
+    const sources = { web: all.filter((p) => p.source === 'web').length, mcp: all.filter((p) => p.source === 'mcp').length };
+    const options = { networks: networks.filter((n) => n.members > 0), cohorts, sources };
+    const bySource = (p: FunnelPersonRow) => source === 'all' || p.source === source;
     const generatedAt = new Date(now).toISOString();
 
     if (lens === 'person') {
@@ -299,7 +329,7 @@ export class FunnelService {
       const user = await this.db.user(id);
       if (!user) return { error: 'Person not found', status: 404 };
       const seats = await this.db.seatsFor(id);
-      return { ...this.personFunnel(seats, stepKey, now), lens, id, scopeLabel: user.name || user.email, options, generatedAt };
+      return { ...this.personFunnel(seats, stepKey, now), lens, id, scopeLabel: user.name || user.email, options, source: 'all', generatedAt };
     }
 
     let rows: FunnelPersonRow[];
@@ -316,9 +346,13 @@ export class FunnelService {
     } else {
       rows = all;
     }
+    if (source !== 'all') {
+      rows = rows.filter(bySource);
+      scopeLabel = lens === 'all' ? SOURCE_LABEL[source].replace(/^./, (ch) => ch.toUpperCase()) : `${scopeLabel} · ${SOURCE_LABEL[source]}`;
+    }
 
     const c = counts(rows);
-    const ref = lens === 'all' ? null : counts(all);
+    const ref = lens === 'all' && source === 'all' ? null : counts(all);
     const steps: FunnelStep[] = [
       ...PEOPLE_STEPS.map((s, i) => ({
         k: s.k, label: s.label, def: s.def, n: c[i],
@@ -330,22 +364,22 @@ export class FunnelService {
     ];
 
     const step = steps.some((s) => s.k === stepKey) ? stepKey! : this.weakestStep(steps);
-    const view = this.view(step, rows, lens === 'all' ? snap.rows : null, networks, now);
-    return { lens, id, scopeLabel, unit: 'people', steps, step, view, person: null, options, generatedAt };
+    const view = this.view(step, rows, lens === 'all' ? snap.rows.filter(bySource) : null, networks, now);
+    return { lens, id, scopeLabel, unit: 'people', steps, step, view, person: null, options, source, generatedAt };
   }
 
   /** People stuck at one step, with their email, for a staff download. */
-  async stuckList(lens: FunnelLens, id: string | null, stepKey: string) {
+  async stuckList(lens: FunnelLens, id: string | null, stepKey: string, source: FunnelSourceFilter = 'all') {
     const snap = await this.snapshot();
     const all = snap.rows.filter((r) => r.scope === 'all');
-    const rows = lens === 'network' ? snap.rows.filter((r) => r.scope === id)
+    const rows = (lens === 'network' ? snap.rows.filter((r) => r.scope === id)
       : lens === 'cohort' ? all.filter((p) => weekOf(p.joinedAt) === id)
-        : all;
+        : all).filter((p) => source === 'all' || p.source === source);
     const i = PEOPLE_STEPS.findIndex((s) => s.k === stepKey);
     if (i < 0 || i === PEOPLE_STEPS.length - 1) return [];
     const at = PEOPLE_STEPS[i].at;
     return rows.filter((p) => depth(p) === i).map((p) => ({
-      name: p.name, email: p.email, username: p.username,
+      name: p.name, email: p.email, username: p.username, source: p.source,
       reachedAt: at(p)?.toISOString() ?? null,
       daysStuck: at(p) ? daysSince(at(p)!, snap.at) : null,
     })).sort((a, b) => (a.daysStuck ?? 0) - (b.daysStuck ?? 0));

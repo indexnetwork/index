@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { APIError, useAuthenticatedAPI } from "@/lib/api";
-import { createFunnelService, type FunnelBar, type FunnelLens, type FunnelOverview, type FunnelStep, type FunnelUserHit } from "@/services/funnel";
+import { createFunnelService, type FunnelBar, type FunnelLens, type FunnelOverview, type FunnelSource, type FunnelStep, type FunnelUserHit } from "@/services/funnel";
 
 import { Timeline } from "./Timeline";
 
@@ -17,15 +17,21 @@ const LENSES: { l: FunnelLens; label: string }[] = [
   { l: "person", label: "a person" },
 ];
 
+const SOURCES: { s: FunnelSource; label: string; title: string }[] = [
+  { s: "all", label: "everyone", title: "Everyone, however they arrived" },
+  { s: "web", label: "web", title: "Joined on the web, with no agent connected in their first hour" },
+  { s: "mcp", label: "mcp", title: "An agent connected for them over MCP (or with an API key) within an hour of joining" },
+];
+
 const fmt = (n: number) => n.toLocaleString("en-US");
-/** Under this many weeks a timeline is one or two bars and says nothing. */
-const MIN_TIMELINE_WEEKS = 3;
+/** Under a week a timeline is a few bars and says nothing. */
+const MIN_TIMELINE_DAYS = 7;
 const pct = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 
 /** One sentence that says where to look first. */
 function insight(data: FunnelOverview): string | null {
   const steps = data.steps.filter((s) => s.recorded);
-  if (data.lens === "all" || data.lens === "person") {
+  if (!data.steps[0]?.ref) {
     let lo: FunnelStep | null = null;
     let prev: FunnelStep | null = null;
     for (let i = 1; i < steps.length; i += 1) {
@@ -45,7 +51,7 @@ function insight(data: FunnelOverview): string | null {
     const d = s.rate - s.ref.rate;
     if (d < gap) { gap = d; worst = s; prev = steps[i - 1]; }
   }
-  if (!worst || !prev || gap > -0.04) return `${data.scopeLabel} keeps up with all of Index at every step.`;
+  if (!worst || !prev || gap > -0.04) return `${data.scopeLabel}: as good as all of Index at every step.`;
   return `Biggest gap vs all of Index: "${prev.label}" → "${worst.label}", ${pct(worst.rate)} vs ${pct(worst.ref?.rate)}.`;
 }
 
@@ -89,6 +95,7 @@ export default function FunnelPage() {
   const lens = (LENSES.some((x) => x.l === params.get("lens")) ? params.get("lens") : "all") as FunnelLens;
   const id = params.get("id");
   const step = params.get("step");
+  const source = (SOURCES.some((x) => x.s === params.get("source")) ? params.get("source") : "all") as FunnelSource;
 
   const [data, setData] = useState<FunnelOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,14 +109,16 @@ export default function FunnelPage() {
     if (!isLoading && !isAuthenticated) navigate("/", { replace: true });
   }, [isAuthenticated, isLoading, navigate]);
 
-  const set = (next: { lens?: FunnelLens; id?: string | null; step?: string | null }) => {
+  const set = (next: { lens?: FunnelLens; id?: string | null; step?: string | null; source?: FunnelSource }) => {
     const p = new URLSearchParams();
     const l = next.lens ?? lens;
     const i = "id" in next ? next.id : id;
     const s = "step" in next ? next.step : step;
+    const src = next.source ?? source;
     if (l !== "all") p.set("lens", l);
     if (i && l !== "all") p.set("id", i);
     if (s) p.set("step", s);
+    if (src !== "all" && l !== "person") p.set("source", src);
     setParams(p);
   };
 
@@ -126,7 +135,7 @@ export default function FunnelPage() {
     let active = true;
     setLoading(true);
     setError(null);
-    (pickFirst ? service.overview("all", null, null) : service.overview(lens, id, step))
+    (pickFirst ? service.overview("all", null, null, "all") : service.overview(lens, id, step, source))
       .then((res) => { if (active) setData(res); })
       .catch((err) => {
         if (!active) return;
@@ -136,7 +145,7 @@ export default function FunnelPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, service, lens, id, step, Boolean(data)]);
+  }, [isAuthenticated, service, lens, id, step, source, Boolean(data)]);
 
   useEffect(() => {
     if (lens !== "person" || q.trim().length < 2) return;
@@ -147,7 +156,7 @@ export default function FunnelPage() {
   }, [lens, q, service]);
 
   const shownHits = lens === "person" && q.trim().length >= 2 ? hits : [];
-  const shown = data && data.lens === lens && (lens === "all" || data.id === id) ? data : null;
+  const shown = data && data.lens === lens && (lens === "all" || data.id === id) && (lens === "person" || data.source === source) ? data : null;
   const line = shown ? insight(shown) : null;
   const top = shown?.steps[0]?.n || 1;
 
@@ -155,7 +164,7 @@ export default function FunnelPage() {
     if (!shown?.view) return;
     setDownloading(true);
     try {
-      const people = await service.stuck(lens, id, shown.view.k);
+      const people = await service.stuck(lens, id, shown.view.k, source);
       downloadCsv(`index-funnel-${shown.scopeLabel.replace(/\W+/g, "-").toLowerCase()}-${shown.view.k}.csv`, people as unknown as Record<string, unknown>[]);
     } finally {
       setDownloading(false);
@@ -205,6 +214,19 @@ export default function FunnelPage() {
                 <span className="fn-spacer" />
                 <span className="fn-muted fn-small">{loading ? "loading…" : shown ? `all time · as of ${new Date(shown.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
               </div>
+              {lens !== "person" && (
+                <div className="fn-lensbar">
+                  <span className="fn-label">came from</span>
+                  <div className="fn-pills" role="group" aria-label="Source">
+                    {SOURCES.map((x) => (
+                      <button key={x.s} type="button" className="fn-pill" aria-pressed={source === x.s} title={x.title}
+                        onClick={() => set({ source: x.s, step: null })}>
+                        {x.label}{x.s !== "all" && data ? ` · ${fmt(data.options.sources[x.s])}` : ""}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {error && <p className="fn-error">{error}</p>}
               {lens === "person" && !id && <p className="fn-muted">Find a person to see how far each of their matches got.</p>}
@@ -250,7 +272,7 @@ export default function FunnelPage() {
                         <div className="fn-kpi"><b>{pct(shown.person.rate)}</b><span>from the step before</span></div>
                         <div className="fn-kpi"><b>{fmt(shown.person.stuckN)}</b><span>{shown.person.k === "talked" ? "talked" : "went no further"}</span></div>
                       </div>
-                      {shown.person.timeline && shown.person.timeline.weeks.length >= MIN_TIMELINE_WEEKS && (
+                      {shown.person.timeline && shown.person.timeline.days.length >= MIN_TIMELINE_DAYS && (
                         <div className="fn-block"><h3>over time</h3><Timeline t={shown.person.timeline} unit="matches" /></div>
                       )}
                       {shown.person.breakdown.length > 0 && (
@@ -301,7 +323,7 @@ function StepView({ view, lens, onFocus, onDownload, downloading }: {
         </div>
       )}
 
-      {view.timeline && view.timeline.weeks.length >= MIN_TIMELINE_WEEKS && (
+      {view.timeline && view.timeline.days.length >= MIN_TIMELINE_DAYS && (
         <div className="fn-block"><h3>over time</h3><Timeline t={view.timeline} unit="people" /></div>
       )}
 

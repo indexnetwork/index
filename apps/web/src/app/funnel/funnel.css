@@ -23,6 +23,7 @@
 
 .fn-lensbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
 .fn-lensbar .fn-label { margin: 0; }
+.fn-lensbar + .fn-lensbar { margin-top: -6px; }
 .fn-pills { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .fn-pill { all: unset; cursor: pointer; font-size: 13px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--fn-line); color: var(--fn-muted); }
 .fn-pill[aria-pressed="true"] { color: var(--fn-ink); border-color: var(--fn-ink); }
@@ -89,9 +90,9 @@
 .fn-open { all: unset; cursor: pointer; font-family: var(--wb-code, "IBM Plex Mono", monospace); font-size: 12px; color: var(--fn-ink); white-space: nowrap; }
 .fn-open:hover { text-decoration: underline; }
 
-/* Step timeline: two charts on one week axis. Bars and the line are the one
-   series blue; hollow points and the dashed line are weeks still settling;
-   the current week's bar is outlined because it is only part of a week. */
+/* Step timeline: two charts on one day axis. Bars and the line are the one
+   series blue; the dashed line is days still settling; today's bar is
+   outlined because the day isn't over. */
 .fn-tl { position: relative; margin-top: 4px; }
 .fn-tl-title { font-size: 12px; color: var(--fn-muted); margin: 10px 0 4px 36px; }
 .fn-tl-title:first-child { margin-top: 0; }
@@ -105,7 +106,7 @@
 .fn-tl-cols, .fn-tl-hits, .fn-tl-months { display: grid; }
 .fn-tl-cols { position: absolute; inset: 0; }
 .fn-tl-col { position: relative; display: flex; justify-content: center; align-items: flex-end; }
-.fn-tl-col b { display: block; width: min(22px, 64%); background: var(--fn-bar); border-radius: 4px 4px 0 0; }
+.fn-tl-col b { display: block; width: max(1px, min(22px, calc(100% - 2px))); background: var(--fn-bar); border-radius: 2px 2px 0 0; }
 .fn-tl-col b.is-partial { background: color-mix(in srgb, var(--fn-bar) 30%, transparent); box-shadow: inset 0 0 0 1px var(--fn-bar); }
 .fn-tl-hits { position: absolute; inset: -4px 0; z-index: 2; }
 .fn-tl-band { position: absolute; top: 0; bottom: 0; background: var(--fn-soft); }
@@ -115,7 +116,7 @@
 .fn-tl-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--fn-bar); box-shadow: 0 0 0 2px #fff; transform: translate(-50%, 50%); }
 .fn-tl-dot.is-settling { background: #fff; box-shadow: inset 0 0 0 2px var(--fn-bar), 0 0 0 2px #fff; }
 .fn-tl-months { flex: 1; min-width: 0; font-size: 10.5px; color: var(--fn-muted); padding-top: 4px; }
-.fn-tl-months span { white-space: nowrap; overflow: visible; }
+.fn-tl-months span { white-space: nowrap; overflow: visible; min-width: 0; }
 .fn-tl-tip { position: absolute; top: 16px; z-index: 3; pointer-events: none; display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; background: #fff; border: 1px solid var(--fn-line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.08); font-size: 12px; white-space: nowrap; transform: translateX(8px); }
 .fn-tl-tip.is-right { transform: translateX(calc(-100% - 8px)); }
 .fn-tl-tip span { color: var(--fn-muted); font-variant-numeric: tabular-nums; }
