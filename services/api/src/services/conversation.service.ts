@@ -473,7 +473,14 @@ export class ConversationService {
     } catch (error) {
       logger.warn('Question group answer failed', { userId, questionId, error: error instanceof Error ? error.message : String(error) });
     }
-    await this.groupNewQuestions(userId, { decide: false });
+    const shown = await this.groupNewQuestions(userId, { decide: false });
+    if (shown) {
+      for (const { lead } of shown) {
+        await publishPendingQuestionEvent(userId, lead.intentId, {
+          id: lead.questionId, question: lead.text, options: lead.options, scope: lead.scope, matches: lead.matches,
+        });
+      }
+    }
   }
 
   /**
