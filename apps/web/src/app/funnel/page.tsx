@@ -1,27 +1,49 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Stage, Window } from "@/components/workbench/Workbench";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { APIError, useAuthenticatedAPI } from "@/lib/api";
-import { createFunnelService, type FunnelBar, type FunnelLens, type FunnelOverview, type FunnelSource, type FunnelStep, type FunnelUserHit } from "@/services/funnel";
+import { createFunnelService, type FunnelBar, type FunnelFilters, type FunnelOverview, type FunnelSource, type FunnelStep } from "@/services/funnel";
 
+import { joinWindow, type FilterState, type FunnelRange } from "./filter-state";
+import { FilterBar } from "./Filters";
 import { Timeline } from "./Timeline";
 
 import "./funnel.css";
 
-const LENSES: { l: FunnelLens; label: string }[] = [
-  { l: "all", label: "all of index" },
-  { l: "network", label: "a network" },
-  { l: "cohort", label: "a join week" },
-  { l: "person", label: "a person" },
-];
+const RANGES: FunnelRange[] = ["all", "7d", "30d", "90d", "custom"];
+const SOURCE_KEYS: FunnelSource[] = ["all", "web", "mcp"];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-const SOURCES: { s: FunnelSource; label: string; title: string }[] = [
-  { s: "all", label: "everyone", title: "Everyone, however they arrived" },
-  { s: "web", label: "web", title: "Joined on the web, with no agent connected in their first hour" },
-  { s: "mcp", label: "mcp", title: "An agent connected for them over MCP (or with an API key) within an hour of joining" },
-];
+/** Filters live in the URL, so a view can be shared or bookmarked. */
+function readFilters(params: URLSearchParams): FilterState {
+  const range = params.get("range") as FunnelRange | null;
+  const source = params.get("source") as FunnelSource | null;
+  const date = (k: string) => (DATE.test(params.get(k) ?? "") ? params.get(k) : null);
+  return {
+    range: range && RANGES.includes(range) ? range : "all",
+    from: date("from"),
+    to: date("to"),
+    network: params.get("network") || null,
+    source: source && SOURCE_KEYS.includes(source) ? source : "all",
+    person: params.get("person") || null,
+  };
+}
+
+function writeFilters(f: FilterState, step: string | null): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.person) p.set("person", f.person);
+  else {
+    if (f.range !== "all") p.set("range", f.range);
+    if (f.range === "custom" && f.from) p.set("from", f.from);
+    if (f.range === "custom" && f.to) p.set("to", f.to);
+    if (f.network) p.set("network", f.network);
+    if (f.source !== "all") p.set("source", f.source);
+  }
+  if (step) p.set("step", step);
+  return p;
+}
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 /** Under a week a timeline is a few bars and says nothing. */
@@ -92,71 +114,46 @@ export default function FunnelPage() {
   const api = useAuthenticatedAPI();
   const service = useMemo(() => createFunnelService(api), [api]);
   const [params, setParams] = useSearchParams();
-  const lens = (LENSES.some((x) => x.l === params.get("lens")) ? params.get("lens") : "all") as FunnelLens;
-  const id = params.get("id");
+  const filters = readFilters(params);
   const step = params.get("step");
-  const source = (SOURCES.some((x) => x.s === params.get("source")) ? params.get("source") : "all") as FunnelSource;
+  const { from, to } = joinWindow(filters);
+  const query: FunnelFilters = { network: filters.network, from, to, source: filters.source, person: filters.person };
+  const key = JSON.stringify([query, step]);
 
-  const [data, setData] = useState<FunnelOverview | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; data: FunnelOverview } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [q, setQ] = useState("");
-  const [hits, setHits] = useState<FunnelUserHit[]>([]);
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) navigate("/", { replace: true });
   }, [isAuthenticated, isLoading, navigate]);
 
-  const set = (next: { lens?: FunnelLens; id?: string | null; step?: string | null; source?: FunnelSource }) => {
-    const p = new URLSearchParams();
-    const l = next.lens ?? lens;
-    const i = "id" in next ? next.id : id;
-    const s = "step" in next ? next.step : step;
-    const src = next.source ?? source;
-    if (l !== "all") p.set("lens", l);
-    if (i && l !== "all") p.set("id", i);
-    if (s) p.set("step", s);
-    if (src !== "all" && l !== "person") p.set("source", src);
-    setParams(p);
+  /** Change filters (which resets the step) or just the step. */
+  const update = (next: Partial<FilterState> & { step?: string | null }) => {
+    const { step: nextStep, ...rest } = next;
+    const changed = Object.keys(rest).length > 0;
+    setParams(writeFilters({ ...filters, ...rest }, changed ? null : nextStep ?? step));
   };
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    // A network or week with none picked yet opens on the first one; a person waits for a search.
-    const pickFirst = lens !== "all" && !id;
-    if (pickFirst && lens === "person") return;
-    if (pickFirst && data) {
-      const first = lens === "network" ? data.options.networks[0]?.id : data.options.cohorts[0]?.id;
-      if (first) set({ id: first, step: null });
-      return;
-    }
     let active = true;
-    setLoading(true);
-    setError(null);
-    (pickFirst ? service.overview("all", null, null, "all") : service.overview(lens, id, step, source))
-      .then((res) => { if (active) setData(res); })
+    const [q, s] = JSON.parse(key) as [FunnelFilters, string | null];
+    service.overview(q, s)
+      .then((res) => { if (active) { setLoaded({ key, data: res }); setError(null); } })
       .catch((err) => {
         if (!active) return;
         if (err instanceof APIError && err.status === 403) setForbidden(true);
         else setError(err instanceof Error ? err.message : "Couldn't load the funnel");
-      })
-      .finally(() => { if (active) setLoading(false); });
+      });
     return () => { active = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, service, lens, id, step, source, Boolean(data)]);
+  }, [isAuthenticated, service, key]);
 
-  useEffect(() => {
-    if (lens !== "person" || q.trim().length < 2) return;
-    const t = setTimeout(() => {
-      service.searchPeople(q).then(setHits).catch(() => setHits([]));
-    }, 200);
-    return () => clearTimeout(t);
-  }, [lens, q, service]);
-
-  const shownHits = lens === "person" && q.trim().length >= 2 ? hits : [];
-  const shown = data && data.lens === lens && (lens === "all" || data.id === id) && (lens === "person" || data.source === source) ? data : null;
+  const searchPeople = useCallback((q: string) => service.searchPeople(q), [service]);
+  const data = loaded?.data ?? null;
+  const shown = loaded?.key === key ? loaded.data : null;
+  const loading = !shown && !error && !forbidden;
   const line = shown ? insight(shown) : null;
   const top = shown?.steps[0]?.n || 1;
 
@@ -164,7 +161,7 @@ export default function FunnelPage() {
     if (!shown?.view) return;
     setDownloading(true);
     try {
-      const people = await service.stuck(lens, id, shown.view.k, source);
+      const people = await service.stuck(query, shown.view.k);
       downloadCsv(`index-funnel-${shown.scopeLabel.replace(/\W+/g, "-").toLowerCase()}-${shown.view.k}.csv`, people as unknown as Record<string, unknown>[]);
     } finally {
       setDownloading(false);
@@ -179,57 +176,21 @@ export default function FunnelPage() {
             <p className="fn-muted">The funnel is for Index staff.</p>
           ) : (
             <>
-              <div className="fn-lensbar">
-                <span className="fn-label">whose funnel</span>
-                <div className="fn-pills" role="group" aria-label="Lens">
-                  {LENSES.map((x) => (
-                    <button key={x.l} type="button" className="fn-pill" aria-pressed={lens === x.l}
-                      onClick={() => set({ lens: x.l, id: null, step: null })}>{x.label}</button>
-                  ))}
-                </div>
-                {lens === "network" && data && (
-                  <select className="fn-select" value={id ?? ""} onChange={(e) => set({ id: e.target.value, step: null })}>
-                    {data.options.networks.map((n) => <option key={n.id} value={n.id}>{n.title} · {fmt(n.members)}</option>)}
-                  </select>
-                )}
-                {lens === "cohort" && data && (
-                  <select className="fn-select" value={id ?? ""} onChange={(e) => set({ id: e.target.value, step: null })}>
-                    {data.options.cohorts.map((c) => <option key={c.id} value={c.id}>{c.label} · {fmt(c.n)}</option>)}
-                  </select>
-                )}
-                {lens === "person" && (
-                  <div className="fn-search">
-                    <input className="fn-input" placeholder={shown ? shown.scopeLabel : "find a person"} value={q} onChange={(e) => setQ(e.target.value)} />
-                    {shownHits.length > 0 && (
-                      <ul className="fn-hits">
-                        {shownHits.map((h) => (
-                          <li key={h.id}><button type="button" onClick={() => { set({ id: h.id, step: null }); setQ(""); setHits([]); }}>
-                            {h.name || h.email} <span className="fn-muted">{h.email}</span>
-                          </button></li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-                <span className="fn-spacer" />
-                <span className="fn-muted fn-small">{loading ? "loading…" : shown ? `all time · as of ${new Date(shown.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
-              </div>
-              {lens !== "person" && (
-                <div className="fn-lensbar">
-                  <span className="fn-label">came from</span>
-                  <div className="fn-pills" role="group" aria-label="Source">
-                    {SOURCES.map((x) => (
-                      <button key={x.s} type="button" className="fn-pill" aria-pressed={source === x.s} title={x.title}
-                        onClick={() => set({ source: x.s, step: null })}>
-                        {x.label}{x.s !== "all" && data ? ` · ${fmt(data.options.sources[x.s])}` : ""}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <FilterBar value={filters} onChange={update} networks={data?.options.networks ?? []}
+                sources={data?.options.sources ?? null} personName={filters.person && data?.filters.person === filters.person ? data.scopeLabel : null}
+                searchPeople={searchPeople} />
+              <p className="fn-scope">
+                {shown ? (
+                  <>
+                    <b>{fmt(shown.steps[0]?.n ?? 0)}</b> {shown.unit === "people" ? (shown.steps[0]?.n === 1 ? "person" : "people") : "matches"}
+                    {" · "}{shown.scopeLabel}
+                    <span className="fn-muted"> · as of {new Date(shown.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  </>
+                ) : loading ? <span className="fn-muted">loading…</span> : null}
+              </p>
 
               {error && <p className="fn-error">{error}</p>}
-              {lens === "person" && !id && <p className="fn-muted">Find a person to see how far each of their matches got.</p>}
+              {shown && shown.steps[0]?.n === 0 && <p className="fn-muted">Nobody matches these filters.</p>}
 
               {shown && (
                 <>
@@ -242,7 +203,7 @@ export default function FunnelPage() {
                       return (
                         <button key={s.k} type="button" role="tab" aria-selected={shown.step === s.k}
                           className={s.recorded ? "fn-step" : "fn-step fn-step-off"} title={s.def}
-                          onClick={() => set({ step: s.k })}>
+                          onClick={() => update({ step: s.k })}>
                           <span className="fn-step-name">{s.label}</span>
                           <span className="fn-step-col">
                             {s.recorded ? <span className="fn-step-bar" style={{ height: h }} /> : <span className="fn-step-ghost" />}
@@ -263,7 +224,7 @@ export default function FunnelPage() {
                     <span>% = share who made it from the step before</span>
                   </div>
 
-                  {shown.view && <StepView view={shown.view} lens={lens} onFocus={(nid) => set({ lens: "network", id: nid })} onDownload={download} downloading={downloading} />}
+                  {shown.view && <StepView view={shown.view} showNetworks={!filters.network} onFocus={(nid) => update({ network: nid })} onDownload={download} downloading={downloading} />}
                   {shown.person && (
                     <section className="fn-view">
                       <header className="fn-view-head"><h2>{shown.person.label}</h2><span className="fn-muted">{shown.person.def} · {shown.scopeLabel}</span></header>
@@ -302,9 +263,9 @@ export default function FunnelPage() {
   );
 }
 
-function StepView({ view, lens, onFocus, onDownload, downloading }: {
+function StepView({ view, showNetworks, onFocus, onDownload, downloading }: {
   view: NonNullable<FunnelOverview["view"]>;
-  lens: FunnelLens;
+  showNetworks: boolean;
   onFocus: (networkId: string) => void;
   onDownload: () => void;
   downloading: boolean;
@@ -353,7 +314,7 @@ function StepView({ view, lens, onFocus, onDownload, downloading }: {
         </div>
       )}
 
-      {lens === "all" && view.networks && view.networks.length > 0 && (
+      {showNetworks && view.networks && view.networks.length > 0 && (
         <div className="fn-block">
           <h3>networks, fewest moving on first</h3>
           <ul className="fn-list">

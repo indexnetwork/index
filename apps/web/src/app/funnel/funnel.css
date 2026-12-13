@@ -21,18 +21,50 @@
 .fn-label { color: var(--fn-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 6px; }
 .fn-spacer { flex: 1; }
 
-.fn-lensbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
-.fn-lensbar .fn-label { margin: 0; }
-.fn-lensbar + .fn-lensbar { margin-top: -6px; }
-.fn-pills { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-.fn-pill { all: unset; cursor: pointer; font-size: 13px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--fn-line); color: var(--fn-muted); }
-.fn-pill[aria-pressed="true"] { color: var(--fn-ink); border-color: var(--fn-ink); }
-.fn-select, .fn-input { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--fn-line); border-radius: 8px; background: #fff; color: var(--fn-ink); }
-.fn-input { width: 220px; }
-.fn-search { position: relative; }
-.fn-hits { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 300px; list-style: none; margin: 0; padding: 4px; background: #fff; border: 1px solid var(--fn-line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.08); }
-.fn-hits button { all: unset; cursor: pointer; display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px; font-size: 13px; }
-.fn-hits button:hover { background: var(--fn-soft); }
+
+/* Filter bar: one panel, one field per filter. A field shows its name over
+   its value; a field that narrows the funnel turns white with an ink edge and
+   gets its own ×, so what is filtered is readable at a glance. */
+.fn-filters { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; padding: 6px; margin-bottom: 8px; background: var(--fn-soft); border: 1px solid var(--fn-line); border-radius: 14px; }
+.fn-f { position: relative; display: flex; align-items: stretch; border-radius: 10px; border: 1px solid transparent; }
+.fn-f:hover:not([data-disabled]) { background: #fff; }
+.fn-f[data-active="true"] { background: #fff; border-color: var(--fn-ink); }
+.fn-f[data-open="true"] { background: #fff; border-color: var(--fn-line); box-shadow: 0 1px 0 var(--fn-line); }
+.fn-f[data-disabled] { opacity: .45; }
+.fn-f-btn { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 6px 12px 7px; min-width: 92px; }
+.fn-f-btn:disabled { cursor: default; }
+.fn-f-btn:focus-visible, .fn-seg button:focus-visible, .fn-f-clear:focus-visible { outline: 2px solid var(--fn-bar); outline-offset: 1px; border-radius: 8px; }
+.fn-f-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--fn-muted); }
+.fn-f-value { font-size: 13.5px; font-weight: 500; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.fn-f-value i { font-style: normal; font-size: 10px; color: var(--fn-muted); margin-left: 6px; }
+.fn-f-clear { all: unset; cursor: pointer; align-self: center; margin: 0 8px 0 -4px; width: 18px; height: 18px; line-height: 17px; text-align: center; border-radius: 50%; font-size: 13px; color: var(--fn-muted); }
+.fn-f-clear:hover { background: var(--fn-soft); color: var(--fn-ink); }
+.fn-f-panel { position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; min-width: 260px; max-width: 360px; padding: 6px; background: #fff; border: 1px solid var(--fn-line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.10); }
+.fn-spacer ~ .fn-f .fn-f-panel { left: auto; right: 0; }
+.fn-f-list { list-style: none; margin: 0; padding: 0; }
+.fn-f-scroll { max-height: 280px; overflow-y: auto; }
+.fn-f-list button { all: unset; cursor: pointer; box-sizing: border-box; display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 9px; border-radius: 7px; font-size: 13px; }
+.fn-f-list button:hover { background: var(--fn-soft); }
+.fn-f-list button[aria-pressed="true"] { font-weight: 600; }
+.fn-f-list button[aria-pressed="true"]::before { content: "✓"; margin-right: -4px; color: var(--fn-bar); order: 2; }
+.fn-f-list em { font-style: normal; color: var(--fn-muted); font-variant-numeric: tabular-nums; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.fn-f-hint { color: var(--fn-muted); font-size: 12px; padding: 6px 9px; }
+.fn-f-search { box-sizing: border-box; width: 100%; font: inherit; font-size: 13px; padding: 6px 9px; margin-bottom: 4px; border: 1px solid var(--fn-line); border-radius: 8px; }
+.fn-f-custom { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; margin-top: 6px; padding: 8px 9px 4px; border-top: 1px solid var(--fn-line); }
+.fn-f-custom .fn-f-hint { padding: 0; }
+.fn-f-custom input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--fn-line); border-radius: 7px; }
+.fn-f-custom .fn-do { grid-column: 2; justify-self: end; }
+.fn-f-seg { flex-direction: column; gap: 3px; padding: 6px 8px 6px 12px; }
+.fn-f-seg:hover:not([data-disabled]) { background: transparent; }
+.fn-seg { display: inline-flex; padding: 2px; gap: 2px; background: #fff; border: 1px solid var(--fn-line); border-radius: 8px; }
+.fn-seg button { all: unset; cursor: pointer; font-size: 12.5px; padding: 2px 9px; border-radius: 6px; color: var(--fn-muted); white-space: nowrap; }
+.fn-seg button:disabled { cursor: default; }
+.fn-seg button[aria-pressed="true"] { background: var(--fn-ink); color: #fff; }
+.fn-seg button em { font-style: normal; margin-left: 5px; opacity: .7; font-variant-numeric: tabular-nums; }
+.fn-f-reset { all: unset; cursor: pointer; align-self: center; padding: 0 8px; font-family: var(--wb-code, "IBM Plex Mono", monospace); font-size: 12px; color: var(--fn-ink); }
+.fn-f-reset:hover { text-decoration: underline; }
+.fn-scope { margin: 0 2px 14px; font-size: 13px; }
+.fn-scope b { font-variant-numeric: tabular-nums; }
 
 .fn-insight { border-left: 2px solid var(--fn-accent); padding: 1px 0 1px 10px; margin: 0 0 14px; font-size: 13.5px; }
 

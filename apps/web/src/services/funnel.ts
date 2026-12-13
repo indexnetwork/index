@@ -1,7 +1,16 @@
 import { useAuthenticatedAPI } from '../lib/api';
 
-export type FunnelLens = 'all' | 'network' | 'cohort' | 'person';
 export type FunnelSource = 'all' | 'web' | 'mcp';
+
+/** What the funnel is narrowed to; they combine. `from`/`to` are join dates, YYYY-MM-DD. */
+export interface FunnelFilters {
+  network: string | null;
+  from: string | null;
+  to: string | null;
+  source: FunnelSource;
+  /** One person's matches instead of everyone; the other filters don't apply. */
+  person: string | null;
+}
 
 export interface FunnelStep {
   k: string;
@@ -69,8 +78,7 @@ export interface FunnelPersonView {
 }
 
 export interface FunnelOverview {
-  lens: FunnelLens;
-  id: string | null;
+  filters: FunnelFilters;
   scopeLabel: string;
   unit: 'people' | 'matches';
   steps: FunnelStep[];
@@ -79,14 +87,12 @@ export interface FunnelOverview {
   person: FunnelPersonView | null;
   options: {
     networks: { id: string; title: string; members: number }[];
-    cohorts: { id: string; label: string; n: number }[];
     sources: { web: number; mcp: number };
   };
-  source: FunnelSource;
   generatedAt: string;
 }
 
-export interface FunnelStuckPerson { name: string; email: string; username: string | null; source: 'web' | 'mcp'; reachedAt: string | null; daysStuck: number | null }
+export interface FunnelStuckPerson { name: string; email: string; username: string | null; source: 'web' | 'mcp'; joinedAt: string; reachedAt: string | null; daysStuck: number | null }
 export interface FunnelUserHit { id: string; name: string; username: string | null; email: string }
 
 const query = (params: Record<string, string | null | undefined>) => {
@@ -95,18 +101,21 @@ const query = (params: Record<string, string | null | undefined>) => {
   return q.toString();
 };
 
-export const createFunnelService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
-  // Staff-only: step counts for a lens, plus the closer view of one step.
-  overview: (lens: FunnelLens, id: string | null, step: string | null, source: FunnelSource) =>
-    api.get<FunnelOverview>(`/staff/funnel?${query({ lens, id, step, source: source === 'all' ? null : source })}`),
+const filterQuery = (f: FunnelFilters, step: string | null) =>
+  query({ network: f.network, from: f.from, to: f.to, source: f.source === 'all' ? null : f.source, person: f.person, step });
 
-  // Staff-only: everyone stuck at one step, with email, for a download.
-  stuck: async (lens: FunnelLens, id: string | null, step: string, source: FunnelSource): Promise<FunnelStuckPerson[]> => {
-    const res = await api.get<{ people: FunnelStuckPerson[] }>(`/staff/funnel/stuck?${query({ lens, id, step, source: source === 'all' ? null : source })}`);
+export const createFunnelService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
+  // Staff-only: step counts under the filters, plus the closer view of one step.
+  overview: (filters: FunnelFilters, step: string | null) =>
+    api.get<FunnelOverview>(`/staff/funnel?${filterQuery(filters, step)}`),
+
+  // Staff-only: everyone stuck at one step under the filters, with email, for a download.
+  stuck: async (filters: FunnelFilters, step: string): Promise<FunnelStuckPerson[]> => {
+    const res = await api.get<{ people: FunnelStuckPerson[] }>(`/staff/funnel/stuck?${filterQuery(filters, step)}`);
     return res.people || [];
   },
 
-  // Staff-only: find a person for the person lens.
+  // Staff-only: find a person for the person filter.
   searchPeople: async (q: string): Promise<FunnelUserHit[]> => {
     const res = await api.get<{ people: FunnelUserHit[] }>(`/staff/funnel/people?${query({ q })}`);
     return res.people || [];
