@@ -57,8 +57,7 @@ Index is connected as an MCP server. When the person asks to turn on their
 Index brief, follow the index-brief skill: create the webhook-triggered
 "Index events" routine with a sender-supplied Stripe-style `webhook-signature`
 secret and register it with `subscribe_events`, create the 08:00 "Index morning
-brief" routine, remove any older scheduled "Index questions" routine, and keep
-`~/.index/brief.json`. Ignore `type: "verification"` webhook payloads silently.
+brief" routine, and keep `~/.index/brief.json`. Ignore `type: "verification"` webhook payloads silently.
 Do not register a negotiator. Put each waiting question to them as a choice
 prompt, and save their answer with `principal_send_message` and that
 `questionId`. Accept or pass only after they say so.

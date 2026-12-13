@@ -14,7 +14,7 @@ The hosted Index agent keeps negotiating. This does not register a negotiator, d
 {"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}}
 ```
 
-`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once. If only `intros` is missing, add it empty and keep the rest.
+`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
 
 ## Setup
 
@@ -27,13 +27,10 @@ When the owner asks to turn on the Index brief:
      1. Create or reuse a webhook-triggered routine named "Index events". Its prompt is: run the Event delivery section.
      2. Generate a random secret (at least 32 characters, e.g. 32 random bytes in hex or base64). Never print the secret in chat.
      3. Configure "Index events" to verify Stripe-style signatures in the `webhook-signature` header using that sender-supplied secret. Delete any temp file used to pass the secret.
-     4. Read the routine's webhook URL and call `subscribe_events` with `url` and `secret`. (Index sends one `type: "verification"` POST to verify the secret, then subscribes to `opportunity.new`, `question.pending`, `introduction.status`, and `introduction.report` for as long as the OAuth grant stays live.)
-     5. If an older scheduled "Index questions" routine exists, delete it.
-     6. If webhook routines or `subscribe_events` are unavailable, fall back to a scheduled routine named "Index questions" at 11:00, 14:00, 17:00, and 20:00 (nothing overnight) running the Question check section.
+     4. Read the routine's webhook URL and call `subscribe_events` with `url` and `secret`.
    - **"Index morning brief"** (scheduled every day at 08:00): its prompt is: run the Daily brief section.
-4. If a listener from an earlier version is still running, stop that process. Do not start it again.
-5. Run the Daily brief once now. Routines wait for their next trigger.
-6. Tell the owner Index is on: new matches, agent questions, and introduction updates arrive right away through the webhook routine (bursts are grouped into one message), and one calm morning brief runs at 08:00 — nothing is posted when nothing changed. To pause, they ask to disable the routines. To turn it off, they ask to call `unsubscribe_events` for the webhook URL, delete the routines, and remove `~/.index/brief.json`.
+4. Run the Daily brief once now. Routines wait for their next trigger.
+5. Tell the owner Index is on in one or two plain sentences (no webhook, signature, event-name, or file-path jargon): new matches, questions, and introduction updates arrive right away, and a morning brief runs at 08:00 only when something changed.
 
 ## Event delivery
 
@@ -74,12 +71,6 @@ When you post:
 - Questions: due waiting questions from `get_intent_conversation`, at most 3. Each one is a choice prompt built from `prompt`, `options`, and `allowFreeText`, never inline in the brief. Record each asked questionId in `asked`.
 
 Then set `lastBriefAt` to now.
-
-## Question check (fallback only, when webhook routines are unavailable)
-
-Read `get_intent_conversation` with no intentId. Do not call the other tools.
-
-A question is due when it is still waiting and `asked` has no time for it in the last 24 hours. Post nothing when none are due. When some are due, put them in one message, each as a choice prompt from `prompt`, `options`, and `allowFreeText`, and record them in `asked`. Leave `lastBriefAt` and `shown` unchanged.
 
 ## Shared behavior
 
