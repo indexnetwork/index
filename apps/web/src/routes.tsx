@@ -189,6 +189,11 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/networks", () => import("@/app/networks/page")),
       },
       {
+        // Staff only: the API refuses everyone else.
+        path: "/funnel",
+        lazy: lazyRoute("/funnel", () => import("@/app/funnel/page")),
+      },
+      {
         path: "/networks/contacts",
         lazy: lazyRoute("/networks/contacts", () => import("@/app/networks/contacts/page")),
       },

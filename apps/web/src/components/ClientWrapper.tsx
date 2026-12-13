@@ -16,7 +16,7 @@ import { rememberAfterFirstRun } from "@/lib/after-first-run";
 import AppFrame from "@/components/intents-home/AppFrame";
 import { IntentsDataProvider } from "@/contexts/IntentsDataContext";
 
-const appRoutes = ['/', '/i', '/intents', '/u', '/networks', '/chat', '/negotiations', '/settings', '/profile', '/agents', '/onboarding', '/introduce'];
+const appRoutes = ['/', '/i', '/intents', '/u', '/networks', '/chat', '/negotiations', '/settings', '/profile', '/agents', '/onboarding', '/introduce', '/funnel'];
 // /l is the chrome-free web invite join.
 const bareRoutes = ['/', '/l', '/login', '/download', '/found-in-translation', '/protocol', '/blog', '/about', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/mcp'];
 
