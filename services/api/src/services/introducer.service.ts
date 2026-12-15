@@ -10,7 +10,7 @@ import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/c
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
 import { findSeatAvatar } from '../lib/introducer/avatar';
-import { researchPerson } from '../lib/introducer/research';
+import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
 import { appendClientOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import { publishUserEvent, type UserEvent } from '../lib/user-events';
@@ -66,6 +66,8 @@ function introModel(): Model {
   screenModel ??= createModel({
     apiKey: process.env.OPENROUTER_API_KEY,
     headers: { 'HTTP-Referer': 'https://index.network/introduce', 'X-Title': 'Index Intro Desk' },
+    // Prompts carry Google contact data: no provider may keep or train on them.
+    zeroRetention: true,
   });
   return screenModel;
 }
@@ -152,6 +154,10 @@ export interface ContactView {
   web: { name: string; headline: string | null } | null;
   /** Their photo, when one is known: the member's own, or the one found for their seat. */
   avatar: string | null;
+  /** Meetings in the past year (plus sent emails, when Gmail is on), counted at the last sync. */
+  frequency: number;
+  /** Their place among the closest contacts Introduce draws from; null outside them. */
+  rank: number | null;
 }
 
 /** Someone you can pick on Introduce: a member of your networks (id = user id) or one of your contacts (id = contact id). */
@@ -299,7 +305,8 @@ function cardText(card: ContactCard): string {
  * the introduction's phase only.
  */
 export class IntroducerService {
-  private readonly embedder = new EmbedderAdapter();
+  // Contact cards come from Google: no provider may keep or train on them.
+  private readonly embedder = new EmbedderAdapter({ zeroRetention: true });
   private readonly syncing = new Set<string>();
   private readonly regenerating = new Set<string>();
 
@@ -565,7 +572,7 @@ export class IntroducerService {
    * At most 10 emails per pass, 3 at a time; a pass still running skips the next.
    */
   async researchStep(): Promise<void> {
-    if (this.researching || !process.env.PARALLELS_API_KEY) return;
+    if (!CONTACT_RESEARCH_ENABLED || this.researching || !process.env.PARALLELS_API_KEY) return;
     this.researching = true;
     try {
       const due = await this.adapter.checkingDue(RESEARCH_PER_SWEEP);
@@ -645,7 +652,7 @@ export class IntroducerService {
    */
   private async researchAndSeat(email: string, contact: ContactCard): Promise<SeatOutcome> {
     // No API key: nothing would run, so it is not a try.
-    if (!process.env.PARALLELS_API_KEY) return { kind: 'unavailable', attempts: 0 };
+    if (!CONTACT_RESEARCH_ENABLED || !process.env.PARALLELS_API_KEY) return { kind: 'unavailable', attempts: 0 };
     const attempts = await this.adapter.recordAttempt(email);
     const unavailable = (reason: string): SeatOutcome => {
       logger.info('Contact research', { outcome: 'unavailable', reason, attempts });
@@ -1250,6 +1257,8 @@ function toContactView(row: ContactListRow): ContactView {
     proposals: row.proposals,
     web: row.web,
     avatar: row.avatar,
+    frequency: row.frequency,
+    rank: row.rank,
   };
 }
 
