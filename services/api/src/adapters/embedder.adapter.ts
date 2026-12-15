@@ -60,10 +60,17 @@ export class EmbedderAdapter {
   private readonly openaiOptions: NonNullable<ConstructorParameters<typeof OpenAI>[0]>;
   private dimensions: number;
   private model: string;
+  private readonly zeroRetention: boolean;
   readonly identity: EmbedderAdapterIdentity;
 
+  /**
+   * @param options.zeroRetention - Route only to providers that keep no inputs
+   *   and never train on them (OpenRouter's zero data retention). Required for
+   *   text that carries Google user data.
+   */
   constructor(options?: {
     apiKey?: string;
+    zeroRetention?: boolean;
     baseURL?: string;
     dimensions?: number;
     maxRetries?: number;
@@ -72,6 +79,7 @@ export class EmbedderAdapter {
     const baseURL = options?.baseURL ?? OPENROUTER_EMBEDDING_BASE_URL;
     this.dimensions = options?.dimensions ?? OPENROUTER_EMBEDDING_DIMENSIONS;
     this.model = OPENROUTER_EMBEDDING_MODEL;
+    this.zeroRetention = options?.zeroRetention ?? false;
     this.openaiOptions = {
       apiKey: options?.apiKey ?? process.env.OPENROUTER_API_KEY,
       baseURL,
@@ -137,7 +145,9 @@ export class EmbedderAdapter {
       input: cleanTexts,
       dimensions: dim,
       encoding_format: 'float',
-    }, options?.signal ? { signal: options.signal } : undefined);
+      // OpenRouter's provider routing; the OpenAI SDK passes it through as is.
+      ...(this.zeroRetention ? { provider: { zdr: true, data_collection: 'deny' } } : {}),
+    } as OpenAI.EmbeddingCreateParams, options?.signal ? { signal: options.signal } : undefined);
 
     if (!response.data?.length) {
       throw new Error('No embedding data returned');
