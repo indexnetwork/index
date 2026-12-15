@@ -8,6 +8,7 @@ type AgentQuestion = PrincipalQuestion & { intentId: string; groupId?: string };
 import { questionAsker } from "@/components/IntentNegotiatorChat";
 import { MyAgentAvatar, TheirAgentAvatar } from "@/components/workbench/agent-avatar";
 import { useNotifications } from "@/contexts/NotificationContext";
+import { joinPicked } from "@/components/intents-home/QuestionCard";
 
 /** What "skip" sends the agent in place of an answer. */
 const SKIP_ANSWER = "skip this one. use your best judgement.";
@@ -35,10 +36,15 @@ function AskerName({ question, fallback }: { question: AgentQuestion; fallback: 
 function useQuestionAnswer(question: AgentQuestion, onAnswer: (intentId: string, questionId: string, text: string) => Promise<void>) {
   const { error: showError } = useNotifications();
   const [choice, setChoice] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
   const [own, setOwn] = useState("");
   const [sending, setSending] = useState(false);
   const options = question.options ?? [];
-  const text = (choice === "__own" || options.length === 0 ? own : choice).trim();
+  const multiple = Boolean(question.multiple) && options.length > 1;
+  const toggle = (option: string) => setPicked((current) => current.includes(option) ? current.filter((value) => value !== option) : [...current, option]);
+  const text = multiple
+    ? joinPicked([...options.filter((option) => picked.includes(option)), ...(own.trim() ? [own.trim()] : [])])
+    : (choice === "__own" || options.length === 0 ? own : choice).trim();
   const submit = async () => {
     if (!text || sending) return;
     setSending(true);
@@ -49,7 +55,7 @@ function useQuestionAnswer(question: AgentQuestion, onAnswer: (intentId: string,
       setSending(false);
     }
   };
-  return { choice, setChoice, own, setOwn, sending, options, text, submit };
+  return { choice, setChoice, picked, toggle, multiple, own, setOwn, sending, options, text, submit };
 }
 
 /** The asking agent's face, sized and linked like an opportunity row's avatar. */
@@ -73,7 +79,7 @@ export default function QuestionItem({ question, forIntents, selected, onAnswer 
   selected?: boolean;
   onAnswer: (intentId: string, questionId: string, text: string) => Promise<void>;
 }) {
-  const { choice, setChoice, own, setOwn, sending, options, text, submit } = useQuestionAnswer(question, onAnswer);
+  const { choice, setChoice, picked, toggle, multiple, own, setOwn, sending, options, text, submit } = useQuestionAnswer(question, onAnswer);
   // No skip endpoint: skipping answers for you, so the agent stops waiting and decides on its own.
   const [skipping, setSkipping] = useState(false);
   const skip = async () => {
@@ -98,10 +104,14 @@ export default function QuestionItem({ question, forIntents, selected, onAnswer 
         <div className="pl-q-options pl-chips">
           {options.map((option) => (
             <label key={option}>
-              <input type="radio" name={name} checked={choice === option} onChange={() => setChoice(option)} /> {option}
+              {multiple
+                ? <input type="checkbox" checked={picked.includes(option)} onChange={() => toggle(option)} />
+                : <input type="radio" name={name} checked={choice === option} onChange={() => setChoice(option)} />} {option}
             </label>
           ))}
-          {options.length > 0 ? (
+          {multiple ? (
+            <input type="text" value={own} onChange={(event) => setOwn(event.target.value)} placeholder="anything else" aria-label="anything else" />
+          ) : options.length > 0 ? (
             // "something else" is the field itself, as in the new intent questions: picked as you type.
             <label className="pl-ni-else">
               <input type="radio" name={name} checked={choice === "__own"} onChange={() => setChoice("__own")} aria-label="something else" />

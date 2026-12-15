@@ -68,6 +68,7 @@ function unanswered(messages: readonly PrincipalMessage[]): PrincipalQuestion[] 
     if (message.kind === 'question') {
       queue.push({
         id: message.questionId ?? message.id, question: message.text, options: message.options,
+        ...(message.multiple ? { multiple: true } : {}),
         scope: message.scope ?? 'intent', matches: message.matches,
       });
     } else if ((message.kind === 'answer' || message.kind === 'expire') && message.questionId) {
