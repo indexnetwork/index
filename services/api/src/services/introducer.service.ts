@@ -66,6 +66,8 @@ function introModel(): Model {
   screenModel ??= createModel({
     apiKey: process.env.OPENROUTER_API_KEY,
     headers: { 'HTTP-Referer': 'https://index.network/introduce', 'X-Title': 'Index Intro Desk' },
+    // Prompts carry Google contact data: no provider may keep or train on them.
+    zeroRetention: true,
   });
   return screenModel;
 }
@@ -299,7 +301,8 @@ function cardText(card: ContactCard): string {
  * the introduction's phase only.
  */
 export class IntroducerService {
-  private readonly embedder = new EmbedderAdapter();
+  // Contact cards come from Google: no provider may keep or train on them.
+  private readonly embedder = new EmbedderAdapter({ zeroRetention: true });
   private readonly syncing = new Set<string>();
   private readonly regenerating = new Set<string>();
 
