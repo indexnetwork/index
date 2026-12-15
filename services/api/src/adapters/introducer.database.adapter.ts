@@ -77,9 +77,14 @@ export interface ContactListRow extends ContactCard {
   web: { name: string; headline: string | null } | null;
   /** Their photo: the member's own when they are on Index, else the one found for their seat. */
   avatar: string | null;
+  /** Meetings (and sent emails, when Gmail is on) counted at the last sync. */
+  frequency: number;
+  /** Their place among the closest contacts Introduce draws from; null outside them. */
+  rank: number | null;
 }
 
-export type ContactFilter = 'all' | 'not_on_index' | 'on_index' | 'excluded' | 'researched';
+/** `closest`: the contacts Introduce draws from, closest first, by how often you meet them. */
+export type ContactFilter = 'all' | 'closest' | 'not_on_index' | 'on_index' | 'excluded' | 'researched';
 
 export interface IntroductionRow {
   opportunityId: string;
@@ -840,13 +845,14 @@ export class IntroducerDatabaseAdapter {
     const like = q ? `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
     const where = sql`c.owner_user_id = ${ownerUserId} and c.removed_at is null
       ${like ? sql`and (c.name ilike ${like} or c.email ilike ${like} or c.organization ilike ${like} or c.title ilike ${like})` : sql``}
-      ${options.filter === 'not_on_index' ? sql`and c.matched_user_id is null and c.excluded_at is null`
+      ${options.filter === 'closest' ? sql`and c.rank <= ${TOP_CONTACTS} and c.frequency > 0`
+        : options.filter === 'not_on_index' ? sql`and c.matched_user_id is null and c.excluded_at is null`
         : options.filter === 'on_index' ? sql`and c.matched_user_id is not null`
           : options.filter === 'excluded' ? sql`and c.excluded_at is not null`
             : options.filter === 'researched' ? sql`and exists (select 1 from contact_research r join users g on ${RESEARCHED_SEAT} where r.email = c.email and r.status = 'found')` : sql``}`;
     const [count] = rowsOf(await db.execute(sql`select count(*)::int as n from contacts c where ${where}`));
     const result = await db.execute(sql`
-      select c.id, c.email, c.name, c.organization, c.title, c.source,
+      select c.id, c.email, c.name, c.organization, c.title, c.source, c.frequency, c.rank,
              c.matched_user_id is not null as on_index, c.excluded_at is not null as excluded,
              (select count(*)::int from opportunity_proposals p where p.contact_id = c.id and p.status = 'proposed') as proposals,
              web.name as web_name, web.intro as web_headline,
@@ -864,6 +870,7 @@ export class IntroducerDatabaseAdapter {
       order by ${options.filter === 'excluded'
         // Never-suggest reads newest first, so a fresh pick sits on the first page.
         ? sql`c.excluded_at desc, c.id`
+        : options.filter === 'closest' ? sql`c.rank asc, c.id`
         : sql`proposals desc, (web.name is not null) desc, (c.title is not null or c.organization is not null) desc, c.name asc nulls last, c.email asc`}
       limit ${options.limit} offset ${options.offset}
     `);
@@ -875,6 +882,8 @@ export class IntroducerDatabaseAdapter {
         source: String(r.source), onIndex: Boolean(r.on_index), excluded: Boolean(r.excluded), proposals: Number(r.proposals),
         web: r.web_name == null ? null : { name: String(r.web_name), headline: (r.web_headline as string | null) || null },
         avatar: (r.avatar as string | null) || null,
+        frequency: Number(r.frequency ?? 0),
+        rank: r.rank == null ? null : Number(r.rank),
       })),
     };
   }

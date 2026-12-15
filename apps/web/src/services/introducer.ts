@@ -58,6 +58,10 @@ export interface ContactEntry {
   web: { name: string; headline: string | null } | null;
   /** Their photo when one is known: the member's own, or the one found on the web. */
   avatar: string | null;
+  /** Meetings in the past year (plus sent emails, when Gmail is on), counted at the last sync. */
+  frequency: number;
+  /** Their place among the closest contacts Introduce draws from; null outside them. */
+  rank: number | null;
 }
 
 /** A member of your networks you said never to suggest. */
@@ -67,7 +71,8 @@ export interface ExcludedMember {
   avatar: string | null;
 }
 
-export type ContactFilter = 'all' | 'not_on_index' | 'on_index' | 'researched' | 'excluded';
+/** `closest`: the contacts Introduce draws from, closest first. */
+export type ContactFilter = 'all' | 'closest' | 'not_on_index' | 'on_index' | 'researched' | 'excluded';
 
 export interface IntroductionPerson {
   userId: string;
