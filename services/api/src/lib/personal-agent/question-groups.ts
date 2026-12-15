@@ -24,6 +24,7 @@ export interface OpenQuestion {
   scope: QuestionScope;
   text: string;
   options?: string[];
+  multiple?: boolean;
   /** The opportunities an opportunity-scoped question is about. */
   matches: readonly MatchReference[];
   createdAt: Date;
@@ -136,6 +137,7 @@ export function openQuestions(entries: { intentId: string; message: PrincipalMes
         scope: message.scope === 'match' ? 'match' : 'intent',
         text: message.text,
         ...(message.options ? { options: message.options } : {}),
+        ...(message.multiple ? { multiple: true } : {}),
         matches: message.matches,
         createdAt: new Date(message.createdAt),
       });
@@ -154,6 +156,7 @@ export interface GroupCard {
   intentId: string;
   question: string;
   options?: string[];
+  multiple?: boolean;
   scope: QuestionScope;
   matches: readonly MatchReference[];
   intentIds: string[];
@@ -191,6 +194,7 @@ export function shownCards(groups: GroupState[], open: OpenQuestion[]): GroupCar
         intentId: voice.intentId,
         question: voice.text,
         ...(voice.options ? { options: voice.options } : {}),
+        ...(voice.multiple ? { multiple: true } : {}),
         scope: voice.scope,
         matches: [...matches.values()],
         intentIds: [...new Set(waiting.map((member) => member.intentId))],

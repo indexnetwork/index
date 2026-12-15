@@ -14,6 +14,11 @@ export const SKIP_ANSWER = "skip this one. use your best judgement.";
 
 type Question = PrincipalQuestion & { intentId: string; groupId?: string; intentIds?: string[] };
 
+/** "a", "a and b", "a, b and c": several picked answers as one. */
+export function joinPicked(picked: string[]): string {
+  return picked.length < 2 ? picked.join("") : `${picked.slice(0, -1).join(", ")} and ${picked[picked.length - 1]}`;
+}
+
 /** "40 minutes", "3 hours", "2 days": how long two agents have been at it. */
 function talkingFor(since: string, now = Date.now()): string {
   const minutes = Math.max(1, Math.floor((now - Date.parse(since)) / 60000));
@@ -29,8 +34,9 @@ function talkingFor(since: string, now = Date.now()): string {
  * A question from an agent, built like the other cards in a list: who's
  * asking (and for which intent), the question, then its answers as chips.
  * A rounded chip answers in one click; "something else…" is a chip you type
- * in (enter sends); skip lets the agent decide. Every answer waits a few seconds
- * behind "undo" before it's sent.
+ * in (enter sends); skip lets the agent decide. A question that takes several
+ * answers toggles its chips instead, and send sends what's picked. Every
+ * answer waits a few seconds behind "undo" before it's sent.
  */
 export default function QuestionCard({ question, entriesByIntent, selected, onAnswer, onHide }: {
   question: Question;
@@ -44,9 +50,14 @@ export default function QuestionCard({ question, entriesByIntent, selected, onAn
   const later = useUndo();
   const { error: showError } = useNotifications();
   const [own, setOwn] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
   const [gone, setGone] = useState(false);
   const asker = questionAsker(question);
   const options = question.options ?? [];
+  const multiple = Boolean(question.multiple) && options.length > 1;
+  const toggle = (option: string) => setPicked((current) => current.includes(option) ? current.filter((value) => value !== option) : [...current, option]);
+  // In option order, with your own words last.
+  const pickedAnswer = () => joinPicked([...options.filter((option) => picked.includes(option)), ...(own.trim() ? [own.trim()] : [])]);
 
   const send = (text: string, label: string) => {
     const value = text.trim();
@@ -91,17 +102,22 @@ export default function QuestionCard({ question, entriesByIntent, selected, onAn
             ? <span className="sv-via"> · looking for {wants}</span>
             : since && <span className="sv-via"> · talking with yours for {talkingFor(since)}</span>}
           {reach && <span className="sv-via"> · {reach}</span>}
+          {multiple && <span className="sv-via"> · pick any</span>}
           <span className="sv-via"> · </span>
           <button type="button" className="sv-link" onClick={() => send(SKIP_ANSWER, "question skipped")}>skip</button>
         </div>
         <div className="sv-blurb">{question.question}</div>
         <div className="sv-chips one">
-          {options.map((option) => (
-            <button key={option} type="button" className="sv-chip" onClick={() => send(option, sent ?? `answered “${option}”`)}>{option}</button>
-          ))}
-          <form className="sv-chip ghost sv-chip-own" onSubmit={(event) => { event.preventDefault(); send(own, sent ?? `answered “${own.trim()}”`); }}>
-            <input value={own} onChange={(event) => setOwn(event.target.value)} placeholder={options.length ? "something else…" : "type your answer…"} aria-label="your answer" size={Math.max(15, own.length + 1)} />
-            {own.trim() && <button type="submit" className="sv-chip-send">send</button>}
+          {options.map((option) => multiple
+            ? <button key={option} type="button" className={`sv-chip${picked.includes(option) ? " picked" : ""}`} aria-pressed={picked.includes(option)} onClick={() => toggle(option)}>{option}</button>
+            : <button key={option} type="button" className="sv-chip" onClick={() => send(option, sent ?? `answered “${option}”`)}>{option}</button>)}
+          <form className="sv-chip ghost sv-chip-own" onSubmit={(event) => {
+            event.preventDefault();
+            const answer = multiple ? pickedAnswer() : own.trim();
+            send(answer, sent ?? `answered “${answer}”`);
+          }}>
+            <input value={own} onChange={(event) => setOwn(event.target.value)} placeholder={options.length ? (multiple ? "anything else…" : "something else…") : "type your answer…"} aria-label="your answer" size={Math.max(15, own.length + 1)} />
+            {(own.trim() || (multiple && picked.length > 0)) && <button type="submit" className="sv-chip-send">send</button>}
           </form>
         </div>
       </div>

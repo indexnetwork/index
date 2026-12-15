@@ -29,6 +29,8 @@ export interface PrincipalMessage {
   text: string;
   scope?: QuestionScope;
   options?: string[];
+  /** The owner may pick several of `options`, not just one. */
+  multiple?: boolean;
 }
 
 /** A question the agent put to its owner; wording, scope, and references stay stable until answered. */
@@ -36,6 +38,8 @@ export interface PrincipalQuestion {
   id: string;
   question: string;
   options?: string[];
+  /** The owner may pick several of `options`, not just one. */
+  multiple?: boolean;
   scope: QuestionScope;
   matches: readonly MatchReference[];
 }
