@@ -10,7 +10,7 @@ import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/c
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
 import { findSeatAvatar } from '../lib/introducer/avatar';
-import { researchPerson } from '../lib/introducer/research';
+import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
 import { appendClientOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import { publishUserEvent, type UserEvent } from '../lib/user-events';
@@ -572,7 +572,7 @@ export class IntroducerService {
    * At most 10 emails per pass, 3 at a time; a pass still running skips the next.
    */
   async researchStep(): Promise<void> {
-    if (this.researching || !process.env.PARALLELS_API_KEY) return;
+    if (!CONTACT_RESEARCH_ENABLED || this.researching || !process.env.PARALLELS_API_KEY) return;
     this.researching = true;
     try {
       const due = await this.adapter.checkingDue(RESEARCH_PER_SWEEP);
@@ -652,7 +652,7 @@ export class IntroducerService {
    */
   private async researchAndSeat(email: string, contact: ContactCard): Promise<SeatOutcome> {
     // No API key: nothing would run, so it is not a try.
-    if (!process.env.PARALLELS_API_KEY) return { kind: 'unavailable', attempts: 0 };
+    if (!CONTACT_RESEARCH_ENABLED || !process.env.PARALLELS_API_KEY) return { kind: 'unavailable', attempts: 0 };
     const attempts = await this.adapter.recordAttempt(email);
     const unavailable = (reason: string): SeatOutcome => {
       logger.info('Contact research', { outcome: 'unavailable', reason, attempts });
