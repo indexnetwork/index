@@ -154,6 +154,10 @@ export interface ContactView {
   web: { name: string; headline: string | null } | null;
   /** Their photo, when one is known: the member's own, or the one found for their seat. */
   avatar: string | null;
+  /** Meetings in the past year (plus sent emails, when Gmail is on), counted at the last sync. */
+  frequency: number;
+  /** Their place among the closest contacts Introduce draws from; null outside them. */
+  rank: number | null;
 }
 
 /** Someone you can pick on Introduce: a member of your networks (id = user id) or one of your contacts (id = contact id). */
@@ -1253,6 +1257,8 @@ function toContactView(row: ContactListRow): ContactView {
     proposals: row.proposals,
     web: row.web,
     avatar: row.avatar,
+    frequency: row.frequency,
+    rank: row.rank,
   };
 }
 

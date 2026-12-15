@@ -13,7 +13,7 @@ import { useCompact } from "@/hooks/useCompact";
 import { useContactsImport } from "@/hooks/useContactsImport";
 import { useAuthenticatedAPI } from "@/lib/api";
 import { since } from "@/lib/since";
-import { createIntroducerService, type ContactEntry, type ContactFilter, type ExcludedMember, type IntroducerStatus } from "@/services/introducer";
+import { calendarClosenessOn, createIntroducerService, type ContactEntry, type ContactFilter, type ExcludedMember, type IntroducerStatus } from "@/services/introducer";
 import "@/styles/plain.css";
 import "@/styles/introduce.css";
 
@@ -23,6 +23,8 @@ const HERE = "/networks/contacts";
 
 const FILTERS: { key: ContactFilter; label: string }[] = [
   { key: "all", label: "all" },
+  // Only where Introduce ranks by who you meet: Google has to allow Calendar first.
+  ...(calendarClosenessOn() ? [{ key: "closest" as const, label: "closest" }] : []),
   { key: "not_on_index", label: "not on Index" },
   { key: "on_index", label: "on Index" },
   { key: "researched", label: "researched" },
@@ -30,6 +32,11 @@ const FILTERS: { key: ContactFilter; label: string }[] = [
 ];
 
 const isFilter = (v: string | null): v is ContactFilter => FILTERS.some((f) => f.key === v);
+
+/** How often you meet them, from your calendar's past year. Gmail, when on, adds the emails you sent them. */
+const closeness = (n: number) => process.env.NEXT_PUBLIC_INTRODUCER_GMAIL === "1"
+  ? `${n} ${n === 1 ? "email or meeting" : "emails and meetings"}`
+  : `met ${n === 1 ? "once" : `${n} times`} this year`;
 
 /**
  * Your imported contacts: search them, see who's on Index, remove the ones you
@@ -148,12 +155,14 @@ function Contacts({ service, status, initialFilter, onDeleted, onRemoved }: { se
         <p className="idk-dim">loading contacts…</p>
       ) : shown.length + shownMembers.length === 0 ? (
         <div className="idk-empty">
-          {q ? "No contact matches that." : never ? "Nobody yet. On Introduce, a pair's ⋯ menu lets you never suggest either person." : filter === "researched" ? "Nobody yet. Introduce looks a contact up on the web once they're in a pair worth checking." : "No contacts here."}
+          {q ? "No contact matches that." : never ? "Nobody yet. On Introduce, a pair's ⋯ menu lets you never suggest either person." : filter === "researched" ? "Nobody yet. Introduce looks a contact up on the web once they're in a pair worth checking." : filter === "closest" ? "Nobody yet. Connect Google on Introduce and allow Calendar: the people you meet most show up here." : "No contacts here."}
         </div>
       ) : (
         <>
           <div className="idk-faint" style={{ fontSize: 11, margin: "0 0 6px" }}>
-            {never ? `${shownTotal} never suggested on Introduce` : `${shownTotal} ${shownTotal === 1 ? "contact" : "contacts"}`}
+            {never ? `${shownTotal} never suggested on Introduce`
+              : filter === "closest" ? `your ${shownTotal} closest, by how often you met them in the past year. Introduce draws pairs from them.`
+                : `${shownTotal} ${shownTotal === 1 ? "contact" : "contacts"}`}
           </div>
           <ul className="idk-clist">
             {shownMembers.map((m) => (
@@ -179,6 +188,7 @@ function Contacts({ service, status, initialFilter, onDeleted, onRemoved }: { se
                   <small className="meta">{c.email}</small>
                 </div>
                 <div className="tags">
+                  {c.frequency > 0 && <span className="idk-faint" title="Counted from the guest lists on your Google Calendar">{filter === "closest" && c.rank ? `#${c.rank} · ` : ""}{closeness(c.frequency)}</span>}
                   {c.onIndex && <span className="idk-tag">on Index</span>}
                   {c.excluded && !never && <span className="idk-faint">never suggested</span>}
                 </div>

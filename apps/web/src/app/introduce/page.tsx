@@ -618,7 +618,8 @@ export default function IntroducePage() {
   // Signed out: sign in first, then come back here.
   if (!authLoading && !isAuthenticated) return <Navigate to="/login?next=/introduce" replace />;
 
-  const toContacts = () => navigate("/networks/contacts");
+  // Ranked: open your closest contacts, with how often you met each.
+  const toContacts = () => navigate(status?.pool?.ranked ? "/networks/contacts?filter=closest" : "/networks/contacts");
   const waiting = (proposals ?? []).filter((p) => p.status !== "opening" && !hiding.has(p.contact.id) && !hidingMembers.has(p.member.userId) && isTheirs(p));
   const ready = !!status?.contacts.lastImportAt;
   // Where pairs come from: your closest contacts, and the one network when pairs come from one.
