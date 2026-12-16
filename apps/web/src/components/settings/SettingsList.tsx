@@ -15,7 +15,7 @@ export function ConfirmButton({ label, onConfirm, disabled }: { label: string; o
 }
 
 /** One row of a settings list: the name over a mono detail line, its action on the right. */
-export function SettingsItem({ name, tag, detail, action }: { name: string; tag?: ReactNode; detail: string; action?: ReactNode }) {
+export function SettingsItem({ name, tag, detail, action, title }: { name: string; tag?: ReactNode; detail: string; action?: ReactNode; title?: string }) {
   return (
     <li className="st-item">
       <span className="st-item-text">
@@ -23,7 +23,7 @@ export function SettingsItem({ name, tag, detail, action }: { name: string; tag?
           <span className="st-name">{name}</span>
           {tag && <span className="st-tag">{tag}</span>}
         </span>
-        <span className="st-detail">{detail}</span>
+        <span className="st-detail" title={title}>{detail}</span>
       </span>
       {action}
     </li>

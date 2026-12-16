@@ -28,6 +28,12 @@ export function legacySettingsRedirect(pathTab: string | undefined, search: URLS
     return `/profile/edit?${rest.toString()}`;
   }
   if (tab === "profile") return "/profile/edit";
+  if (pathTab === "connections") {
+    const rest = new URLSearchParams(search);
+    rest.delete("tab");
+    const query = rest.toString();
+    return query ? `/settings/access?${query}#integrations` : "/settings/access#integrations";
+  }
   if (pathTab === undefined) return settingsPath(isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB);
   if (!isSettingsTab(pathTab)) return settingsPath();
   if (tab !== null) return settingsPath(pathTab);

@@ -11,6 +11,8 @@ import PageHead from "@/components/intents-home/PageHead";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import "@/styles/plain.css";
 import ApiKeysSection from "@/components/settings/ApiKeysSection";
+import IntegrationsSection from "@/components/settings/IntegrationsSection";
+
 import EmailSection from "@/components/settings/EmailSection";
 import DevicesSection from "@/components/settings/DevicesSection";
 import SettingsTabs from "@/components/settings/SettingsTabs";
@@ -52,7 +54,7 @@ export default function SettingsPage() {
   const [searchParams] = useSearchParams();
   const { hash } = useLocation();
   const moved = legacySettingsRedirect(tab, searchParams);
-  if (moved) return <Navigate to={moved + hash} replace />;
+  if (moved) return <Navigate to={moved.includes("#") ? moved : moved + hash} replace />;
   return <ProfileSettings />;
 }
 
@@ -350,6 +352,7 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
       {activeTab === "access" && (
         <div className="st-stack">
           <ApiKeysSection />
+          <IntegrationsSection />
           <DevicesSection />
         </div>
       )}

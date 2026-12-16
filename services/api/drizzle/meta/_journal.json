@@ -239,6 +239,13 @@
       "when": 1796010195110,
       "tag": "0033_do_not_contact",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796087742248,
+      "tag": "0034_create_user_plugins",
+      "breakpoints": true
     }
   ]
 }
