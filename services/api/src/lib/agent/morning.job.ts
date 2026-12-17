@@ -23,6 +23,7 @@ import { isOpen, shownCards } from '../personal-agent/question-groups';
 import { describeFailure } from './failure-line';
 import { HostedIndex } from './hosted.index';
 import { createMorningBrief } from './morning';
+import { orgOf } from './morning-orgs';
 import { claimMorningBrief, claimMorningEmails, listHostedOwners, networkedIntentIds, owedForEmail } from './morning.store';
 
 const WEB_APP_URL = process.env.WEB_APP_URL ?? 'https://index.network';
@@ -53,6 +54,14 @@ async function morningGroups(userId: string): Promise<MorningGroup[]> {
  */
 export async function composeMorningEmail(userId: string, name: string, since: Date) {
   const owed = await owedForEmail(userId, since);
+  // People at a configured org go first and are named with it, unless it is the owner's own org.
+  const ownOrg = orgOf(owed.ownerAbout);
+  owed.waiting = owed.waiting
+    .map(({ about, ...person }) => {
+      const org = orgOf(about);
+      return { ...person, about: '', org: org && org !== ownOrg ? org : null };
+    })
+    .sort((a, b) => Number(!!b.org) - Number(!!a.org));
   const peerIds = owed.waiting.map((person) => person.userId);
   const [priors, chats, groups] = await Promise.all([
     chatDatabaseAdapter.findPriorOpportunities(userId, peerIds, owed.waiting.map((person) => person.opportunityId)),
