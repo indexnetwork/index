@@ -83,13 +83,6 @@
 .sv-lh { padding: 14px 20px 6px; font: 700 10.5px var(--sv-mono); letter-spacing: 2px; text-transform: uppercase; color: var(--sv-ink2); border-bottom: 1px solid var(--sv-line); scroll-margin-top: 0; }
 .sv-empty { padding: 12px 20px 16px; color: var(--sv-ink2); font-size: 13.5px; }
 
-/* Home, in no network: the network to ask, as a card of its own */
-.sv-invite { display: flex; gap: 14px; margin: 14px 20px 18px; padding: 16px; border: 1px solid var(--sv-ink); border-radius: 2px; background: var(--sv-paper); box-shadow: var(--sv-sh-pop); }
-.sv-invite-body { min-width: 0; flex: 1; }
-.sv-invite-kicker { font: 700 10.5px var(--sv-mono); letter-spacing: 1.5px; text-transform: uppercase; color: var(--sv-ink2); }
-.sv-invite-name { font-weight: 700; font-size: 17px; margin: 2px 0 6px; }
-.sv-invite .sv-p { color: var(--sv-ink2); font-size: 13.5px; margin: 0 0 12px; }
-
 /* a card: avatar, name, a line, buttons */
 .sv-card { display: flex; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--sv-line); cursor: pointer; }
 .sv-card:hover { background: var(--sv-tint); }
@@ -712,7 +705,6 @@ a.sv-soc:hover { background: var(--sv-sel); }
   .ih-phone .sv-page-head .sv-title { flex-wrap: wrap; gap: 12px; }
   .ih-phone .sv-page-t { flex: 1 1 100%; font-size: 20px; }
   .ih-phone .sv-page-head .sv-title > :not(.sv-page-t) { margin-top: 0; }
-  .ih-phone .sv-invite { margin-left: 16px; margin-right: 16px; }
   .ih-phone .sv-lh, .ih-phone .sv-empty, .ih-phone .sv-card, .ih-phone .sv-row, .ih-phone .sv-strip, .ih-phone .sv .sv-page-col > .sv-more { padding-left: 16px; padding-right: 16px; }
   /* Thumbs: the page's small buttons get a taller target. */
   .ih-phone .sv .sv-btn { height: 34px; padding: 0 16px; font-size: 12.5px; }

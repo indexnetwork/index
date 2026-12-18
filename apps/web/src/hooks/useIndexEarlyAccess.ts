@@ -11,12 +11,14 @@ const logger = log.hook.from("useIndexEarlyAccess");
  * owners let them in. This reads where the viewer stands and sends the ask.
  *
  * @param enabled - Read only when it matters: signed in and not already a member.
- * @returns `access` (null until read, or when the read failed), and `request`,
- *   which resolves to where they stand afterwards, or null when it failed.
+ * @returns `access` (null until read, or when the read failed), `loaded` once
+ *   the read has settled either way, and `request`, which resolves to where
+ *   they stand afterwards, or null when it failed.
  */
 export function useIndexEarlyAccess(enabled: boolean) {
   const networksService = useNetworks();
   const [access, setAccess] = useState<IndexEarlyAccess | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -25,7 +27,8 @@ export function useIndexEarlyAccess(enabled: boolean) {
     let active = true;
     networksService.getIndexEarlyAccess()
       .then((res) => { if (active) setAccess(res); })
-      .catch((err) => logger.error("Failed to read invite status", { error: err }));
+      .catch((err) => logger.error("Failed to read invite status", { error: err }))
+      .finally(() => { if (active) setLoaded(true); });
     return () => { active = false; };
   }, [enabled, networksService]);
 
@@ -45,5 +48,5 @@ export function useIndexEarlyAccess(enabled: boolean) {
     }
   }, [networksService]);
 
-  return { access: enabled ? access : null, requesting, failed, request };
+  return { access: enabled ? access : null, loaded: enabled && loaded, requesting, failed, request };
 }

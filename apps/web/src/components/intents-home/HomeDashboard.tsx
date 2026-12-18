@@ -4,7 +4,6 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import "@/styles/intents-home.css";
 import "@/styles/plain.css";
 import { PageView, ListHead } from "@/components/intents-home/SplitView";
-import InviteRequestNotice from "@/components/intents-home/InviteRequestNotice";
 import QuestionCard from "@/components/intents-home/QuestionCard";
 import { useUndo } from "@/components/intents-home/undo";
 import { RANK, countPeople, personKey, type Entry, type HomeIntent, type Stage } from "@/components/intents-home/stages";
@@ -103,7 +102,6 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
         </span>
       }
     >
-      <InviteRequestNotice />
       {page}
     </PageView>
   );

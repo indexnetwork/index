@@ -8,6 +8,7 @@ import { useCompact } from "@/hooks/useCompact";
 import { useVisualViewport } from "@/hooks/useVisualViewport";
 import MobileTabBar, { isTabRoot } from "@/components/workbench/MobileTabBar";
 import ConsentGate from "@/components/ConsentGate";
+import NetworkGate from "@/components/NetworkGate";
 import { isHandlePath } from "@/lib/handle-route";
 import UsernamePrompt from "@/components/UsernamePrompt";
 import { firstRunFirst } from "@/services/onboarding";
@@ -67,6 +68,7 @@ export default function ClientWrapper({ children }: PropsWithChildren) {
 
   return (
     <NetworksProvider>
+      <NetworkGate>
       <ConversationProvider>
       <NetworkFilterProvider>
           {/* No min-h-screen under the app shell: iOS 100vh is the toolbar-hidden
@@ -113,6 +115,7 @@ export default function ClientWrapper({ children }: PropsWithChildren) {
           </div>
       </NetworkFilterProvider>
       </ConversationProvider>
+      </NetworkGate>
     </NetworksProvider>
   );
 }

@@ -155,14 +155,9 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     // Let in on the spot (already a member): show the network.
     if (result.status === "member") {
       await refreshNetworks();
-      return;
     }
-    // New here: first run, which ends back on this page and its waiting note.
-    if (needsOnboarding(user)) {
-      rememberAfterFirstRun(`/${handle}`);
-      navigate("/onboarding", { replace: true });
-    }
-  }, [isAuthenticated, navigate, handle, sendRequest, setParams, refreshNetworks, user]);
+    // Still waiting: first run comes once they are in a network.
+  }, [isAuthenticated, navigate, handle, sendRequest, setParams, refreshNetworks]);
 
   // Back from signing in to ask: ask now, unless a request is already on file.
   useEffect(() => {

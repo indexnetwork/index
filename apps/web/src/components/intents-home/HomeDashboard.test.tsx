@@ -19,7 +19,6 @@ vi.mock("@/components/intents-home/agentWindowContext", () => ({
   useAgentWindow: () => ({ setOpen, log: null, setLog: vi.fn(), decisions: {}, decide: vi.fn() }),
 }));
 vi.mock("@/components/intents-home/undo", () => ({ useUndo: () => vi.fn() }));
-vi.mock("@/components/intents-home/InviteRequestNotice", () => ({ default: () => null }));
 vi.mock("@/components/intents-home/homeSectionsContext", () => ({ usePublishHomeSections: () => {} }));
 vi.mock("@/components/intents-home/usePersonalQuestions", () => ({
   usePersonalQuestions: () => ({ questions: [], all: [], loaded: true, answer: vi.fn() }),
