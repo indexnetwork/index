@@ -12,6 +12,12 @@ describe('knownMcpClientName', () => {
     expect(knownMcpClientName('https://claude.com/api/mcp/auth_callback')).toBe('Claude');
   });
 
+  test('Google Antigravity and Cursor HTTPS redirects', () => {
+    expect(knownMcpClientName('https://antigravity.google/oauth-callback')).toBe('Google Antigravity');
+    expect(knownMcpClientName('https://antigravity.google.com/oauth/callback')).toBe('Google Antigravity');
+    expect(knownMcpClientName('https://www.cursor.com/agents/mcp/oauth/callback')).toBe('Cursor');
+  });
+
   test('unknown hosts are not vouched for', () => {
     expect(knownMcpClientName('https://example.com/callback')).toBeNull();
     expect(knownMcpClientName('http://localhost:3334/callback')).toBeNull();

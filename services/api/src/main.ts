@@ -43,6 +43,7 @@ import { opportunityExpirationCron } from './crons/opportunity-expiration.cron';
 import { introducerCron } from './crons/introducer.cron';
 import { startMessageEmails } from './lib/email/message-email.job';
 import { authenticateMcpRequest, handleMcpRequest } from './lib/mcp/mcp.server';
+import { logMcpOAuthFailure } from './lib/mcp/mcp.telemetry';
 
 opportunityExpirationCron.start();
 introducerCron.start();
@@ -280,6 +281,9 @@ Bun.serve({
         handlerReq = new Request(rewritten.toString(), req);
       }
       const res = await auth.handler(handlerReq);
+      if (url.pathname.startsWith('/api/auth/mcp/')) {
+        await logMcpOAuthFailure(url, res);
+      }
       const newHeaders = new Headers(res.headers);
       Object.entries(corsHeaders).forEach(([key, value]) => newHeaders.set(key, value));
       return new Response(res.body, { status: res.status, statusText: res.statusText, headers: newHeaders });
