@@ -40,6 +40,9 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
 
   const waiting = access.status === "pending";
   return (
+    <>
+    {/* The same way out as first run, in the same corner. */}
+    <button type="button" className="wb-onboarding-out" onClick={() => void signOut()}>sign out</button>
     <NetworkJoinPage
       kicker="index is invite-only"
       title={network.title}
@@ -63,10 +66,8 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
             </>
           )}
         </div>
-        <div className="site-btn-row">
-          <button type="button" className="site-btn site-btn--secondary" onClick={() => void signOut()}>sign out</button>
-        </div>
       </div>
     </NetworkJoinPage>
+    </>
   );
 }
