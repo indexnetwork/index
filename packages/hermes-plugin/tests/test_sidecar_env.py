@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from sidecar import _bun, negotiator_child_env
+from sidecar import _runtime, negotiator_child_env
 
 
 class NegotiatorChildEnvTest(unittest.TestCase):
@@ -45,7 +45,24 @@ class NegotiatorChildEnvTest(unittest.TestCase):
             override.chmod(override.stat().st_mode | stat.S_IEXEC)
             decoy.chmod(decoy.stat().st_mode | stat.S_IEXEC)
             with mock.patch.dict(os.environ, {"INDEX_BUN": str(override), "PATH": str(decoy_dir)}):
-                self.assertEqual(_bun(), str(override))
+                self.assertEqual(_runtime(), str(override))
+
+    def test_falls_back_to_node_when_bun_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            node = bin_dir / "node"
+            node.write_text("#!/bin/sh\n")
+            node.chmod(node.stat().st_mode | stat.S_IEXEC)
+            with mock.patch.dict(os.environ, {"PATH": str(bin_dir), "HOME": str(root)}, clear=True):
+                self.assertEqual(_runtime(), str(node))
+
+    def test_raises_when_neither_bun_nor_node_is_installed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict(os.environ, {"PATH": directory, "HOME": directory}, clear=True):
+                with self.assertRaises(RuntimeError):
+                    _runtime()
 
 
 if __name__ == "__main__":

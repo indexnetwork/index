@@ -1,4 +1,4 @@
-"""Supervise the Bun process that runs the Index negotiator.
+"""Supervise the process that runs the Index negotiator.
 
 The negotiator is `@indexnetwork/agent` on `@indexnetwork/client`, bundled
 into `runtime/dist/negotiator.js`. This module starts it while this machine is
@@ -70,7 +70,7 @@ _CHILD_ENV_KEEP = {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ"}
 
 
 def negotiator_child_env() -> dict[str, str]:
-    """Env for the Bun negotiator: a short allowlist, never the gateway's secrets."""
+    """Env for the negotiator: a short allowlist, never the gateway's secrets."""
     keep = set(_CHILD_ENV_KEEP)
     extra = os.environ.get("INDEX_NEGOTIATOR_ENV_PASSTHROUGH", "")
     keep |= {name.strip() for name in extra.split(",") if name.strip()}
@@ -80,12 +80,17 @@ def negotiator_child_env() -> dict[str, str]:
     return child
 
 
-def _bun() -> str:
-    """@returns The Bun executable. @throws When Bun is not installed."""
+def _runtime() -> str:
+    """@returns The JS runtime (Bun or Node.js) for the negotiator. @throws When neither is installed."""
     override = os.environ.get("INDEX_BUN", "").strip()
-    found = override or shutil.which("bun") or str(Path.home() / ".bun" / "bin" / "bun")
-    if not Path(found).exists():
-        raise RuntimeError("Bun is required to run the Index negotiator. Install it from https://bun.sh.")
+    if override:
+        if not Path(override).exists():
+            raise RuntimeError(f"INDEX_BUN does not exist: {override}")
+        return override
+    home_bun = Path.home() / ".bun" / "bin" / "bun"
+    found = shutil.which("bun") or (str(home_bun) if home_bun.exists() else "") or shutil.which("node")
+    if not found or not Path(found).exists():
+        raise RuntimeError("Node.js or Bun is required to run the Index negotiator.")
     return found
 
 
@@ -180,7 +185,7 @@ class Sidecar:
             if self._custom_negotiator():
                 child_env["INDEX_NEGOTIATOR_MODULE"] = str(self.state_path.parent / "index" / "negotiator.ts")
             process = subprocess.Popen(
-                [_bun(), str(BUNDLE)],
+                [_runtime(), str(BUNDLE)],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 env=child_env,
             )

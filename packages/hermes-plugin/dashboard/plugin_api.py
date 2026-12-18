@@ -994,7 +994,8 @@ def negotiator_start(_body: dict[str, Any] | None = Body(default=None)) -> dict[
     if not tools.this_install_selected(agent):
         return {"success": False, "error": "This Hermes agent is not the selected negotiator."}
     try:
-        negotiator.write_state(_negotiator_state_path(), paused=False)
+        state = negotiator.read_state(_negotiator_state_path())
+        negotiator.write_state(_negotiator_state_path(), paused=False, recheck=int(state["recheck"]) + 1)
     except OSError as exc:
         return {"success": False, "error": str(exc)}
     return _negotiator_status()
