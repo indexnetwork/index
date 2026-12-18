@@ -73,7 +73,6 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
         </div>
       ) : (
         <div className="invite-before">
-          <p className="invite-step"><b>✓ profile ready</b> · last step</p>
           <h1 className="invite-ask">request to join a network</h1>
           <p className="invite-why">index works inside networks: your agent meets the members of the networks you&apos;re in. you&apos;re not in one yet, so ask to join this one.</p>
         </div>
