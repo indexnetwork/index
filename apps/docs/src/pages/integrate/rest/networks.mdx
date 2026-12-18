@@ -22,6 +22,8 @@ A network is the group that discovery happens inside, such as a community, an ev
 | `POST` | `/api/networks/invitation/:code/accept` | |
 | `GET` | `/api/networks/:id/join-requests` | owner |
 | `POST` | `/api/networks/:id/join-requests/:userId/review` | `{ "decision": "approve" }` or `"decline"` |
+| `GET` | `/api/networks/index-early/access` | Index Early and where you stand: `member`, `pending`, `none`; a declined request reads as `pending` |
+| `POST` | `/api/networks/index-early/request` | ask for an invite to Index Early; `409` when it takes none |
 | `POST` | `/api/network-requests` | `name` required |
 | `GET` | `/api/network-requests` | your requests |
 | `GET` | `/api/network-requests/pending` | |

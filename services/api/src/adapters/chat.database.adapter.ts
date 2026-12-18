@@ -1,4 +1,4 @@
-import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, ne, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
+import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
 
 import { EnrichmentDatabaseAdapter } from './enrichment.database.adapter';
 import { IntentDatabaseAdapter } from './intent.database.adapter';
@@ -1705,60 +1705,6 @@ export class ChatDatabaseAdapter {
     return Number(r?.count ?? 0);
   }
 
-  /**
-   * Whether the user already belongs to — or is waiting to join — any network
-   * other than `excludedNetworkId`. The Index Early auto-join uses this to
-   * limit itself to people who arrived at Index on their own: anyone who came
-   * in through an invitation (link or owner email) carries such a tie by the
-   * time they sign in again.
-   */
-  async hasNetworkTieOutside(userId: string, excludedNetworkId: string): Promise<boolean> {
-    const [member] = await db
-      .select({ networkId: networkMembers.networkId })
-      .from(networkMembers)
-      .where(and(
-        eq(networkMembers.userId, userId),
-        ne(networkMembers.networkId, excludedNetworkId),
-        isNull(networkMembers.deletedAt),
-      ))
-      .limit(1);
-    if (member) return true;
-
-    const [request] = await db
-      .select({ networkId: networkJoinRequests.networkId })
-      .from(networkJoinRequests)
-      .where(and(
-        eq(networkJoinRequests.userId, userId),
-        ne(networkJoinRequests.networkId, excludedNetworkId),
-      ))
-      .limit(1);
-    return !!request;
-  }
-
-  /**
-   * Undo a sign-in auto-join to Index Early for someone who turns out to have
-   * come in on an invitation. Only a plain membership made in the last
-   * `withinMinutes` is removed, with the intents it shared there; an older
-   * membership, or one carrying ownership, is left alone.
-   *
-   * @returns Whether a membership was removed.
-   */
-  async releaseFreshIndexEarlyMembership(indexEarlyNetworkId: string, userId: string, withinMinutes: number): Promise<boolean> {
-    const deleted = await db
-      .delete(networkMembers)
-      .where(and(
-        eq(networkMembers.networkId, indexEarlyNetworkId),
-        eq(networkMembers.userId, userId),
-        isNull(networkMembers.deletedAt),
-        sql`${networkMembers.createdAt} > now() - make_interval(mins => ${withinMinutes})`,
-        sql`not (${networkMembers.permissions} @> array['owner']::text[])`,
-      ))
-      .returning({ userId: networkMembers.userId });
-    if (deleted.length === 0) return false;
-    await this.unlinkMemberIntents(indexEarlyNetworkId, userId);
-    return true;
-  }
-
   async addMemberToNetwork(
     networkId: string,
     userId: string,
@@ -2128,6 +2074,52 @@ export class ChatDatabaseAdapter {
           }
         : null,
     };
+  }
+
+  /**
+   * What a "request an invite" page needs to name a network: no member data,
+   * and the stored permissions so the caller can decide whether it takes requests.
+   * @param networkId - The network to read
+   * @returns The network, or null when it does not exist or was deleted
+   */
+  async getNetworkInviteCard(networkId: string) {
+    const [row] = await db
+      .select({ id: networks.id, title: networks.title, key: networks.key, imageUrl: networks.imageUrl, permissions: networks.permissions })
+      .from(networks)
+      .where(and(eq(networks.id, networkId), isNull(networks.deletedAt)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /**
+   * Where someone stands with a network they are not necessarily in.
+   * @returns `member`, `pending` or `declined` for a request on file, else `none`
+   */
+  async getJoinStanding(networkId: string, userId: string): Promise<'member' | 'pending' | 'declined' | 'none'> {
+    if (await this.isNetworkMember(networkId, userId)) return 'member';
+    const [request] = await db
+      .select({ status: networkJoinRequests.status })
+      .from(networkJoinRequests)
+      .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, userId)))
+      .limit(1);
+    return request?.status ?? 'none';
+  }
+
+  /**
+   * Put someone in a network's approval queue without an invitation link.
+   * Asking twice changes nothing, and a decline stands: it is not reopened.
+   * The caller decides whether the network takes requests at all.
+   * @returns Where they stand afterwards
+   */
+  async requestNetworkInvite(networkId: string, userId: string): Promise<'member' | 'pending' | 'declined'> {
+    const standing = await this.getJoinStanding(networkId, userId);
+    if (standing !== 'none') return standing;
+    await db.insert(networkJoinRequests)
+      .values({ networkId, userId })
+      .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] });
+    // A concurrent request or approval may have landed first; report what is there.
+    const after = await this.getJoinStanding(networkId, userId);
+    return after === 'none' ? 'pending' : after;
   }
 
   /**

@@ -5,8 +5,7 @@ import { log } from '../lib/log';
 import { Controller, Delete, Get, Patch, Post, Put, UseGuards } from '../lib/router/router.decorators';
 import { isStaff } from '../lib/staff';
 import { networkInvitationService } from '../services/network-invitation.service';
-import { NetworkKeyError, networkService } from '../services/network.service';
-import { intentService } from '../services/intent.service';
+import { InviteRequestsClosedError, NetworkKeyError, networkService } from '../services/network.service';
 
 const logger = log.controller.from('network');
 
@@ -397,22 +396,49 @@ export class NetworkController {
   }
 
   /**
-   * POST /networks/shared/:userId/ensure — called when someone opens another
-   * person's profile. If the two share no network, both join Index Early, and
-   * their agents are paired on the spot so the profile has something to show.
+   * POST /networks/shared/:userId/ensure — the networks two people share.
+   * Opening a profile used to join both to Index Early when they shared none;
+   * Index Early is invite-only now, so nothing is joined and `joined` is
+   * always false. Kept for clients that still call it.
    * IMPORTANT: This must come before routes matching /:id.
    */
   @Post('/shared/:userId/ensure')
   @UseGuards(AuthGuard)
   async ensureSharedNetwork(_req: Request, user: AuthenticatedUser, params: Record<string, string>) {
-    const result = await networkService.ensureSharedNetwork(user.id, params.userId);
-    if (result.joined) {
-      // Best effort: the shared network is what matters; discovery also runs later.
-      await intentService.pairWithUser(user.id, params.userId).catch((err: unknown) =>
-        logger.error('Pair after joining Index Early failed', { userId: user.id, peerUserId: params.userId, error: errorMessage(err) }),
-      );
+    const networks = await networkService.getSharedNetworks(user.id, params.userId);
+    return Response.json({ networks, joined: false });
+  }
+
+  /**
+   * GET /networks/index-early/access — Index Early for someone without an
+   * invitation: the network to ask, and whether they are in or waiting. A
+   * declined request reads as waiting. `network` is null when there is
+   * nothing to ask for.
+   * IMPORTANT: This must come before routes matching /:id.
+   */
+  @Get('/index-early/access')
+  @UseGuards(AuthGuard)
+  async getIndexEarlyAccess(_req: Request, user: AuthenticatedUser) {
+    return Response.json(await networkService.getIndexEarlyAccess(user.id));
+  }
+
+  /**
+   * POST /networks/index-early/request — ask for an invite to Index Early.
+   * The request waits in its owners' approval queue. 409 when it is not
+   * taking requests.
+   * IMPORTANT: This must come before routes matching /:id.
+   */
+  @Post('/index-early/request')
+  @UseGuards(AuthGuard)
+  async requestIndexEarlyInvite(_req: Request, user: AuthenticatedUser) {
+    try {
+      return Response.json(await networkService.requestIndexEarlyInvite(user.id));
+    } catch (err: unknown) {
+      if (err instanceof InviteRequestsClosedError) {
+        return Response.json({ error: err.message }, { status: 409 });
+      }
+      throw err;
     }
-    return Response.json(result);
   }
 
   /**

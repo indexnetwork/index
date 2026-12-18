@@ -17,13 +17,14 @@ import { needsOnboarding } from "@/services/onboarding";
 import { NetworkJoinPage, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
 import { networksService as publicNetworks } from "@/services/networks";
 import { useBack } from "@/hooks/useBack";
+import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
 import { Placeholder } from "@/components/ui/Placeholder";
 
 const logger = log.page.from("handle");
 
 type Holder =
   | { kind: "user"; id: string }
-  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only" };
+  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only"; takesRequests?: boolean };
 
 /**
  * `index.network/<handle>`: a username or a network's link name. The two
@@ -71,12 +72,14 @@ export default function HandlePage() {
 /**
  * A network at its link name. Members get the network itself; everyone else
  * gets the same one-column page as an invite link: a join button for open
- * networks, and for invite-only ones, how to get in. A signed-out click signs in
- * and comes back with `?join=1`, which joins without asking twice.
+ * networks, and for invite-only ones, how to get in: by a member's link, or,
+ * where the network takes them, by asking for an invite. A signed-out click
+ * signs in and comes back with `?join=1` or `?request=1`, which joins or asks
+ * without asking twice.
  */
 function NetworkHandle({ handle, network }: { handle: string; network: Extract<Holder, { kind: "network" }> }) {
   const { isAuthenticated, isLoading: authLoading, user } = useAuthContext();
-  const { networks, loading: networksLoading, addNetwork } = useNetworksState();
+  const { networks, loading: networksLoading, addNetwork, refreshNetworks } = useNetworksState();
   const networksService = useNetworks();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -94,6 +97,14 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     () => publicNetworks.getPublicNetworkSummary(network.id),
   );
   const returning = params.get("join") === "1";
+  // Invite-only, and its owners take requests: ask here, then wait for them.
+  const canRequest = !open && !!network.takesRequests;
+  const invite = useIndexEarlyAccess(canRequest && isAuthenticated && !networksLoading && !isMember);
+  const sendRequest = invite.request;
+  const returningToRequest = params.get("request") === "1";
+  const autoRequested = useRef(false);
+  // Asking is answered here; a read still in flight has nothing to say yet.
+  const standing = invite.access?.network?.id === network.id ? invite.access.status : null;
 
   useEffect(() => {
     if (!open || isMember) return;
@@ -132,6 +143,34 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     }
   }, [isAuthenticated, navigate, handle, networksService, network.id, setParams, user, addNetwork]);
 
+  const requestInvite = useCallback(async () => {
+    // Signed-out visitors sign in and come back here with ?request=1, which asks.
+    if (!isAuthenticated) {
+      navigate(`/login?next=${encodeURIComponent(`/${handle}?request=1`)}`);
+      return;
+    }
+    const result = await sendRequest();
+    if (!result) return;
+    setParams({}, { replace: true });
+    // Let in on the spot (already a member): show the network.
+    if (result.status === "member") {
+      await refreshNetworks();
+      return;
+    }
+    // New here: first run, which ends back on this page and its waiting note.
+    if (needsOnboarding(user)) {
+      rememberAfterFirstRun(`/${handle}`);
+      navigate("/onboarding", { replace: true });
+    }
+  }, [isAuthenticated, navigate, handle, sendRequest, setParams, refreshNetworks, user]);
+
+  // Back from signing in to ask: ask now, unless a request is already on file.
+  useEffect(() => {
+    if (!returningToRequest || !canRequest || !isAuthenticated || networksLoading || isMember || autoRequested.current) return;
+    autoRequested.current = true;
+    void requestInvite();
+  }, [returningToRequest, canRequest, isAuthenticated, networksLoading, isMember, requestInvite]);
+
   // Back from signing in to join: join now.
   useEffect(() => {
     if (!returning || !open || !isAuthenticated || networksLoading || isMember || autoJoined.current) return;
@@ -167,6 +206,21 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             <p className="invite-hint" role="status">
               {failed ? "couldn't join right now. try again in a moment." : "your agent starts looking among its members right away."}
             </p>
+          </div>
+        ) : canRequest ? (
+          <div className="invite-way">
+            {standing === "pending" ? (
+              <p className="site-p" role="status">your request is in. its owners read each one, and we&apos;ll email you when you&apos;re in.</p>
+            ) : (
+              <>
+                <button aria-busy={invite.requesting} type="button" className="site-btn site-btn--block" disabled={invite.requesting} onClick={() => void requestInvite()}>
+                  {invite.requesting ? "sending…" : "request an invite →"}
+                </button>
+                <p className="invite-hint" role="status">
+                  {invite.failed ? "couldn't send your request right now. try again in a moment." : "this network is invite-only. its owners read each request, and we email you when you're in."}
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <>

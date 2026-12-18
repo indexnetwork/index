@@ -23,6 +23,13 @@ export interface Member {
 /** Outcome of opening an invite link: joined now, already in, or waiting for an owner. */
 export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending';
 
+/** Index Early, the invite-only network people ask to join, and where the viewer stands with it. */
+export interface IndexEarlyAccess {
+  network: { id: string; title: string; key: string | null; imageUrl: string | null } | null;
+  /** A declined request reads as `pending`: a decline is never shown to the person who asked. */
+  status: 'member' | 'pending' | 'none';
+}
+
 // A person waiting for an owner to approve their link join
 export interface JoinRequest {
   id: string;
@@ -59,15 +66,6 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
   },
 
   // Get networks shared between the current user and a target user
-  /**
-   * Make sure the viewer and this person share a network: if they share none,
-   * both join Index Early and their agents are paired. Returns what they share now.
-   */
-  ensureSharedNetwork: async (userId: string): Promise<{ networks: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }>; joined: boolean }> => {
-    const response = await api.post<{ networks?: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }>; joined?: boolean }>(`/networks/shared/${userId}/ensure`, {});
-    return { networks: response.networks || [], joined: !!response.joined };
-  },
-
   getSharedNetworks: async (userId: string): Promise<Array<{ id: string; title: string; key?: string | null; _count: { members: number } }>> => {
     const response = await api.get<{ networks: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }> }>(`/networks/shared/${userId}`);
     return response.networks || [];
@@ -302,6 +300,19 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
       status: response.status,
       network: response.network,
     };
+  },
+
+  /**
+   * Index Early for someone without an invitation: the network to ask, and
+   * where their request stands. `network` is null when there is nothing to ask for.
+   */
+  getIndexEarlyAccess: async (): Promise<IndexEarlyAccess> => {
+    return api.get<IndexEarlyAccess>('/networks/index-early/access');
+  },
+
+  /** Ask for an invite to Index Early. Its owners approve it; asking again changes nothing. */
+  requestIndexEarlyInvite: async (): Promise<IndexEarlyAccess> => {
+    return api.post<IndexEarlyAccess>('/networks/index-early/request', {});
   },
 
   // List people waiting for approval to join a network (owner only)
