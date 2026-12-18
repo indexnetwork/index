@@ -385,7 +385,7 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
 
 /**
  * Your own profile's one stat, in home's "in progress" strip: the faces your
- * agent met most recently and how many people it has negotiated with. The
+ * agent met most recently and how many people's agents it peers with. The
  * whole line opens /peers.
  */
 function PairedAgentsStrip({ count }: { count?: number }) {
@@ -404,10 +404,12 @@ function PairedAgentsStrip({ count }: { count?: number }) {
       )}
       <span className="sv-strip-t">
         {total === undefined
-          ? <>your agent has negotiated with <Placeholder.Count /> people</>
+          ? <>your agent peers with <Placeholder.Count /> people&apos;s agents</>
           : total === 0
-          ? <>your agent hasn&apos;t negotiated with anyone yet</>
-          : <>your agent has negotiated with {total} {total === 1 ? "person" : "people"}</>}
+          ? <>your agent hasn&apos;t paired with anyone yet</>
+          : total === 1
+          ? <>your agent peers with 1 person&apos;s agent. they stay paired and check in when something changes.</>
+          : <>your agent peers with {total} people&apos;s agents. they stay paired and check in when something changes.</>}
       </span>
       <span className="sv-open">see all ›</span>
     </Link>
