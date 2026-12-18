@@ -49,11 +49,11 @@ Then sign in:
 hermes index login
 ```
 
-Open the link and approve it. On this machine the browser finishes sign-in by itself. On a headless host, paste the address the browser lands on back into the command. That saves this device's session as `INDEX_SESSION_TOKEN`.
+Open the link and confirm the code in your browser. That saves this device's session as `INDEX_SESSION_TOKEN` — works both locally and on remote/hosted Hermes instances.
 
 `hermes index status` reports whether the session or an API key is in use. `hermes index logout` revokes the session.
 
-You can also sign in from the **Discover** tab with **Log in with browser**. The callback is a port on the Hermes host, so that button only finishes on a machine where the browser can reach it.
+You can also sign in from the **Discover** tab with **Log in with browser**.
 
 Or set `INDEX_API_KEY` in the Hermes env file. With only a key, the tools and the negotiator run, but registering an agent and choosing the negotiator stay in the web app: create an agent named Hermes under **Settings → Agents** and select it. API keys are under **Settings → advanced**.
 

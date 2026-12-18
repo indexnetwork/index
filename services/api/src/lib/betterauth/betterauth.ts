@@ -230,16 +230,15 @@ export function createAuth(deps: AuthDeps) {
         rateLimit: { enabled: false },
       }),
       // Native clients (Mac app, CLI, Hermes) sign in as devices, each holding
-      // its own session rather than a shared long-lived key. `/cli-auth` runs
-      // the whole grant server-side from the owner's browser session and hands
-      // the device only the code, so there is no approval prompt and no
-      // attacker-supplied code can enter the flow. The code is redeemed
-      // immediately after the redirect, hence the short expiry.
+      // its own session rather than a shared long-lived key. Local clients can
+      // complete via `/cli-auth` loopback redirect; remote/web clients use the
+      // standard RFC 8628 device flow via `/device` with explicit approval.
       // `schema: {}` is required, not decorative: the plugin's option parser
       // declares `schema` without `.optional()`, so omitting it fails at boot.
       deviceAuthorization({
         expiresIn: "5m",
         interval: "1s",
+        verificationUri: `${WEB_APP_URL}/device`,
         schema: {},
       }),
       // MCP clients discover this provider from the server URL. Every grant

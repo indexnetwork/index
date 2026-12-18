@@ -1107,20 +1107,37 @@ def auth_status() -> dict[str, Any]:
 
 
 @full_router.post("/auth/login/start")
-def auth_login_start(_body: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
-    """Start the Mac/CLI `/cli-auth` handshake and open the browser to sign in.
-
-    Returns `authUrl`. The callback is a loopback port on this host, so a
-    browser on another machine cannot finish it. Use `hermes index login` and
-    paste the address the browser lands on.
-    """
+def auth_login_start(body: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    """Start an RFC 8628 device sign-in and optionally open the browser on this host."""
     try:
-        auth_url = auth_login.start_login(tools.login_app_base_url())
+        started = auth_login.start_login(tools.login_app_base_url())
     except Exception as exc:  # noqa: BLE001 - handlers must not raise.
         return {"success": False, "error": f"Could not start login: {exc}"}
-    opener = tools._url_opener_command(auth_url)
-    open_error = tools._open_url(opener) if opener else "No URL opener is available on this host."
-    return {"success": True, "started": True, "opened": open_error is None, "authUrl": auth_url, "openError": open_error}
+    auth_url = started["authUrl"]
+    open_on_host = not isinstance(body, dict) or body.get("openBrowser") is not False
+    open_error: str | None = None
+    opened = False
+    if open_on_host:
+        opener = tools._url_opener_command(auth_url)
+        open_error = tools._open_url(opener) if opener else "No URL opener is available on this host."
+        opened = open_error is None
+    return {
+        "success": True,
+        "started": True,
+        "opened": opened,
+        "authUrl": auth_url,
+        "verificationUri": started["verificationUri"],
+        "userCode": started["userCode"],
+        "interval": started["interval"],
+        "openError": open_error,
+    }
+
+
+@full_router.post("/auth/login/cancel")
+def auth_login_cancel(_body: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    """Cancel any pending device sign-in."""
+    auth_login.cancel_login()
+    return {"success": True}
 
 
 @full_router.get("/auth/login/status")

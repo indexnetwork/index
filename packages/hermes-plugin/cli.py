@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import threading
 import time
 
 from . import auth_login
@@ -35,28 +34,21 @@ def index_command(args: argparse.Namespace) -> int:
 
 
 def _login() -> int:
-    """Print the sign-in URL and wait for the browser or a pasted callback."""
+    """Request a device code, open the browser, and wait for approval."""
     try:
-        auth_url = auth_login.start_login(login_app_base_url())
+        started = auth_login.start_login(login_app_base_url())
     except Exception as exc:  # noqa: BLE001 - the command reports the failure and exits.
         print(f"Could not start login: {exc}", file=sys.stderr)
         return 1
-    print(auth_url)
-    print("Approve in a browser. If it cannot reach this machine, paste the address it lands on and press enter.")
+    auth_url = started["authUrl"]
+    user_code = started["userCode"]
+    print(f"Open {auth_url}")
+    print(f"Code: {user_code}")
     opener = _url_opener_command(auth_url)
     if opener:
         _open_url(opener)
 
-    def _read_paste() -> None:
-        try:
-            line = sys.stdin.readline()
-        except Exception:  # noqa: BLE001 - a closed stdin still leaves the loopback listener.
-            return
-        pasted = line.strip()
-        if pasted and not auth_login.accept_callback(pasted):
-            print("That link did not match this login.")
-
-    threading.Thread(target=_read_paste, name="index-login-paste", daemon=True).start()
+    interval = max(1.5, float(started.get("interval") or 1.5))
     while True:
         result = auth_login.poll_status()
         status = result.get("status")
@@ -70,7 +62,7 @@ def _login() -> int:
         if status != "pending":
             print("Login is not running.", file=sys.stderr)
             return 1
-        time.sleep(1)
+        time.sleep(interval)
 
 
 def _logout() -> int:
