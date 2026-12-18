@@ -3,11 +3,13 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const EARLY = { id: "n1", title: "Index Early Birds", key: "index-early-birds", imageUrl: null };
-const state: { networks: Array<{ id: string }>; loading: boolean; signedIn: boolean } = { networks: [], loading: false, signedIn: true };
+const state: { networks: Array<{ id: string }>; loading: boolean; signedIn: boolean; profile: boolean } = { networks: [], loading: false, signedIn: true, profile: true };
 const api = { getIndexEarlyAccess: vi.fn(), requestIndexEarlyInvite: vi.fn() };
 const signOut = vi.fn();
 
-vi.mock("@/contexts/AuthContext", () => ({ useAuthContext: () => ({ isAuthenticated: state.signedIn, signOut }) }));
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuthContext: () => ({ isAuthenticated: state.signedIn, signOut, user: { onboarding: { profileConfirmedAt: state.profile ? "2026-12-18" : null } } }),
+}));
 vi.mock("@/contexts/NetworksContext", () => ({
   useNetworksState: () => ({ networks: state.networks, loading: state.loading, error: null }),
 }));
@@ -24,6 +26,7 @@ describe("the gate for someone in no network", () => {
     state.networks = [];
     state.loading = false;
     state.signedIn = true;
+    state.profile = true;
     api.getIndexEarlyAccess.mockReset().mockResolvedValue({ network: EARLY, status: "none" });
     api.requestIndexEarlyInvite.mockReset().mockResolvedValue({ network: EARLY, status: "pending" });
   });
@@ -73,6 +76,13 @@ describe("the gate for someone in no network", () => {
       view.unmount();
     }
     await waitFor(() => expect(api.getIndexEarlyAccess).not.toHaveBeenCalled());
+  });
+
+  it("lets someone with no profile yet through to set it up first", () => {
+    state.profile = false;
+    at("/onboarding");
+    expect(screen.getByText("the app")).toBeTruthy();
+    expect(api.getIndexEarlyAccess).not.toHaveBeenCalled();
   });
 
   it("can sign out from the gate", async () => {

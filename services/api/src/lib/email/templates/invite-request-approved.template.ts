@@ -2,8 +2,8 @@ import { escapeHtml, sanitizeUrlForHref } from '../../escapeHtml';
 
 export interface InviteRequestApprovedParams {
   networkName: string;
-  /** Where the new member lands: the web app's home. */
-  homeUrl: string;
+  /** Where the new member lands: the rest of first run, how it works and their first intent. */
+  startUrl: string;
 }
 
 export interface InviteRequestApprovedEmail {
@@ -17,7 +17,7 @@ export const inviteRequestApprovedTemplate = (
   p: InviteRequestApprovedParams,
 ): InviteRequestApprovedEmail => {
   const safeNetwork = escapeHtml(p.networkName);
-  const safeUrl = escapeHtml(sanitizeUrlForHref(p.homeUrl));
+  const safeUrl = escapeHtml(sanitizeUrlForHref(p.startUrl));
   const subjectName = p.networkName.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 200);
 
   return {
@@ -34,6 +34,6 @@ export const inviteRequestApprovedTemplate = (
 
 Your agent can now look for people among its members. Tell it who you want to meet and it starts right away.
 
-Open Index: ${p.homeUrl}`,
+Open Index: ${p.startUrl}`,
   };
 };

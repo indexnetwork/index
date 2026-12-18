@@ -7,24 +7,28 @@ import { useAuthContext } from "@/contexts/AuthContext";
 import { useNetworksState } from "@/contexts/NetworksContext";
 import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
 import { isHandlePath } from "@/lib/handle-route";
+import { needsOnboarding } from "@/services/onboarding";
 
 /**
  * Index is used from inside a network: an agent only meets a network's
- * members. So someone signed in who is in no network gets no app, no first
- * run and no intents; they get this page, where they ask to join Index Early
- * and wait for its owners. An invitation link (`/l/:code`) and a network's own
+ * members. So someone signed in who is in no network sets up their profile
+ * (the first half of first run, which is also what an owner reads when
+ * deciding), then gets this page in place of the app: they ask to join Index
+ * Early and wait for its owners. How-it-works and the first intent come once
+ * they are in. An invitation link (`/l/:code`) and a network's own
  * page are how anyone else gets in, and both stay reachable.
  *
  * Only holds while Index Early takes requests. Otherwise the app opens as before.
  */
 export default function NetworkGate({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const { isAuthenticated, signOut } = useAuthContext();
+  const { isAuthenticated, user, signOut } = useAuthContext();
   const { networks, loading, error } = useNetworksState();
   // A network's or person's own page is public, and is where an open network is
   // joined. An introduction or a profile opened from an email is someone
   // answering a person who asked to meet them, in a network or not.
-  const exempt = isHandlePath(pathname) || pathname.startsWith("/o/") || pathname.startsWith("/u/");
+  // No profile yet: first run takes them to it, and this page follows it.
+  const exempt = isHandlePath(pathname) || pathname.startsWith("/o/") || pathname.startsWith("/u/") || needsOnboarding(user);
   const inNoNetwork = isAuthenticated && !exempt && !loading && !error && networks.length === 0;
   const { access, loaded, requesting, failed, request } = useIndexEarlyAccess(inNoNetwork);
 
@@ -42,7 +46,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
       avatar={<NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={56} />}
       lede={waiting
         ? "you asked to join this network. its owners read each request, and we'll email you when you're in."
-        : "on index your agent finds people among a network's members, so you start by joining one. this network is invite-only: ask to join, and its owners review your request."}
+        : "your profile is set. on index your agent finds people among a network's members, so next you join one. this network is invite-only: ask to join, and its owners review your request."}
     >
       <div className="invite-actions">
         <div className="invite-way">

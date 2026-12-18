@@ -445,8 +445,9 @@ export class NetworkService {
       if (!card || !takesInviteRequests(card.id, card.permissions)) return;
       const user = await userDatabaseAdapter.findById(userId);
       if (!user?.email || user.deletedAt) return;
-      const homeUrl = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');
-      const rendered = inviteRequestApprovedTemplate({ networkName: card.title, homeUrl });
+      // Their profile is set up before they ask; this picks first run up where it stopped.
+      const startUrl = `${(process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '')}/onboarding?step=how`;
+      const rendered = inviteRequestApprovedTemplate({ networkName: card.title, startUrl });
       await executeSendEmail({ to: user.email, subject: rendered.subject, html: rendered.html, text: rendered.text });
     } catch (error) {
       logger.error('Failed to email approved invite request', { networkId, userId, error: String(error) });
