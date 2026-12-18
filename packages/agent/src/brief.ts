@@ -185,40 +185,62 @@ export async function briefIfMissing(input: BriefInput, decision: Decision, oper
   return recorded;
 }
 
-/** How sure the decision model must be that a candidate is a mismatch before they are skipped. */
+/** How sure the decision model must be that a candidate is a mismatch, or a duplicate, before they are skipped. */
 const SKIP_CONFIDENCE = 0.8;
+
+/**
+ * What the screen decided about one candidate. `skip` is a mismatch the
+ * negotiation floor may still let back in; `duplicate` is another account of
+ * the principal themselves, which nothing ever reaches.
+ */
+export type Screen = "reach" | "skip" | "duplicate";
 
 /**
  * The only place a person is decided before they are reached: the cheap
  * decision model skips a clear mismatch, so its counterpart never reads a
- * decline. A borderline person passes, because a wrongful skip loses a match
- * while a wrongful pass costs one negotiator turn.
+ * decline, and drops another account of the principal, so no one negotiates
+ * with themselves. A borderline person passes, because a wrongful skip loses a
+ * match while a wrongful pass costs one negotiator turn.
  *
  * @param input - The principal, the intent, their conversation, and the decision model.
  * @param candidate - The person to decide: a discovered counterparty or an incoming opportunity's.
- * @returns Whether to reach them. No decision model, or one that fails, reaches them.
+ * @returns Whether to reach them, skip them, or drop them as the principal's own duplicate. No decision model, or one that fails, reaches them.
  */
 export async function screens(
   input: Omit<BriefInput, "opportunity">,
-  candidate: Pick<Counterparty, "statement" | "bio" | "location">,
-): Promise<boolean> {
+  candidate: Pick<Counterparty, "statement" | "bio" | "location"> & { name?: string | null; joined?: boolean },
+): Promise<Screen> {
   const { decide } = input;
-  if (!decide) return true;
+  if (!decide) return "reach";
   const said = principalOnly(input.principalConversation).filter((entry) => entry.kind === "user" || entry.kind === "answer").map((entry) => entry.text);
   const answer = await decide({
     state: {
+      principal_name: input.user.name ?? null,
       principal_intent: input.intent.statement,
       principal_profile: principalFacts(input.user),
       ...(said.length ? { principal_said: said } : {}),
-      candidate: { seeks: candidate.statement, bio: candidate.bio, location: candidate.location },
+      candidate: {
+        name: candidate.name ?? null,
+        seeks: candidate.statement,
+        bio: candidate.bio,
+        location: candidate.location,
+        // Facts to weigh, not a rank: a ghost can still be the right person.
+        ...(candidate.joined === undefined ? {} : {
+          has_joined_index: candidate.joined,
+          seeks_written_by: candidate.joined ? "them" : "someone else, from public information about them; they have not confirmed it",
+        }),
+      },
     },
-    question: "Should this principal be introduced to this candidate? Reach only if the candidate wants what the principal offers or seeks; skip a clear mismatch.",
+    question: "Should this principal be introduced to this candidate? First ask: is this candidate a duplicate profile of the principal — the same person on another account? If so, choose duplicate. Otherwise reach only if the candidate wants what the principal offers or seeks; skip a clear mismatch.",
     options: {
-      reach: "What the candidate asks for is what this intent offers or seeks, and nothing they state contradicts its requirements. Facts they leave unsaid are unknown.",
-      skip: "The candidate asks for something other than what this intent offers or seeks, or contradicts one of its requirements such as role, domain, stage or location.",
+      reach: "A different person from the principal. What the candidate asks for is what this intent offers or seeks, and nothing they state contradicts its requirements. Facts they leave unsaid are unknown.",
+      skip: "A different person from the principal who asks for something other than what this intent offers or seeks, or contradicts one of its requirements such as role, domain, stage or location.",
+      duplicate: "The candidate is the principal themselves on another account: the same name, or the same person described by their bio, seeking what the principal seeks. Two different people who share a first name, field or city are not duplicates.",
     },
     ...(input.signal ? { signal: input.signal } : {}),
   }).catch(() => undefined);
-  if (!answer) return true;
-  return (answer.probabilities?.skip ?? (answer.choice === "skip" ? 1 : 0)) < SKIP_CONFIDENCE;
+  if (!answer) return "reach";
+  const probability = (option: string) => answer.probabilities?.[option] ?? (answer.choice === option ? 1 : 0);
+  if (probability("duplicate") >= SKIP_CONFIDENCE) return "duplicate";
+  return probability("skip") + probability("duplicate") >= SKIP_CONFIDENCE ? "skip" : "reach";
 }

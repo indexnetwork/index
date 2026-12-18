@@ -8,6 +8,7 @@ import { publishUserInvalidation } from '../lib/user-events';
 import { syncMemberToLoops } from '../lib/loops';
 import { canApplyExpectedIntentUpdate, computeIntentFingerprint } from '../lib/intent/intent.fingerprint';
 import { toPublicNetworkPermissions } from '../lib/network-permissions';
+import { canonicalEmailSql } from '../lib/canonical-email';
 import { OpportunityDatabaseAdapter } from './opportunity.database.adapter';
 import { ConversationDatabaseAdapter } from './conversation.database.adapter';
 import { _convDb } from './conversation.database.adapter';
@@ -999,11 +1000,26 @@ export class ChatDatabaseAdapter {
       );
   }
 
-  async getNetworkIdsForIntent(intentId: string): Promise<string[]> {
-    const rows = await db
-      .select({ networkId: intentNetworks.networkId })
-      .from(intentNetworks)
-      .where(eq(intentNetworks.intentId, intentId));
+  /**
+   * @param intentId - The intent.
+   * @param memberUserId - When set, only networks this person is still a member of.
+   * @returns The networks the intent is shared in.
+   */
+  async getNetworkIdsForIntent(intentId: string, memberUserId?: string): Promise<string[]> {
+    const rows = memberUserId
+      ? await db
+        .select({ networkId: intentNetworks.networkId })
+        .from(intentNetworks)
+        .innerJoin(networkMembers, and(
+          eq(networkMembers.networkId, intentNetworks.networkId),
+          eq(networkMembers.userId, memberUserId),
+          isNull(networkMembers.deletedAt),
+        ))
+        .where(eq(intentNetworks.intentId, intentId))
+      : await db
+        .select({ networkId: intentNetworks.networkId })
+        .from(intentNetworks)
+        .where(eq(intentNetworks.intentId, intentId));
     return rows.map((r) => r.networkId);
   }
 
@@ -2869,6 +2885,11 @@ export class ChatDatabaseAdapter {
       JOIN ${schema.users} u ON i.user_id = u.id
       WHERE ine.network_id = ANY(ARRAY[${sql.join(networkIds.map(id => sql`${id}`), sql`, `)}])
         AND i.user_id != ${excludeUserId}
+        AND NOT EXISTS (
+          SELECT 1 FROM ${schema.users} self_user
+          WHERE self_user.id = ${excludeUserId}
+            AND ${canonicalEmailSql(sql`self_user.email`)} = ${canonicalEmailSql(sql`u.email`)}
+        )
         AND nm.deleted_at IS NULL
         AND n.deleted_at IS NULL
         AND (i.status = 'active' OR i.status IS NULL)

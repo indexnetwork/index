@@ -84,6 +84,8 @@ export interface Counterparty {
   bio: string | null;
   location: string | null;
   statement: string;
+  /** Whether they have joined Index. One who has not is a ghost profile: their intent was written for them, not by them. Absent from older servers. */
+  joined?: boolean;
   networkId: string;
   score: number;
 }

@@ -14,6 +14,7 @@ import { AgentSessionDatabaseAdapter, type AgentExecution } from './agent-sessio
 import { applyOpportunityEvent, seedOpportunityLog } from '../lib/opportunity/opportunity.command';
 import { publishNegotiationChange, publishUserEvent } from '../lib/user-events';
 import { publishOpeningTurns } from '../lib/negotiation-opening.events';
+import { sameCanonicalEmail } from '../lib/canonical-email';
 import { RuntimeConflictError } from '../lib/agent/runtime-errors';
 
 export type NegotiationExecution = AgentExecution | { userId: string; agentId: string };
@@ -309,6 +310,7 @@ export class NegotiationDatabaseAdapter {
    * @returns The opened negotiation, or null when it was already open or could not be opened.
    */
   private async open(pair: IntentCounterpartyPair, decide: (pair: NegotiationOpening) => NegotiationOpeningDecision): Promise<OpenedNegotiation | null> {
+    if (pair.userA === pair.userB) return null;
     try {
       return await db.transaction(async (tx) => {
         await tx.execute(sql`
@@ -320,6 +322,12 @@ export class NegotiationDatabaseAdapter {
         const [existing] = await tx.select({ id: negotiations.id }).from(negotiations)
           .where(eq(negotiations.pairKey, pair.pairKey)).limit(1);
         if (existing) return null;
+
+        const parties = await tx.select({ id: users.id, email: users.email }).from(users)
+          .where(inArray(users.id, [pair.userA, pair.userB]));
+        const partyA = parties.find((u) => u.id === pair.userA);
+        const partyB = parties.find((u) => u.id === pair.userB);
+        if (partyA && partyB && sameCanonicalEmail(partyA.email, partyB.email)) return null;
 
         // A pass is on the person, not the intent: once either of these two
         // people has passed on an opportunity with the other, discovery never
