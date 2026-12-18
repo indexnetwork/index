@@ -49,7 +49,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
       avatar={<NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={56} />}
       lede={waiting
         ? "you asked to join this network. its owners read each request, and we'll email you when you're in."
-        : "your profile is set. on index your agent finds people among a network's members, so next you join one. this network is invite-only: ask to join, and its owners review your request."}
+        : "your profile is ready. one step left: join a network, which is where your agent finds people for you. this one is invite-only, so its owners review each request and we email you when you're in."}
     >
       <div className="invite-actions">
         <div className="invite-way">
@@ -61,7 +61,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
                 {requesting ? "sending…" : `request to join ${network.title} →`}
               </button>
               <p className="invite-hint" role="status">
-                {failed ? "couldn't send your request right now. try again in a moment." : "have an invitation link to a network? open it and you're in, without waiting."}
+                {failed ? "couldn't send your request right now. try again in a moment." : "already have an invitation link to a network? open that link instead and you're in right away."}
               </p>
             </>
           )}
