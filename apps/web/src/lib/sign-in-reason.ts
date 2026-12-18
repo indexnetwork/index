@@ -61,7 +61,7 @@ export function useSignInReason(next: string): SignInReason {
       apiClient.getPublic<{ handle: { kind: "user" | "network"; id: string; title?: string; joinPolicy?: string; takesRequests?: boolean } }>(`/handles/${encodeURIComponent(handle)}`)
         .then(async ({ handle: holder }) => {
           if (holder.kind === "network" && holder.joinPolicy !== "anyone" && holder.takesRequests) {
-            set({ title: `sign in to request an invite to ${holder.title}`, meta: "it's invite-only. index reviews each request, and we email you when you're in." });
+            set({ title: `sign in to request an invite to ${holder.title}`, meta: "it's invite-only. we'll let you know by email." });
             return;
           }
           if (holder.kind === "network") {

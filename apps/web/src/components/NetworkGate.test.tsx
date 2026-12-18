@@ -41,7 +41,7 @@ describe("the gate for someone in no network", () => {
   it("shows the request in place of the app, and the wait once it is sent", async () => {
     at();
     fireEvent.click(await screen.findByRole("button", { name: ASK }));
-    expect(await screen.findByText("index is reviewing your request")).toBeTruthy();
+    expect(await screen.findByText("your request is in")).toBeTruthy();
     expect(screen.queryByRole("button", { name: ASK })).toBeNull();
     expect(screen.queryByText("the app")).toBeNull();
   });
@@ -56,7 +56,7 @@ describe("the gate for someone in no network", () => {
   it("keeps showing the wait on a later visit", async () => {
     api.getIndexEarlyAccess.mockResolvedValue({ network: EARLY, status: "pending" });
     at("/i/new");
-    expect(await screen.findByText("index is reviewing your request")).toBeTruthy();
+    expect(await screen.findByText("your request is in")).toBeTruthy();
     expect(screen.queryByText("the app")).toBeNull();
   });
 
