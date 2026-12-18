@@ -5,6 +5,7 @@ import db from '../drizzle/drizzle';
 import { log } from '../log';
 import * as schema from '../../schemas/database.schema';
 
+import { dmReplyAddress } from './reply-address';
 import { newMessageTemplate } from './templates/new-message.template';
 import { executeSendEmail } from './transport.helper';
 
@@ -103,18 +104,21 @@ async function sendDue(member: string): Promise<void> {
   const split = member.indexOf(':');
   if (split <= 0) return;
   const recipientId = member.slice(0, split);
-  const due = await dueMessage(recipientId, member.slice(split + 1));
+  const conversationId = member.slice(split + 1);
+  const due = await dueMessage(recipientId, conversationId);
   const messages = unreadMessages(due?.messages ?? null).filter((message) => message.text?.trim() && message.senderId);
   if (!due || due.off === true || !due.email || !messages.length) return;
   const latest = messages[messages.length - 1];
   const senderName = latest.senderName?.trim() || 'Someone';
+  const replyTo = dmReplyAddress(recipientId, conversationId) ?? undefined;
   const email = newMessageTemplate({
     recipientName: due.name,
     messages: messages.map((message) => ({ senderName: message.senderName?.trim() || 'Someone', text: message.text ?? '' })),
     url: `${APP_URL}/u/${encodeURIComponent(latest.senderId ?? '')}/chat`,
     settingsUrl: `${APP_URL}/settings/notifications`,
+    replyable: replyTo !== undefined,
   });
-  await executeSendEmail({ to: due.email, from: fromHeader(senderName), kind: 'message', userId: recipientId, ...email });
+  await executeSendEmail({ to: due.email, from: fromHeader(senderName), kind: 'message', userId: recipientId, replyTo, ...email });
 }
 
 let started = false;

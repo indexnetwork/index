@@ -247,6 +247,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/cli-auth", () => import("@/app/cli-auth/page")),
       },
       {
+        path: "/device",
+        lazy: lazyRoute("/device", () => import("@/app/device/page")),
+      },
+      {
         path: "/login/verify",
         lazy: lazyRoute("/login/verify", () => import("@/app/login/verify/page")),
       },

@@ -33,6 +33,45 @@
   const Badge = components.Badge || "span";
   const Button = components.Button || "button";
   const API = "/api/plugins/index-network";
+
+  // Remote web hosts (e.g. hosted Hermes) cannot run a URL opener on the server
+  // for the user's browser; open the sign-in tab directly from the click instead.
+  function isRemoteBrowserHost() {
+    try {
+      const proto = window.location.protocol;
+      const host = window.location.hostname;
+      if (proto !== "http:" && proto !== "https:") return false;
+      return host !== "localhost" && host !== "127.0.0.1" && host !== "::1" && host !== "[::1]";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function startBrowserLogin() {
+    const remote = isRemoteBrowserHost();
+    let popup = null;
+    if (remote) {
+      try { popup = window.open("", "_blank"); } catch (e) { popup = null; }
+    }
+    return fetchPluginJSON(API + "/auth/login/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ openBrowser: !remote }),
+    }).then(function (payload) {
+      if (!payload || payload.success === false) {
+        if (popup && !popup.closed) { try { popup.close(); } catch (e) { /* noop */ } }
+        throw new Error((payload && payload.error) || "Could not start sign-in.");
+      }
+      if (popup && !popup.closed && payload.authUrl) {
+        try { popup.opener = null; } catch (e) { /* noop */ }
+        popup.location.href = payload.authUrl;
+      }
+      return payload;
+    }, function (err) {
+      if (popup && !popup.closed) { try { popup.close(); } catch (e) { /* noop */ } }
+      throw err;
+    });
+  }
   // Resolve sibling static assets (e.g. dist/loading-white.webp) relative to this
   // bundle's own URL so the image loads regardless of the host's plugin mount path.
   const ASSET_BASE = (function () {
@@ -685,7 +724,7 @@
     const knownState = useState(false);
     const known = knownState[0];
     const setKnown = knownState[1];
-    const signInState = useState({ waiting: false, confirming: false, link: null, error: null });
+    const signInState = useState({ waiting: false, confirming: false, link: null, code: null, error: null });
     const signIn = signInState[0];
     const setSignIn = signInState[1];
     const signInPoll = useRef(null);
@@ -735,7 +774,7 @@
         if (Date.now() - startedAt < 20000) { refresh(); return; }
         stopConfirmPoll();
         setSignIn({
-          waiting: false, confirming: false, link: null,
+          waiting: false, confirming: false, link: null, code: null,
           error: "Signed in, but the negotiator has not confirmed it yet. It checks again every 15 minutes, or restart Hermes.",
         });
       }, 1000);
@@ -746,7 +785,7 @@
         const status = payload && payload.status;
         if (status === "success") {
           stopSignInPoll();
-          setSignIn({ waiting: false, confirming: true, link: null, error: null });
+          setSignIn({ waiting: false, confirming: true, link: null, code: null, error: null });
           confirmSignIn();
           // The gateway holds its own Index client; have it test the new session now.
           fetchPluginJSON(API + "/negotiator/recheck", {
@@ -756,29 +795,28 @@
           }).then(refresh).catch(function () { refresh(); });
         } else if (status === "failed") {
           stopSignInPoll();
-          setSignIn({ waiting: false, confirming: false, link: null, error: (payload && payload.error) || "Sign-in failed. Try again." });
+          setSignIn({ waiting: false, confirming: false, link: null, code: null, error: (payload && payload.error) || "Sign-in failed. Try again." });
         } else if (status === "idle") {
           stopSignInPoll();
-          setSignIn({ waiting: false, confirming: false, link: null, error: null });
+          setSignIn({ waiting: false, confirming: false, link: null, code: null, error: null });
         }
       }).catch(function () { /* keep polling; transient host hiccup */ });
     }
 
     function startSignIn() {
-      setSignIn({ waiting: true, confirming: false, link: null, error: null });
-      fetchPluginJSON(API + "/auth/login/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      }).then(function (payload) {
-        if (!payload || payload.success === false) {
-          throw new Error((payload && payload.error) || "Could not start sign-in.");
-        }
-        setSignIn({ waiting: true, confirming: false, link: !payload.opened && payload.authUrl ? payload.authUrl : null, error: null });
+      setSignIn({ waiting: true, confirming: false, link: null, code: null, error: null });
+      startBrowserLogin().then(function (payload) {
+        setSignIn({
+          waiting: true,
+          confirming: false,
+          link: payload.authUrl || null,
+          code: payload.userCode || null,
+          error: null,
+        });
         stopSignInPoll();
         signInPoll.current = window.setInterval(pollSignIn, 1500);
       }).catch(function (err) {
-        setSignIn({ waiting: false, confirming: false, link: null, error: err && err.message ? err.message : String(err) });
+        setSignIn({ waiting: false, confirming: false, link: null, code: null, error: err && err.message ? err.message : String(err) });
       });
     }
 
@@ -910,7 +948,7 @@
     useEffect(function () {
       if (needsSignIn || !signIn.confirming) return;
       stopConfirmPoll();
-      setSignIn({ waiting: false, confirming: false, link: null, error: null });
+      setSignIn({ waiting: false, confirming: false, link: null, code: null, error: null });
     }, [needsSignIn, signIn.confirming]);
     const banner = needsSignIn
       ? React.createElement("div", { className: "index-agent-header__banner", role: "alert", key: "signed-out-banner" },
@@ -922,11 +960,14 @@
           className: "index-agent-header__banner-btn",
           disabled: signIn.waiting || signIn.confirming,
           onClick: startSignIn,
-        }, signIn.confirming ? "signed in, checking\u2026" : signIn.waiting ? "waiting for browser\u2026" : "Sign in to Index"),
-        signIn.link
+        }, signIn.confirming ? "signed in, checking\u2026" : signIn.waiting ? "waiting for approval\u2026" : "Sign in to Index"),
+        (signIn.code || signIn.link)
           ? React.createElement("span", { className: "index-agent-header__banner-note" },
-            "No browser opened here. ",
-            React.createElement("a", { href: signIn.link, target: "_blank", rel: "noopener noreferrer" }, "Open this link to continue"),
+            signIn.code ? React.createElement("strong", { className: "index-agent-header__banner-code" }, signIn.code) : null,
+            signIn.code && signIn.link ? " — " : null,
+            signIn.link
+              ? React.createElement("a", { href: signIn.link, target: "_blank", rel: "noopener noreferrer" }, "Open sign-in page")
+              : null,
             ".")
           : null,
         signIn.error
@@ -1488,8 +1529,7 @@
             key: "chat", type: "button", size: "sm", className: "index-dashboard__btn-md",
             disabled: acting,
             onClick: function () { props.onStartChat(opportunity); },
-          }, acting ? "Working…" : "open chat",
-            acting ? null : React.createElement("span", { className: "index-dashboard__opp-negotiating-chev", "aria-hidden": "true" }, "\u203A")),
+          }, acting ? "Working…" : "send message"),
           props.onOpenNegotiation ? React.createElement("button", {
             key: "negotiation", type: "button", className: "index-dashboard__opp-negotiating",
             onClick: function () { props.onOpenNegotiation(opportunity); },
@@ -4661,8 +4701,8 @@
     );
   }
 
-  // Browser sign-in gate: runs the same /cli-auth loopback handshake as the
-  // Index Mac app and CLI, persisting the minted key into the Hermes env.
+  // Browser sign-in gate: runs RFC 8628 device authorization so both local
+  // Desktop and remote/hosted web installs can sign in without a localhost callback.
   function LoginScreen(props) {
     const useState = React.useState;
     const useEffect = React.useEffect;
@@ -4676,6 +4716,9 @@
     const linkState = useState(null);
     const manualLink = linkState[0];
     const setManualLink = linkState[1];
+    const codeState = useState(null);
+    const userCode = codeState[0];
+    const setUserCode = codeState[1];
     const pollRef = useRef(null);
     const envMenu = bindEnvironmentMenu();
 
@@ -4685,21 +4728,34 @@
 
     useEffect(function () { return stopPolling; }, []);
 
+    function resetPending() {
+      stopPolling();
+      setWaiting(false);
+      setManualLink(null);
+      setUserCode(null);
+    }
+
+    function cancel() {
+      resetPending();
+      fetchPluginJSON(API + "/auth/login/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }).catch(function () { /* noop */ });
+    }
+
     function poll() {
       fetchPluginJSON(API + "/auth/login/status")
         .then(function (payload) {
           const status = payload && payload.status;
           if (status === "success") {
-            stopPolling();
-            setWaiting(false);
+            resetPending();
             if (props.onAuthed) props.onAuthed();
           } else if (status === "failed") {
-            stopPolling();
-            setWaiting(false);
+            resetPending();
             setLoginError((payload && payload.error) || "login failed. try again.");
           } else if (status === "idle") {
-            stopPolling();
-            setWaiting(false);
+            resetPending();
           }
         })
         .catch(function () { /* keep polling; transient host hiccup */ });
@@ -4708,18 +4764,12 @@
     function start() {
       setLoginError(null);
       setManualLink(null);
+      setUserCode(null);
       setWaiting(true);
-      fetchPluginJSON(API + "/auth/login/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      })
+      startBrowserLogin()
         .then(function (payload) {
-          if (!payload || payload.success === false) {
-            throw new Error((payload && payload.error) || "Could not start login.");
-          }
-          // Headless/remote agent host: no browser to open, so surface the link.
-          if (!payload.opened && payload.authUrl) setManualLink(payload.authUrl);
+          if (payload.authUrl) setManualLink(payload.authUrl);
+          if (payload.userCode) setUserCode(payload.userCode);
           stopPolling();
           pollRef.current = setInterval(poll, 1500);
         })
@@ -4744,12 +4794,16 @@
           className: "index-dashboard__login-btn",
           disabled: waiting,
           onClick: start,
-        }, waiting ? "waiting for browser…" : "log in with browser"),
+        }, waiting ? "waiting for approval…" : "log in with browser"),
+        userCode
+          ? React.createElement("p", { className: "index-dashboard__login-code", "aria-label": "Device code" }, userCode)
+          : null,
         manualLink
           ? React.createElement("p", { className: "index-dashboard__login-manual" },
-            "no browser opened here. ",
-            React.createElement("a", { href: manualLink, target: "_blank", rel: "noopener noreferrer" }, "open this link to continue"),
-            ".")
+            "approve in your browser — ",
+            React.createElement("a", { href: manualLink, target: "_blank", rel: "noopener noreferrer" }, "open sign-in page"),
+            " · ",
+            React.createElement("button", { type: "button", className: "index-dashboard__login-cancel", onClick: cancel }, "cancel"))
           : null,
         loginError
           ? React.createElement("p", { className: "index-dashboard__login-error" }, loginError)
