@@ -93,15 +93,10 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
             {failed && <p className="invite-hint" role="status">couldn&apos;t send your request right now. try again in a moment.</p>}
           </div>
         )}
-        <div>
-          <p className="invite-next-label">{waiting ? "what happens now" : "what happens next"}</p>
-          <ol className="invite-next">
-            <li>{waiting ? "the owners are reviewing your request." : "its owners review your request."}</li>
-            <li>we email you when you&apos;re in.</li>
-            <li>you tell your agent who you want to meet, and it starts looking.</li>
-          </ol>
-        </div>
-        <p className="invite-hint">have an invitation link to a network? open that link instead and you&apos;re in right away.</p>
+        <p className="invite-hint">
+          {!waiting && "its owners review each request, and we email you when you're in. "}
+          have an invitation link to a network? open that link instead and you&apos;re in right away.
+        </p>
       </div>
     </NetworkJoinPage>
     </>
