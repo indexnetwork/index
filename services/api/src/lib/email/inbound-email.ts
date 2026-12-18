@@ -126,15 +126,26 @@ function htmlToText(html: string): string {
     .replace(/&#39;/g, "'");
 }
 
-/** Lines where the quoted email begins in common clients. */
+/** Lines where the quoted email begins in common clients (including non-English locales). */
+const ATTRIBUTION = /^(on|am|le|el|il|em)\s.+(wrote|schrieb|a écrit|escribió|escreveu|ha scritto)\s*[:：]?\s*$/i;
+const ADDRESSED_ATTRIBUTION = /<[^>\s]+@[^>\s]+>.*(wrote|schrieb|a écrit|escribió|escreveu|ha scritto|yazdı|寫道|写道|書きました|작성)\s*[:：]?\s*$/i;
 const QUOTE_START: RegExp[] = [
-  /^on\s.+(wrote|schrieb|a écrit|escribió|ha scritto|yazdı)\s*:?\s*$/i,
+  ATTRIBUTION,
+  ADDRESSED_ATTRIBUTION,
   /^-{2,}\s*(original message|forwarded message|ursprüngliche nachricht)\s*-{2,}/i,
   /^_{10,}\s*$/,
   /^from:\s.+$/i,
   /^sent from my\s/i,
   /^get outlook for\s/i,
 ];
+
+function nextNonEmpty(lines: string[], start: number): string {
+  for (let i = start; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
 
 /**
  * What the person wrote in a reply, without the email they replied to or
@@ -148,9 +159,13 @@ export function replyText(email: Pick<ReceivedEmail, 'text' | 'html'>): string {
   const kept: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    // Gmail wraps a long "On <date>, <name> wrote:" over two lines.
+    // Gmail wraps long attribution headers over two lines.
     const joined = i + 1 < lines.length ? `${line} ${lines[i + 1].trim()}` : line;
-    if (QUOTE_START.some((pattern) => pattern.test(line)) || (/^on\s/i.test(line) && QUOTE_START[0].test(joined))) break;
+    const isAttribution = QUOTE_START.some((pattern) => pattern.test(line))
+      || (/^(on|am|le|el|il|em)\s/i.test(line) && ATTRIBUTION.test(joined))
+      || (/<[^>\s]+@[^>\s]+>/.test(line) && ADDRESSED_ATTRIBUTION.test(joined))
+      || (/<[^>\s]+@[^>\s]+>.*[:：]\s*$/.test(line) && nextNonEmpty(lines, i + 1).startsWith('>'));
+    if (isAttribution) break;
     if (line === '--' || line === '-- ') break;
     if (line.startsWith('>')) continue;
     kept.push(lines[i].trimEnd());
