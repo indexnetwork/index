@@ -6,8 +6,9 @@ import { authenticateApiKey, SessionOnlyGuard } from '../../guards/auth.guard';
 import { userService } from '../../services/user.service';
 import { log } from '../log';
 
-import { registerMcpEvents } from './mcp.events';
+import { registerEventTools, registerMcpEvents } from './mcp.events';
 import { mcpInstructions } from './mcp.instructions';
+import { instrumentMcpServer, logMcpInitialize, type RpcMessage } from './mcp.telemetry';
 import { registerMcpTools } from './mcp.tools';
 import type { McpPrincipal } from './mcp.types';
 
@@ -80,14 +81,17 @@ export async function authenticateMcpRequest(request: Request): Promise<McpPrinc
   }
 }
 
-/** JSON-RPC methods in one POST body, single or batched. Anything unreadable yields none. */
-async function rpcMethods(request: Request): Promise<string[]> {
+/** JSON-RPC messages in one POST body, single or batched. Anything unreadable yields none. */
+async function parseRpcMessages(request: Request): Promise<RpcMessage[]> {
   if (request.method !== 'POST') return [];
   try {
     const body: unknown = await request.clone().json();
     return (Array.isArray(body) ? body : [body])
-      .map((message) => (message && typeof message === 'object' ? (message as { method?: unknown }).method : undefined))
-      .filter((method): method is string => typeof method === 'string');
+      .filter((message): message is Record<string, unknown> => Boolean(message) && typeof message === 'object')
+      .map((message) => ({
+        method: typeof message.method === 'string' ? message.method : undefined,
+        params: message.params && typeof message.params === 'object' ? (message.params as Record<string, unknown>) : undefined,
+      }));
   } catch {
     return [];
   }
@@ -99,8 +103,8 @@ async function rpcMethods(request: Request): Promise<string[]> {
  * so a client that probes the server more than once still sees it, and later
  * sessions don't.
  */
-async function firstConnection(request: Request, principal: McpPrincipal): Promise<'instructions' | 'result' | null> {
-  const methods = await rpcMethods(request);
+async function firstConnection(messages: RpcMessage[], principal: McpPrincipal): Promise<'instructions' | 'result' | null> {
+  const methods = messages.map((message) => message.method).filter((method): method is string => typeof method === 'string');
   const handshake = methods.some((method) => INSTRUCTION_METHODS.has(method));
   const toolCall = methods.includes(TOOL_CALL);
   if (!handshake && !toolCall) return null;
@@ -125,14 +129,18 @@ function createIndexMcpServer(principal: McpPrincipal, onboarding: 'instructions
     websiteUrl: WEB_APP_URL,
     icons: [{ src: `${WEB_APP_URL}/favicon-white.png`, mimeType: 'image/png', sizes: ['64x64'] }],
   }, { instructions: mcpInstructions(onboarding === 'instructions') });
+  instrumentMcpServer(server, principal);
   registerMcpTools(server, onboarding === 'result' ? { ...principal, onboarding: true } : principal);
   registerMcpEvents(server, principal);
+  registerEventTools(server, principal);
   return server;
 }
 
 /** Serve one stateless MCP request, in either protocol era, with no protocol session state. */
 export async function handleMcpRequest(request: Request, principal: McpPrincipal): Promise<Response> {
-  const onboarding = await firstConnection(request, principal);
+  const messages = await parseRpcMessages(request);
+  logMcpInitialize(messages, principal);
+  const onboarding = await firstConnection(messages, principal);
   const handler = createMcpHandler(() => createIndexMcpServer(principal, onboarding));
   return handler.fetch(request);
 }

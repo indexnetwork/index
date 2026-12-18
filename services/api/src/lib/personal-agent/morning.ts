@@ -46,7 +46,8 @@ const SENTENCE = /[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g;
 
 /** @returns The text cut to its first two sentences, or null when there is none. */
 export function clipOpening(text: string | null | undefined): string | null {
-  const sentences = (text ?? '').trim().match(SENTENCE)?.map((sentence) => sentence.trim()).filter(Boolean) ?? [];
+  // A sentence without an end mark was cut off by the token limit: drop it.
+  const sentences = (text ?? '').trim().match(SENTENCE)?.map((sentence) => sentence.trim()).filter((sentence) => /[.!?]["')\]]*$/.test(sentence)) ?? [];
   return sentences.length ? sentences.slice(0, 2).join(' ') : null;
 }
 

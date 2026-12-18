@@ -40,7 +40,7 @@ const shutdown = async () => {
   logger.info('Shutting down...');
   morning.stop();
   questionSweep.stop();
-  mcpEventDispatcher.stop();
+  await mcpEventDispatcher.stop();
   await intentAgent.stop();
   await Sentry.close(2000);
   process.exit(0);

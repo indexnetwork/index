@@ -457,6 +457,27 @@ export const emailEvents = pgTable('email_events', {
   userIdIdx: index('email_events_user_id_idx').on(table.userId, table.occurredAt),
 }));
 
+/**
+ * One MCP tool call per row, for tool adoption, latency, and error counts.
+ * No arguments or response text are stored; user_id has no foreign key so
+ * deleting a user keeps the counts.
+ */
+export const mcpToolCalls = pgTable('mcp_tool_calls', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id').notNull(),
+  authKind: text('auth_kind').notNull(),
+  credentialId: text('credential_id'),
+  tool: text('tool').notNull(),
+  ok: boolean('ok').notNull(),
+  errorCode: text('error_code'),
+  durationMs: integer('duration_ms').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  createdAtIdx: index('mcp_tool_calls_created_at_idx').on(table.createdAt),
+  toolCreatedAtIdx: index('mcp_tool_calls_tool_created_at_idx').on(table.tool, table.createdAt),
+  userCreatedAtIdx: index('mcp_tool_calls_user_created_at_idx').on(table.userId, table.createdAt),
+}));
+
 export interface OpportunityDetection {
   source: 'opportunity_graph' | 'chat' | 'cron' | 'member_added' | 'introducer' | 'mutual_check';
   createdBy?: Id<'users'> | string;

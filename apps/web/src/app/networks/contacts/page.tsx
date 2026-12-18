@@ -253,6 +253,9 @@ export default function ContactsPage() {
       {error && <div className="idk-error" style={{ marginBottom: 10 }}>{error}</div>}
       <div className="idk-bar">
         <span className="idk-faint" title="Index re-reads your Google contacts once a day">{importing ? "syncing…" : `synced ${since(status.contacts.lastImportAt!)} ago`}</span>
+        <span className="sp" />
+        {/* Google's consent screen again: to allow what you left out, such as Calendar, then read your contacts again. */}
+        <button type="button" className="idk-open" disabled={importing} onClick={() => void connect()}>reconnect Google ›</button>
       </div>
       <Contacts service={service} status={status} initialFilter={isFilter(asked) ? asked : "all"} onDeleted={() => void load()} onRemoved={() => void load()} />
     </>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { useAuthContext } from "@/contexts/AuthContext";
+import { useNetworksState } from "@/contexts/NetworksContext";
 import { APIError } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { networkPath } from "@/lib/network-path";
@@ -9,7 +10,6 @@ import { Network } from "@/lib/types";
 import { needsOnboarding } from "@/services/onboarding";
 import { networksService as publicNetworksService, useNetworkService } from "@/services/networks";
 import { SiteSignInPage } from "@/components/SiteSignIn";
-import { rememberAfterFirstRun } from "@/lib/after-first-run";
 import { NetworkInviteBoard, PULSE_REFRESH_MS, type NetworkPulse } from "@/components/NetworkInviteBoard";
 import NetworkAvatar from "@/components/NetworkAvatar";
 import { Placeholder } from "@/components/ui/Placeholder";
@@ -43,7 +43,7 @@ type JoinOutcome = "pending" | "declined";
 /**
  * Web invite landing (`/l/:code`): preview the network, send the visitor to
  * sign in (which comes back here), accept the invitation automatically, then go
- * straight on: a new account to onboarding (which ends on the network), an
+ * straight on: a new account to onboarding (which ends on Home), an
  * existing one to the network.
  */
 export default function NetworkWebInviteLanding() {
@@ -51,6 +51,7 @@ export default function NetworkWebInviteLanding() {
   const navigate = useNavigate();
   const { isAuthenticated, isReady, user, refetchUser } = useAuthContext();
   const networkService = useNetworkService();
+  const { refreshNetworks, addNetwork } = useNetworksState();
 
   const [previewStep, setPreviewStep] = useState<PreviewStep>(code ? "loading" : "error");
   const [network, setNetwork] = useState<InviteNetwork | null>(null);
@@ -162,6 +163,8 @@ export default function NetworkWebInviteLanding() {
     try {
       const result = await networkService.acceptInvitation(code);
       if (result.status === "already_member") {
+        await refreshNetworks();
+        addNetwork(result.network);
         navigate(networkPath(result.network), { replace: true });
         return;
       }
@@ -171,7 +174,8 @@ export default function NetworkWebInviteLanding() {
         return;
       }
       // Membership now exists, so /auth/me can report a pending consent before we leave this page.
-      await refetchUser();
+      await Promise.all([refetchUser(), refreshNetworks()]);
+      addNetwork(result.network);
       setJoinedNetwork(result.network);
     } catch (err) {
       setJoining(false);
@@ -183,7 +187,7 @@ export default function NetworkWebInviteLanding() {
       setJoinError(isInviteRejected(err) ? JOIN_EXPIRED : JOIN_FAILED);
       logger.error("Failed to accept invitation", { error: err });
     }
-  }, [code, navigate, networkService, refetchUser]);
+  }, [code, navigate, networkService, refetchUser, refreshNetworks, addNetwork]);
 
   useEffect(() => {
     if (previewStep !== "ready" || !isReady || !isAuthenticated) return;
@@ -196,8 +200,7 @@ export default function NetworkWebInviteLanding() {
       navigate(networkPath(joinedNetwork), { replace: true });
       return;
     }
-    // New here: first run, which ends on the network they just joined.
-    rememberAfterFirstRun(networkPath(joinedNetwork));
+    // New here: first run, which ends on Home with this membership ready.
     navigate("/onboarding", { replace: true });
   }, [joinedNetwork, user, navigate]);
 

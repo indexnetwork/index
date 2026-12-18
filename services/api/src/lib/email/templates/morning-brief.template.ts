@@ -7,7 +7,8 @@ export interface MorningBriefParams {
   talked: number;
   /** Your agent's lines after the greeting, about what your intents did. */
   opening: string;
-  waiting: { opportunityId: string; userId: string; name: string; context: string | null; fresh: boolean }[];
+  /** `org` is named beside them in the subject. */
+  waiting: { opportunityId: string; userId: string; name: string; context: string | null; fresh: boolean; org?: string | null }[];
   /** Waiting on the owner, but with someone they are already connected to. Listed apart; never sent for on their own. */
   connected?: { userId: string; name: string; context: string | null; hasChat: boolean; noReply: boolean }[];
   /** Question groups not emailed before, each linked to Home with /q/<id>. */
@@ -26,6 +27,16 @@ export interface MorningBriefEmail {
 
 export const MAX_WAITING = 3;
 const MAX_QUESTIONS = 3;
+
+/** Names who is waiting: "A (Org) wants…", "A and B want…", "A, B, C and others want…". Falls back to a count if a name is missing. */
+const meetSubject = (people: { name: string; org?: string | null }[], more: boolean): string => {
+  const names = people.map((person) => person.name.trim());
+  if (names.some((name) => !name)) return `${names.length} people want to meet you`;
+  const named = people.map((person, index) => (person.org ? `${names[index]} (${person.org})` : names[index]));
+  if (named.length === 1 && !more) return `${named[0]} wants to meet you`;
+  const all = more ? [...named, 'others'] : named;
+  return `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]} want to meet you`;
+};
 
 const clip = (value: string, length: number) => (value.length > length ? `${value.slice(0, length - 1).trimEnd()}…` : value);
 
@@ -60,8 +71,8 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
 
   const shown = Math.min(everyone.length, MAX_WAITING);
   const subject = shown
-    ? shown === 1 ? `${everyone[0].name} wants to meet you` : `${shown} people want to meet you`
-    : questions.length === 1 ? 'I have a question for you' : `I have ${Math.min(questions.length, MAX_QUESTIONS)} questions for you`;
+    ? meetSubject(everyone.slice(0, MAX_WAITING), more > 0)
+    :questions.length === 1 ? 'I have a question for you' : `I have ${Math.min(questions.length, MAX_QUESTIONS)} questions for you`;
   const opening = [
     p.opening.trim(),
     shown ? (shown === 1 ? '1 person wants to meet you:' : `${shown} people want to meet you:`) : '',

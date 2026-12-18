@@ -1,7 +1,7 @@
 import { negotiationScope } from '@indexnetwork/client';
 import { Negotiations, observeNegotiation, type NegotiationTurn } from '@indexnetwork/protocol';
 
-import { emitOpportunityTransitionBestEffort } from '../events/opportunity.event';
+import { emitOpportunityLifecycleBestEffort, emitOpportunityTransitionBestEffort } from '../events/opportunity.event';
 import { log } from '../lib/log';
 import { negotiationDatabaseAdapter, type NegotiationDatabaseAdapter, type NegotiationDetail as StoredNegotiationDetail, type NegotiationExecution, type NegotiationResumeRejection, type NegotiationScanRecord, type NegotiationStats, type NegotiationTurnAction, type NegotiationView, type SubmitTurnRejection } from '../adapters/negotiation.database.adapter';
 import { publishNegotiationChange, publishUserEvent } from '../lib/user-events';
@@ -109,6 +109,7 @@ export class NegotiationService {
       return { ...(await this.read(opportunityId, callerUserId))!, replayed: true };
     }
     if (result.opportunityStatus === 'pending') {
+      emitOpportunityLifecycleBestEffort({ id: opportunityId, status: result.opportunityStatus });
       emitOpportunityTransitionBestEffort({ id: opportunityId, status: result.opportunityStatus });
     }
     const record = (await this.read(opportunityId, callerUserId))!;

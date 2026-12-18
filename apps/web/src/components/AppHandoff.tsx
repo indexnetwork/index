@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useLocation } from "react-router";
+import { Navigate, useLocation } from "react-router";
 
-import Download, { AppCard, AppsShell, HermesIcon, WebIcon } from "@/app/download/page";
+import { AppCard, AppsShell, HermesIcon, WebIcon } from "@/app/download/page";
 import { HERMES_INSTALL_URL } from "@/app/site/links";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { authClient } from "@/lib/auth-client";
@@ -35,8 +35,8 @@ function writeStayOnWeb() {
  *
  * A signed-in account with a Hermes session gets a launch screen whose button
  * opens `hermes://`. A signed-out visitor opening a profile sees that public
- * page. Everyone else gets the web page (`webPage`), or the download page when
- * there is none (`/o`).
+ * page. Other signed-out visitors go straight to sign-in, returning to their
+ * original link afterward. Signed-in visitors get the web page (`webPage`).
  *
  * Continue in the app remembers the choice in this browser. Later external opens
  * of a page that has a web view skip the launch screen. A link with no web
@@ -47,11 +47,12 @@ export default function AppHandoff({ kind, id, webPage }: { kind: Kind; id: stri
   const [target, setTarget] = useState<Target | undefined>(undefined);
   const [showWeb, setShowWeb] = useState(false);
   // Only a link opened from outside hands off; in-app navigation stays on web.
-  const { key } = useLocation();
+  const { key, pathname, search, hash } = useLocation();
   const [external] = useState(key === "default");
   // Remembered only for routes that actually have a page. `/o` continues at `/`.
   const [stayOnWeb] = useState(() => !!webPage && readStayOnWeb());
-  const fallback = webPage ?? <Download overlay />;
+  const fallback = webPage ?? <Navigate to="/" replace />;
+  const signIn = <Navigate to={`/login?next=${encodeURIComponent(pathname + search + hash)}`} replace />;
   const hermesUrl = `${HERMES_OPEN_URL}?${HERMES_PARAM[kind]}=${encodeURIComponent(id)}`;
 
   useEffect(() => {
@@ -78,7 +79,7 @@ export default function AppHandoff({ kind, id, webPage }: { kind: Kind; id: stri
             : target ?? "web";
 
   if (route === "pending") return null;
-  if (route === "signed-out") return kind === "u" && webPage ? <>{webPage}</> : <Download overlay />;
+  if (route === "signed-out") return kind === "u" && webPage ? <>{webPage}</> : signIn;
   if (route === "hermes" && !showWeb) {
     return (
       <AppLaunch

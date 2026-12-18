@@ -26,28 +26,32 @@ export function NetworksProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuthContext();
   const hasFetchedRef = useRef(false);
   const hasDataRef = useRef(false);
+  const fetchVersion = useRef(0);
 
   const refreshNetworks = useCallback(async () => {
+    const version = ++fetchVersion.current;
     try {
       if (!hasDataRef.current) {
         setLoading(true);
       }
       setError(null);
       const response = await networkService.getNetworks();
+      if (version !== fetchVersion.current) return;
       setNetworks((response.data ?? []).filter(Boolean));
       hasFetchedRef.current = true;
       hasDataRef.current = true;
     } catch (err) {
+      if (version !== fetchVersion.current) return;
       logger.error('Error fetching networks', { error: err });
       setError('Failed to load networks');
       setNetworks([]);
     } finally {
-      setLoading(false);
+      if (version === fetchVersion.current) setLoading(false);
     }
   }, [networkService]);
 
   const addNetwork = useCallback((network: Network) => {
-    setNetworks(prev => [network, ...prev]);
+    setNetworks(prev => [network, ...prev.filter(n => n.id !== network.id)]);
   }, []);
 
   const updateNetwork = useCallback((updatedNetwork: Network) => {
@@ -65,6 +69,7 @@ export function NetworksProvider({ children }: { children: ReactNode }) {
     if (isAuthenticated && !hasFetchedRef.current) {
       refreshNetworks();
     } else if (!isAuthenticated) {
+      ++fetchVersion.current;
       setNetworks([]);
       setLoading(false);
       setError(null);

@@ -68,6 +68,7 @@ function unanswered(messages: readonly PrincipalMessage[]): PrincipalQuestion[] 
     if (message.kind === 'question') {
       queue.push({
         id: message.questionId ?? message.id, question: message.text, options: message.options,
+        ...(message.multiple ? { multiple: true } : {}),
         scope: message.scope ?? 'intent', matches: message.matches,
       });
     } else if ((message.kind === 'answer' || message.kind === 'expire') && message.questionId) {
@@ -473,7 +474,14 @@ export class ConversationService {
     } catch (error) {
       logger.warn('Question group answer failed', { userId, questionId, error: error instanceof Error ? error.message : String(error) });
     }
-    await this.groupNewQuestions(userId, { decide: false });
+    const shown = await this.groupNewQuestions(userId, { decide: false });
+    if (shown) {
+      for (const { lead } of shown) {
+        await publishPendingQuestionEvent(userId, lead.intentId, {
+          id: lead.questionId, question: lead.text, options: lead.options, scope: lead.scope, matches: lead.matches,
+        });
+      }
+    }
   }
 
   /**

@@ -9,9 +9,12 @@ import { ScrapeController } from './controllers/scrape.controller';
 import { S3StorageAdapter } from './adapters/storage.adapter';
 import { NetworkController } from './controllers/network.controller';
 import { NetworkRequestController } from './controllers/network-request.controller';
+import { FunnelController } from './controllers/funnel.controller';
 import { IntentController } from './controllers/intent.controller';
 import { OpportunityController } from './controllers/opportunity.controller';
 import { NegotiationController } from './controllers/negotiation.controller';
+import { WrappedController } from './controllers/wrapped.controller';
+import { WrappedService } from './services/wrapped.service';
 import { AuthController } from './controllers/auth.controller';
 import { EnrichmentController } from './controllers/enrichment.controller';
 import { UserController } from './controllers/user.controller';
@@ -40,6 +43,7 @@ import { opportunityExpirationCron } from './crons/opportunity-expiration.cron';
 import { introducerCron } from './crons/introducer.cron';
 import { startMessageEmails } from './lib/email/message-email.job';
 import { authenticateMcpRequest, handleMcpRequest } from './lib/mcp/mcp.server';
+import { logMcpOAuthFailure } from './lib/mcp/mcp.telemetry';
 
 opportunityExpirationCron.start();
 introducerCron.start();
@@ -99,6 +103,7 @@ controllerInstances.set(NegotiationController, new NegotiationController());
 controllerInstances.set(UserController, new UserController());
 controllerInstances.set(HandleController, new HandleController());
 controllerInstances.set(StorageController, new StorageController(new StorageService(storageAdapter)));
+controllerInstances.set(WrappedController, new WrappedController(new WrappedService(storageAdapter)));
 controllerInstances.set(SubscribeController, new SubscribeController());
 controllerInstances.set(ResendWebhookController, new ResendWebhookController());
 controllerInstances.set(UnsubscribeController, new UnsubscribeController());
@@ -111,6 +116,7 @@ controllerInstances.set(IntroducerController, new IntroducerController());
 controllerInstances.set(DebugController, new DebugController());
 controllerInstances.set(DocsController, new DocsController());
 controllerInstances.set(ScrapeController, new ScrapeController());
+controllerInstances.set(FunnelController, new FunnelController());
 
 logger.info('Routes registered', { prefix: GLOBAL_PREFIX });
 
@@ -275,6 +281,9 @@ Bun.serve({
         handlerReq = new Request(rewritten.toString(), req);
       }
       const res = await auth.handler(handlerReq);
+      if (url.pathname.startsWith('/api/auth/mcp/')) {
+        await logMcpOAuthFailure(url, res);
+      }
       const newHeaders = new Headers(res.headers);
       Object.entries(corsHeaders).forEach(([key, value]) => newHeaders.set(key, value));
       return new Response(res.body, { status: res.status, statusText: res.statusText, headers: newHeaders });

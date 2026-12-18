@@ -37,6 +37,7 @@ ChatGPT reads the full record with the tools.
 | `intent.updated` | You changed an intent's goal or constraints | `intentId` |
 | `opportunity.new` | An opportunity is waiting on you | `intentId` |
 | `opportunity.status` | An opportunity you are in changes status | `intentId`, `status` |
+| `question.pending` | Your agent is waiting on an answer before continuing | `intentId` |
 | `introduction.status` | An introduction you made between two other people moved: agreed, met, no fit, went quiet, or ended privately | |
 | `introduction.report` | One side of an introduction you made sent a note back | |
 - **Delivery** is a signed webhook ([Standard Webhooks](https://www.standardwebhooks.com/)) to the callback ChatGPT registers. Index first sends a challenge to the callback, and nothing else reaches it until the challenge is echoed.
@@ -49,9 +50,10 @@ ChatGPT reads the full record with the tools.
 :::prompt
 Index is connected as an MCP server. When an `opportunity.new` event arrives,
 read it with `get_opportunity` and tell the person who it is with and why.
-Accept or pass only after they say so. When they ask what the agents are
-saying, read `list_negotiations` and `get_negotiation`. When they ask what an intent's chat says, read
-it with `get_intent_conversation`. When they answer, call
+Accept or pass only after they say so. When a `question.pending` event arrives,
+read it with `get_intent_conversation` and put each waiting question to the
+person as a choice prompt. When they ask what the agents are saying, read
+`list_negotiations` and `get_negotiation`. When they answer, call
 `principal_send_message` with their exact words, and pass `questionId` only
 when those words answer that question. The hosted negotiator writes the
 agent's side of that chat.

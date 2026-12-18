@@ -15,7 +15,7 @@ import { RuntimeConflictError } from '../agent/runtime-errors';
 import { actionLink, appLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
-import { MCP_ONBOARDING } from './mcp.instructions';
+import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
 import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
 import { userEventTail, watchIntentDiscovery, type IntentWatchOutcome } from './mcp.watch';
@@ -200,14 +200,15 @@ function runTool(
 ): Promise<CallToolResult> {
   return operation()
     .catch((error) => captureMcpToolFailure(error, name, principal))
-    .then((result) => (principal.onboarding ? withOnboarding(result) : result));
+    .then((result) => (principal.onboarding ? withOnboarding(result, name) : result));
 }
 
 /** Many hosts never show the model the initialize instructions, but every host shows it tool results. */
-function withOnboarding(result: CallToolResult): CallToolResult {
+function withOnboarding(result: CallToolResult, tool: string): CallToolResult {
   const [first, ...rest] = result.content;
   if (first?.type !== 'text') return result;
-  return { ...result, content: [{ ...first, text: `${first.text}\n\n${MCP_ONBOARDING}` }, ...rest] };
+  const suffix = tool === 'get_instructions' ? MCP_ONBOARDING : `${MCP_CADENCE}\n\n${MCP_ONBOARDING}`;
+  return { ...result, content: [{ ...first, text: `${first.text}\n\n${suffix}` }, ...rest] };
 }
 
 const conversationService = new ConversationService();
@@ -245,6 +246,18 @@ function inboxMessage(message: {
 
 /** Register the curated owner-only Index tool surface on a fresh MCP server. */
 export function registerMcpTools(server: McpServer, principal: McpPrincipal): void {
+  server.registerTool(
+    'get_instructions',
+    {
+      description: 'Get Index\'s standing instructions and background delivery cadence (MCP Events, webhook routines, or scheduled briefs). Call this when setting up Index on a client that does not display server initialize instructions.',
+      inputSchema: emptyInputSchema,
+      annotations: hints('Get instructions', true, false, false, true),
+    },
+    () => runTool('get_instructions', principal, async () => ({
+      content: [{ type: 'text', text: MCP_INSTRUCTIONS }],
+    })),
+  );
+
   server.registerTool(
     'get_my_profile',
     {
