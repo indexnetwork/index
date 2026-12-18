@@ -207,14 +207,14 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
         ) : canRequest ? (
           <div className="invite-way">
             {standing === "pending" ? (
-              <p className="site-p" role="status">your request is in. its owners read each one, and we&apos;ll email you when you&apos;re in.</p>
+              <p className="site-p" role="status">your request is in. index reviews each one, and we&apos;ll email you when you&apos;re in.</p>
             ) : (
               <>
                 <button aria-busy={invite.requesting} type="button" className="site-btn site-btn--block" disabled={invite.requesting} onClick={() => void requestInvite()}>
                   {invite.requesting ? "sending…" : "request an invite →"}
                 </button>
                 <p className="invite-hint" role="status">
-                  {invite.failed ? "couldn't send your request right now. try again in a moment." : "invite-only: its owners review each request, and we email you when you're in. have an invitation link? open that link instead and you're in right away."}
+                  {invite.failed ? "couldn't send your request right now. try again in a moment." : "invite-only: index reviews each request, and we email you when you're in. have an invitation link? open that link instead and you're in right away."}
                 </p>
               </>
             )}

@@ -68,7 +68,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
       before={waiting ? (
         <div className="invite-before">
           <p className="invite-step"><b>request sent</b> · waiting for approval</p>
-          <h1 className="invite-ask">your request is with the owners</h1>
+          <h1 className="invite-ask">index is reviewing your request</h1>
           <p className="invite-why">you asked to join {network.title}. we&apos;ll email you as soon as you&apos;re in. there&apos;s nothing else to do until then.</p>
         </div>
       ) : (
@@ -94,7 +94,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
           </div>
         )}
         <p className="invite-hint">
-          {!waiting && "its owners review each request, and we email you when you're in. "}
+          {!waiting && "index reviews each request, and we email you when you're in. "}
           have an invitation link to a network? open that link instead and you&apos;re in right away.
         </p>
       </div>
