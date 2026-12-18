@@ -1004,8 +1004,9 @@
       return React.createElement("button", {
         key: id,
         type: "button",
+        role: "tab",
         className: "idx-topnav__tab" + (on ? " idx-topnav__tab--on" : ""),
-        "aria-current": on ? "page" : undefined,
+        "aria-selected": on ? "true" : "false",
         onClick: function () { if (props.onSelectView) props.onSelectView(id); },
       },
         React.createElement("span", null, label),
@@ -1018,7 +1019,7 @@
     }
 
     const header = React.createElement("header", { className: "idx-topnav", key: "header" },
-      React.createElement("nav", { className: "idx-topnav__tabs", "aria-label": "Discover views" },
+      React.createElement("div", { className: "idx-topnav__tabs", role: "tablist", "aria-label": "Discover views" },
         navTab("home", "home", props.needsYou || 0, false),
         navTab("intents", "intents", props.intentsCount || 0, true),
         navTab("chat", "conversations", props.unreadCount || 0, false),

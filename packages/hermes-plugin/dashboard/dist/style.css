@@ -4766,19 +4766,26 @@ div.index-dashboard__wire-note p {
 }
 
 .idx-topnav__tab {
-  border: 1px solid transparent;
+  border: 0;
+  box-shadow: none;
   background: transparent;
   color: var(--color-muted-foreground, rgba(148, 163, 184, 0.92));
   font-family: var(--font-mono);
   font-size: 0.78rem;
   font-weight: 500;
-  padding: 0.32rem 0.62rem;
+  padding: 0.34rem 0.64rem;
   border-radius: var(--index-radius, 2px);
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.idx-topnav__tab::before,
+.idx-topnav__tab::after {
+  content: none;
+  display: none;
 }
 
 .idx-topnav__tab:hover {
@@ -4790,6 +4797,8 @@ div.index-dashboard__wire-note p {
   color: var(--color-foreground, inherit);
   background: color-mix(in srgb, var(--color-foreground, #888) 12%, transparent);
   font-weight: 600;
+  border: 0;
+  box-shadow: none;
 }
 
 .idx-topnav__badge {
