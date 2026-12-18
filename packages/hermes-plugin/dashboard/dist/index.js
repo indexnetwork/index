@@ -1852,15 +1852,6 @@
     );
   }
 
-  function ICON_USERS() {
-    return svgIcon("index-dashboard__net-sub-icon", [
-      svgPath("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"),
-      React.createElement("circle", { key: "head", cx: 9, cy: 7, r: 4 }),
-      svgPath("M22 21v-2a4 4 0 0 0-3-3.87"),
-      svgPath("M16 3.13a4 4 0 0 1 0 7.75"),
-    ]);
-  }
-
   function ICON_GLOBE() {
     return svgIcon("index-dashboard__net-tab-icon", [
       React.createElement("circle", { key: "c", cx: 12, cy: 12, r: 10 }),
@@ -1946,7 +1937,8 @@
   }
 
   // Owner network detail — web overview / settings / access parity (no integrations).
-  function NetworkDetailModal(props) {
+  /** One network, as its own page under networks (Index Web's network page), not a modal. */
+  function NetworkDetailPage(props) {
     const network = props.network || {};
     const isOwner = network.role === "owner";
     const showOwnerTabs = isOwner;
@@ -2024,6 +2016,10 @@
     const showDeleteState = React.useState(false);
     const showDelete = showDeleteState[0];
     const setShowDelete = showDeleteState[1];
+    // Leaving asks once more, on the same button.
+    const leaveArmedState = React.useState(false);
+    const leaveArmed = leaveArmedState[0];
+    const setLeaveArmed = leaveArmedState[1];
     const showRegenerateConfirmState = React.useState(false);
     const showRegenerateConfirm = showRegenerateConfirmState[0];
     const setShowRegenerateConfirm = showRegenerateConfirmState[1];
@@ -2337,14 +2333,6 @@
         .finally(function () { setBusy(false); });
     }
 
-    function tabButton(id, labelText) {
-      return React.createElement("button", {
-        type: "button",
-        className: "index-dashboard__profile-tab" + (tab === id ? " index-dashboard__profile-tab--active" : ""),
-        onClick: function () { setTab(id); },
-      }, labelText);
-    }
-
     function memberAvatar(member, size) {
       const sz = size || 28;
       const avatar = member.avatar;
@@ -2360,33 +2348,41 @@
       });
     }
 
-    const head = React.createElement("div", { className: "index-dashboard__net-detail-head" },
-      React.createElement(NetworkAvatar, { className: "index-dashboard__net-avatar--lg", imageUrl: local.imageUrl, seed: local.id || local.title }),
-      React.createElement("div", { className: "index-dashboard__net-detail-head-text" },
-        React.createElement("h3", { className: "index-dashboard__net-detail-title" }, local.title || "Untitled network"),
-        React.createElement("div", { className: "index-dashboard__net-detail-bits" },
-          React.createElement("span", { className: "index-dashboard__net-detail-bit" },
-            isPublic ? ICON_GLOBE() : ICON_LOCK(),
-            isPublic ? "Public" : "Private",
-          ),
-          React.createElement("span", { className: "index-dashboard__net-detail-bit" },
-            ICON_USERS(),
-            (count !== null ? formatCount(count) : "0") + (count === 1 ? " member" : " members"),
-          ),
-          isOwner
-            ? React.createElement("span", { className: "index-dashboard__net-detail-owner" }, "Owner")
-            : null,
-        ),
-      ),
-      !isOwner
-        ? React.createElement("button", {
-          type: "button",
-          className: "index-dashboard__net-leave-btn",
-          disabled: busy,
-          onClick: leaveNetwork,
-        }, "Leave")
+    const tabs = showOwnerTabs ? [["overview", "intents"], ["settings", "settings"], ["access", "access"]] : [];
+    const head = React.createElement("header", { className: "idx-page-head idx-page-head--stack" },
+      React.createElement("button", { type: "button", className: "idx-back", onClick: props.onClose }, "\u25c2 networks"),
+      React.createElement("div", { className: "idx-page-head__row" },
+        React.createElement("h1", { className: "idx-page-title idx-net-title" },
+          React.createElement(NetworkMark, { imageUrl: local.imageUrl, title: local.title, id: local.id, size: 40 }),
+          React.createElement("span", null, local.title || "Untitled network")),
+        !isOwner
+          ? React.createElement("div", { className: "idx-actions", style: { marginTop: 0 } },
+            leaveArmed
+              ? React.createElement("button", { type: "button", className: "idx-btn-sm", disabled: busy, onClick: function () { setLeaveArmed(false); } }, "cancel")
+              : null,
+            React.createElement("button", {
+              type: "button",
+              className: "idx-btn-sm" + (leaveArmed ? " idx-btn-sm--danger" : ""),
+              disabled: busy,
+              onClick: function () { if (leaveArmed) leaveNetwork(); else setLeaveArmed(true); },
+            }, leaveArmed ? (busy ? "leaving\u2026" : "yes, leave") : "leave"))
+          : null),
+      React.createElement("div", { className: "idx-page-sub" },
+        [isPublic ? "public" : "private", count !== null ? formatCount(count) + (count === 1 ? " person" : " people") : null, isOwner ? "owner" : "member"].filter(Boolean).join(" \u00b7 ")),
+      tabs.length
+        ? React.createElement("div", { className: "idx-seg", role: "tablist", "aria-label": "network views" },
+          tabs.map(function (t) {
+            return React.createElement("button", {
+              key: t[0],
+              type: "button",
+              role: "tab",
+              className: "idx-seg__btn" + (tab === t[0] ? " idx-seg__btn--on" : ""),
+              "aria-pressed": tab === t[0] ? "true" : "false",
+              onClick: function () { setTab(t[0]); },
+            }, t[1]);
+          }))
         : null,
-    );
+      err && !showOwnerTabs ? React.createElement("div", { className: "index-dashboard__error" }, err) : null);
 
     const totalPages = Math.max(1, Math.ceil(members.length / PAGE_SIZE));
     const safePage = Math.min(page, totalPages);
@@ -2643,38 +2639,33 @@
       err ? React.createElement("div", { className: "index-dashboard__error" }, err) : null,
     );
 
-    const overviewBody = React.createElement("div", { className: "index-dashboard__net-overview" },
-      React.createElement("div", { className: "index-dashboard__net-overview-head" },
-        React.createElement("p", { className: "index-dashboard__net-invite-label" }, "Your Intents"),
-        React.createElement("span", { className: "index-dashboard__net-overview-count" },
-          intentsLoading || intentsError ? "" : (String(intents.length) + (intents.length === 1 ? " intent" : " intents"))),
-      ),
+    const overviewBody = React.createElement("div", { className: "idx-net-overview" },
+      React.createElement("div", { className: "idx-sec-head" },
+        React.createElement("span", null, "your intents here"),
+        intentsLoading || intentsError ? null : React.createElement("span", null, String(intents.length))),
       intentsLoading
-        ? React.createElement(EmptyState, { tone: "loading", message: "loading intents\u2026" })
+        ? React.createElement("div", { className: "idx-empty-inline" }, "loading intents\u2026")
         : intentsError
-        ? React.createElement(EmptyState, { tone: "error", message: "couldn't load your intents in this network.", action: { label: "try again", onClick: retryReads } })
-        : (intents.length
-          ? React.createElement("div", { className: "index-dashboard__net-intent-list" },
-            intents.map(function (sig) {
-              const text = (sig.summary && String(sig.summary).trim()) || sig.payload || "Untitled intent";
-              return React.createElement("button", {
-                key: sig.id,
-                type: "button",
-                className: "index-dashboard__net-intent-row",
-                onClick: function () {
-                  if (props.onSelectIntent) props.onSelectIntent(sig.id);
-                  if (props.onClose) props.onClose();
-                },
-              }, React.createElement("span", null, text));
-            }),
-          )
-          : React.createElement(EmptyState, {
-            message: "you haven't shared any intents in this network yet.",
-            action: props.onStartIntent
-              ? { label: "start an intent", onClick: function () { if (props.onClose) props.onClose(); props.onStartIntent(); } }
-              : null,
-          })),
-    );
+        ? React.createElement("div", { className: "idx-empty-inline" }, "couldn't load your intents in this network. ",
+          React.createElement("button", { type: "button", className: "idx-link", onClick: retryReads }, "try again"))
+        : intents.length
+        ? intents.map(function (sig) {
+          const text = (sig.summary && String(sig.summary).trim()) || sig.payload || "Untitled intent";
+          return React.createElement("button", {
+            key: sig.id,
+            type: "button",
+            className: "idx-net-row",
+            onClick: function () {
+              if (props.onSelectIntent) props.onSelectIntent(sig.id);
+              if (props.onClose) props.onClose();
+            },
+          }, React.createElement("span", { className: "idx-net-row__text" },
+            React.createElement("span", { className: "idx-net-intent" }, text)));
+        })
+        : React.createElement("div", { className: "idx-empty-inline" }, "you haven't shared any intents in this network yet. ",
+          props.onStartIntent
+            ? React.createElement("button", { type: "button", className: "idx-link", onClick: function () { if (props.onClose) props.onClose(); props.onStartIntent(); } }, "start an intent")
+            : null));
 
     const body = (showOwnerTabs && tab === "access")
       ? accessBody
@@ -2682,128 +2673,117 @@
         ? settingsBody
         : overviewBody;
 
-    return React.createElement("div", { className: "index-dashboard__profile-overlay", onClick: props.onClose },
-      React.createElement("div", {
-        className: "index-dashboard__profile-panel index-dashboard__net-detail-modal",
-        onClick: function (e) { e.stopPropagation(); },
-      },
-        React.createElement("div", { className: "index-dashboard__profile-header" },
-          React.createElement("h2", { className: "index-dashboard__profile-title" }, "Network"),
-          React.createElement("button", { type: "button", className: "index-dashboard__profile-close", "aria-label": "Close", onClick: props.onClose }, "×"),
-        ),
-        React.createElement("div", { className: "index-dashboard__net-detail-body" },
-          head,
-          showOwnerTabs
-            ? React.createElement("div", { className: "index-dashboard__profile-tabs" },
-              tabButton("overview", "overview"),
-              tabButton("settings", "settings"),
-              tabButton("access", "access"),
-            )
-            : null,
-          body,
-        ),
-      ),
-    );
+    return React.createElement("div", { className: "idx-page-scroll" },
+      React.createElement("div", { className: "idx-page-col" },
+        head,
+        React.createElement("div", { className: "idx-net-detail" + (body === overviewBody ? " idx-net-detail--list" : "") }, body)));
+  }
+
+  /** A network's picture, or its first letter on one of Home's colors, as Index Web draws it. */
+  function NetworkMark(props) {
+    const brokenState = React.useState(false);
+    const broken = brokenState[0];
+    const size = props.size || 36;
+    const style = { width: size, height: size, fontSize: Math.round(size * 0.42) };
+    if (props.imageUrl && !broken) {
+      return React.createElement("img", {
+        className: "idx-net-mark idx-net-mark--img",
+        style: style,
+        src: props.imageUrl,
+        alt: "",
+        loading: "lazy",
+        onError: function () { brokenState[1](true); },
+      });
+    }
+    const letter = String(props.title || props.id || "#").trim().charAt(0).toUpperCase() || "#";
+    return React.createElement("span", {
+      // Coloured from the network itself, so its row and its page agree.
+      className: "idx-net-mark idx-net-mark--c" + (baHash(String(props.id || props.title || "#")) % 4),
+      style: style,
+      "aria-hidden": "true",
+    }, letter);
+  }
+
+  function networkPeople(network) {
+    const count = typeof network.memberCount === "number" ? network.memberCount : 0;
+    return formatCount(count) + (count === 1 ? " person" : " people");
   }
 
   function NetworkMiniRow(props) {
     const network = props.network;
-    const count = typeof network.memberCount === "number" ? network.memberCount : null;
     const isOwner = network.role === "owner";
+    const waiting = network.pendingJoinCount || 0;
     return React.createElement("button", {
       type: "button",
-      className: "index-dashboard__net-row index-dashboard__net-row--button",
+      className: "idx-net-row",
       onClick: props.onOpen ? function () { props.onOpen(network); } : undefined,
     },
-      React.createElement(NetworkAvatar, { imageUrl: network.imageUrl, seed: network.id || network.title }),
-      React.createElement("span", { className: "index-dashboard__net-meta" },
-        React.createElement("span", { className: "index-dashboard__net-title" }, network.title || "Untitled network"),
-        React.createElement("span", { className: "index-dashboard__net-sub" },
-          ICON_USERS(),
-          (count !== null ? formatCount(count) : "0") + (count === 1 ? " member" : " members"),
-        ),
-      ),
-      network.pendingJoinCount
-        ? React.createElement("span", {
-          className: "index-dashboard__intent-count",
-          "aria-label": network.pendingJoinCount === 1 ? "1 waiting to join" : network.pendingJoinCount + " waiting to join",
-        }, String(network.pendingJoinCount))
-        : null,
-      isOwner
-        ? React.createElement(BadgeText, null, "Owner")
-        : React.createElement(BadgeText, { tone: "secondary" }, "Member"),
-    );
+      React.createElement(NetworkMark, { imageUrl: network.imageUrl, title: network.title, id: network.id, index: props.index }),
+      React.createElement("span", { className: "idx-net-row__text" },
+        React.createElement("span", { className: "idx-net-row__name", title: network.title || "" }, network.title || "Untitled network"),
+        React.createElement("span", { className: "idx-net-row__meta" }, networkPeople(network) + " \u00b7 " + (isOwner ? "owner" : "member"))),
+      waiting
+        ? React.createElement("span", { className: "idx-badge", title: waiting + " waiting to join" }, String(waiting))
+        : null);
   }
 
   function NetworkDiscoverRow(props) {
     const network = props.network;
-    const count = typeof network.memberCount === "number" ? network.memberCount : null;
     const joining = props.joiningId === network.id;
-    return React.createElement("div", { className: "index-dashboard__net-row" },
-      React.createElement(NetworkAvatar, { imageUrl: network.imageUrl, seed: network.id || network.title }),
-      React.createElement("span", { className: "index-dashboard__net-meta" },
-        React.createElement("span", { className: "index-dashboard__net-title" }, network.title || "Untitled network"),
-        React.createElement("span", { className: "index-dashboard__net-sub" },
-          ICON_USERS(),
-          (count !== null ? formatCount(count) : "0") + (count === 1 ? " member" : " members"),
-        ),
-      ),
-      React.createElement(Button, {
-        type: "button", outlined: true, size: "sm", className: "index-dashboard__btn-md",
-        disabled: joining, onClick: function () { if (props.onJoin) props.onJoin(network.id); },
-      }, joining ? "Joining…" : "Join"),
-    );
+    return React.createElement("div", { className: "idx-net-row idx-net-row--static" },
+      React.createElement(NetworkMark, { imageUrl: network.imageUrl, title: network.title, id: network.id, index: props.index }),
+      React.createElement("span", { className: "idx-net-row__text" },
+        React.createElement("span", { className: "idx-net-row__name", title: network.title || "" }, network.title || "Untitled network"),
+        React.createElement("span", { className: "idx-net-row__meta" }, networkPeople(network))),
+      network.isMember
+        ? React.createElement("span", { className: "idx-net-row__meta" }, "member")
+        : React.createElement("button", {
+          type: "button",
+          className: "idx-btn-sm idx-btn-sm--go",
+          "aria-busy": joining ? "true" : undefined,
+          disabled: joining,
+          onClick: function () { if (props.onJoin) props.onJoin(network.id); },
+        }, joining ? "joining" : "join"));
   }
 
   function NetworkRows(props) {
     const items = Array.isArray(props.items) ? props.items : [];
     if (props.error) {
-      return React.createElement(EmptyState, { tone: "error", message: props.error, action: props.onRetry ? { label: "try again", onClick: props.onRetry } : null });
+      return React.createElement("div", { className: "idx-empty-inline" }, props.error + " ",
+        props.onRetry ? React.createElement("button", { type: "button", className: "idx-link", onClick: props.onRetry }, "try again") : null);
     }
     if (items.length === 0) {
-      return React.createElement(EmptyState, { message: props.empty || "nothing to show yet." });
+      return React.createElement("div", { className: "idx-empty-inline" }, props.empty || "nothing to show yet.");
     }
-    return React.createElement("div", { className: "index-dashboard__net-list" },
+    return React.createElement("div", { className: "idx-net-list" },
       items.map(function (network, index) {
         return props.discover
-          ? React.createElement(NetworkDiscoverRow, { key: network.id || String(index), network: network, onJoin: props.onJoin, joiningId: props.joiningId })
-          : React.createElement(NetworkMiniRow, { key: network.id || String(index), network: network, onOpen: props.onOpen });
-      }),
-    );
-  }
-
-  function ICON_PLUS() {
-    return svgIcon("index-dashboard__net-discover-icon", [
-      React.createElement("line", { key: "v", x1: 12, y1: 5, x2: 12, y2: 19 }),
-      React.createElement("line", { key: "h", x1: 5, y1: 12, x2: 19, y2: 12 }),
-    ]);
+          ? React.createElement(NetworkDiscoverRow, { key: network.id || String(index), index: index, network: network, onJoin: props.onJoin, joiningId: props.joiningId })
+          : React.createElement(NetworkMiniRow, { key: network.id || String(index), index: index, network: network, onOpen: props.onOpen });
+      }));
   }
 
   // Rough-size brackets for the request form, matching the web modal's options
   // so the same question reads the same on every surface.
   const NETWORK_SIZE_OPTIONS = ["Under 100", "100 – 1K", "1K – 10K", "10K+"];
 
-  // A pending / needs-changes request the caller submitted. Rendered above the
-  // joined networks, mirroring the web /networks page.
+  // A pending / needs-changes request the caller submitted, above the joined
+  // networks, as Index Web's "your requests".
   function NetworkRequestRow(props) {
     const req = props.request;
     const needsChanges = req.status === "needs_changes";
-    return React.createElement("div", { className: "index-dashboard__net-row index-dashboard__net-request-row" },
-      React.createElement(NetworkAvatar, { imageUrl: req.imageUrl, seed: req.id || req.title }),
-      React.createElement("span", { className: "index-dashboard__net-meta" },
-        React.createElement("span", { className: "index-dashboard__net-title" }, req.title || "Untitled network"),
-        React.createElement("span", { className: "index-dashboard__net-sub" }, needsChanges ? "Needs changes" : "In review"),
-        needsChanges && req.reviewNote
-          ? React.createElement("span", { className: "index-dashboard__net-request-review" }, "“" + req.reviewNote + "”")
-          : null,
-      ),
-      React.createElement("span", { className: "index-dashboard__net-request-btns" },
+    return React.createElement("div", { className: "idx-net-req" },
+      React.createElement("div", { className: "idx-net-req__head" },
+        React.createElement("b", null, req.title || "Untitled network"),
+        React.createElement("span", { className: "idx-status " + (needsChanges ? "idx-status--awaiting" : "idx-status--talks") }, needsChanges ? "needs changes" : "in review")),
+      needsChanges && req.reviewNote
+        ? React.createElement("div", { className: "idx-net-req__blurb" }, "the index team says: \u201c" + req.reviewNote + "\u201d")
+        : React.createElement("div", { className: "idx-net-req__blurb" }, "your request is in review."),
+      React.createElement("div", { className: "idx-actions" },
         needsChanges
-          ? React.createElement(Button, { type: "button", outlined: true, size: "sm", className: "index-dashboard__btn-md", onClick: function () { if (props.onEdit) props.onEdit(req); } }, "Update")
-          : React.createElement(BadgeText, { tone: "secondary" }, "Pending"),
-        React.createElement("button", { type: "button", className: "index-dashboard__net-request-dismiss", onClick: function () { if (props.onDismiss) props.onDismiss(req.id); } }, needsChanges ? "Dismiss" : "Withdraw"),
-      ),
-    );
+          ? React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: function () { if (props.onEdit) props.onEdit(req); } }, "update")
+          : null,
+        React.createElement("button", { type: "button", className: "idx-btn-sm", onClick: function () { if (props.onDismiss) props.onDismiss(req.id); } }, needsChanges ? "dismiss" : "withdraw")));
   }
 
   // Early-access "request a network" form. Same fields as Mac create-network
@@ -2894,7 +2874,7 @@
           React.createElement("strong", null, (done && done.title) || trimmed),
           " is in review. You’ll hear back shortly."),
         React.createElement("div", { className: "index-dashboard__net-request-actions" },
-          React.createElement(Button, { type: "button", size: "sm", onClick: props.onClose }, "Close"),
+          React.createElement("button", { type: "button", className: "idx-btn-sm", onClick: props.onClose }, "back to networks"),
         ),
       );
     }
@@ -2912,8 +2892,6 @@
     }
 
     return React.createElement("div", { className: "index-dashboard__profile-section" },
-      React.createElement("p", { className: "index-dashboard__net-request-intro" },
-        "Network creation is still early. Fill this in and it gets reviewed before it goes live."),
       // Picture and name share one row: the picture is the network's mark, so it
       // sits beside the name it belongs to instead of taking a row of its own.
       React.createElement("div", { className: "index-dashboard__net-request-identity" },
@@ -2956,25 +2934,8 @@
       ),
       err ? React.createElement("div", { className: "index-dashboard__error" }, err) : null,
       React.createElement("div", { className: "index-dashboard__net-request-actions" },
-        React.createElement(Button, { type: "button", outlined: true, size: "sm", onClick: props.onClose }, "Cancel"),
-        React.createElement(Button, { type: "button", size: "sm", disabled: !canSend, onClick: submit }, sending ? "Sending…" : (isEdit ? "Resubmit" : "Request network")),
-      ),
-    );
-  }
-
-  // Create-a-network modal (early-access → submits a reviewed request). Opened
-  // from the card's Create button, or prefilled from a needs-changes "Update".
-  function NetworkCreateModal(props) {
-    const isEdit = !!props.initial;
-    return React.createElement("div", { className: "index-dashboard__profile-overlay", onClick: props.onClose },
-      React.createElement("div", { className: "index-dashboard__profile-panel index-dashboard__net-modal", onClick: function (e) { e.stopPropagation(); } },
-        React.createElement("div", { className: "index-dashboard__profile-header" },
-          React.createElement("h2", { className: "index-dashboard__profile-title" }, isEdit ? "Update request" : "Create a network"),
-          React.createElement("button", { type: "button", className: "index-dashboard__profile-close", "aria-label": "Close", onClick: props.onClose }, "×"),
-        ),
-        React.createElement("div", { className: "index-dashboard__net-modal-body" },
-          React.createElement(RequestNetworkForm, { initial: props.initial, onSubmit: props.onSubmit, onClose: props.onClose }),
-        ),
+        React.createElement("button", { type: "button", className: "idx-btn-sm", onClick: props.onClose }, "cancel"),
+        React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: !canSend, onClick: submit }, sending ? "sending\u2026" : (isEdit ? "resubmit" : "request network")),
       ),
     );
   }
@@ -3175,6 +3136,12 @@
   // Networks card: "My networks" / "Discover" tabs on the left, a Create button
   // on the right. Create opens the (reviewed) request form as a modal. Owner
   // rows open a detail modal with Access-tab invite links (web parity).
+  /**
+   * Networks, as Index Web's page: a title with the way to start another,
+   * text tabs, and each network a row split by hairlines. A network opens as
+   * its own page in the same column ("◂ networks" back), and so does the
+   * request form: nothing here is a modal.
+   */
   function NetworksMini(props) {
     // null until the first read lands: loading, or an error when that read failed.
     const pending = !props.networks;
@@ -3188,13 +3155,8 @@
     const openState = React.useState(null);
     const openNet = openState[0];
     const setOpenNet = openState[1];
-    function tabButton(id, label, icon) {
-      return React.createElement("button", {
-        type: "button",
-        className: "index-dashboard__profile-tab index-dashboard__net-tab" + (tab === id ? " index-dashboard__profile-tab--active" : ""),
-        onClick: function () { setTab(id); },
-      }, icon || null, React.createElement("span", null, label));
-    }
+    const sorted = items.slice().sort(function (a, b) { return String(a.title || "").localeCompare(String(b.title || "")); });
+
     function onUpdated(merged) {
       setOpenNet(merged);
       if (props.onNetworkUpdated) props.onNetworkUpdated(merged);
@@ -3203,70 +3165,114 @@
       setOpenNet(null);
       if (props.onNetworkRemoved) props.onNetworkRemoved(net);
     }
-    return React.createElement("section", { className: "index-dashboard__net-card" },
-      React.createElement("div", { className: "index-dashboard__net-head" },
-        React.createElement("div", { className: "index-dashboard__profile-tabs index-dashboard__net-tabs" },
-          tabButton("mine", pending ? "My networks" : "My networks (" + formatCount(networks.count || items.length) + ")"),
-          tabButton("discover", "Discover", ICON_GLOBE()),
-        ),
-        React.createElement("div", { className: "index-dashboard__net-head-actions" },
-          React.createElement(Button, {
-            type: "button", outlined: true, size: "sm",
-            className: "index-dashboard__net-create-btn",
+
+    // Escape steps back out of a network or the request form, like "◂ networks".
+    const backRef = React.useRef(null);
+    backRef.current = props.creating ? props.onCloseCreate : openNet ? function () { setOpenNet(null); } : null;
+    React.useEffect(function () {
+      function onKey(event) {
+        if (event.key !== "Escape" || event.defaultPrevented || !backRef.current) return;
+        const active = document.activeElement;
+        if (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
+        backRef.current();
+      }
+      window.addEventListener("keydown", onKey);
+      return function () { window.removeEventListener("keydown", onKey); };
+    }, []);
+
+    function page(children) {
+      return React.createElement("div", { className: "idx-page-scroll" },
+        React.createElement("div", { className: "idx-page-col" }, children));
+    }
+
+    if (props.creating) {
+      const editing = !!props.editingRequest;
+      return page([
+        React.createElement("header", { key: "head", className: "idx-page-head idx-page-head--stack" },
+          React.createElement("button", { type: "button", className: "idx-back", onClick: props.onCloseCreate }, "\u25c2 networks"),
+          React.createElement("div", { className: "idx-page-head__row" },
+            React.createElement("h1", { className: "idx-page-title" }, editing ? "update request" : "new network")),
+          React.createElement("div", { className: "idx-page-sub" }, "reviewed by the index team before it goes live")),
+        React.createElement("div", { key: "form", className: "idx-net-form" },
+          React.createElement(RequestNetworkForm, { initial: props.editingRequest, onSubmit: props.onSubmitRequest, onClose: props.onCloseCreate })),
+      ]);
+    }
+
+    if (openNet) {
+      return React.createElement(NetworkDetailPage, {
+        key: openNet.id,
+        network: openNet,
+        webUrl: props.webUrl,
+        apiUrl: props.apiUrl,
+        currentUserId: props.currentUserId,
+        onClose: function () { setOpenNet(null); },
+        onUpdated: onUpdated,
+        onDeleted: onRemoved,
+        onLeft: onRemoved,
+        onOpenUser: props.onOpenUser,
+        onSelectIntent: props.onSelectIntent,
+        onStartIntent: props.onStartIntent,
+      });
+    }
+
+    function tabButton(id, label) {
+      return React.createElement("button", {
+        type: "button",
+        role: "tab",
+        "aria-selected": tab === id ? "true" : "false",
+        className: "idx-tabs__btn" + (tab === id ? " idx-tabs__btn--on" : ""),
+        onClick: function () { setTab(id); },
+      }, label);
+    }
+
+    let body;
+    if (pending) {
+      body = props.loadError
+        ? React.createElement("div", { className: "idx-empty-inline" }, "couldn't load your networks. ",
+          props.onRetry ? React.createElement("button", { type: "button", className: "idx-link", onClick: props.onRetry }, "try again") : null)
+        : React.createElement("div", { className: "idx-empty-inline" }, "loading networks\u2026");
+    } else if (tab === "discover") {
+      body = React.createElement(NetworkRows, {
+        items: discover, discover: true,
+        error: networks.error ? "couldn't load public networks." : null,
+        empty: "no public networks to discover right now.",
+        onJoin: props.onJoin, joiningId: props.joiningId, onRetry: props.onRetry,
+      });
+    } else {
+      body = React.createElement(React.Fragment, null,
+        requests.length
+          ? React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "idx-sec-head" }, "your requests"),
+            requests.map(function (req, index) {
+              return React.createElement(NetworkRequestRow, { key: req.id || String(index), request: req, onEdit: props.onEditRequest, onDismiss: props.onDismissRequest });
+            }),
+            React.createElement("div", { className: "idx-sec-head" }, "your networks"))
+          : null,
+        networks.error
+          ? React.createElement("div", { className: "idx-empty-inline" }, "couldn't load your networks. ",
+            props.onRetry ? React.createElement("button", { type: "button", className: "idx-link", onClick: props.onRetry }, "try again") : null)
+          : sorted.length === 0
+          ? React.createElement("div", { className: "idx-empty-inline" },
+            requests.length ? "no networks yet. yours shows up here once it's approved. " : "you're not in any networks yet. ",
+            React.createElement("button", { type: "button", className: "idx-link", onClick: function () { setTab("discover"); } }, "discover networks"))
+          : React.createElement(NetworkRows, { items: sorted, onOpen: setOpenNet }));
+    }
+
+    return page([
+      React.createElement("header", { key: "head", className: "idx-page-head idx-page-head--stack" },
+        React.createElement("div", { className: "idx-page-head__row" },
+          React.createElement("h1", { className: "idx-page-title" }, "networks"),
+          React.createElement("button", {
+            type: "button",
+            className: "idx-btn-sm idx-btn-sm--go",
+            title: "request a new network",
             onClick: function () { if (props.onCreate) props.onCreate(); },
-          }, ICON_PLUS(), "Create"),
-        ),
-      ),
-      pending
-        ? (props.loadError
-          ? React.createElement(EmptyState, { tone: "error", message: "couldn't load networks.", action: props.onRetry ? { label: "try again", onClick: props.onRetry } : null })
-          : React.createElement(EmptyState, { tone: "loading", message: "loading networks\u2026" }))
-        : tab === "discover"
-        ? React.createElement(NetworkRows, { items: discover, discover: true, error: networks.error ? "couldn't load networks." : null, empty: "no public networks to discover right now.", onJoin: props.onJoin, joiningId: props.joiningId, onRetry: props.onRetry })
-        : React.createElement("div", null,
-          requests.length
-            ? React.createElement("div", { className: "index-dashboard__net-list index-dashboard__net-request-list" },
-              requests.map(function (req, index) {
-                return React.createElement(NetworkRequestRow, { key: req.id || String(index), request: req, onEdit: props.onEditRequest, onDismiss: props.onDismissRequest });
-              }),
-            )
-            : null,
-          networks.error
-            ? React.createElement(EmptyState, { tone: "error", message: "couldn't load networks.", action: props.onRetry ? { label: "try again", onClick: props.onRetry } : null })
-            : items.length === 0
-              ? React.createElement(EmptyState, {
-                message: "you're not in any networks yet.",
-                action: [
-                  { label: "create a network", onClick: function () { if (props.onCreate) props.onCreate(); } },
-                  { label: "discover networks", onClick: function () { setTab("discover"); } },
-                ],
-              })
-              : React.createElement("div", { className: "index-dashboard__net-list" },
-                items.map(function (network, index) {
-                  return React.createElement(NetworkMiniRow, {
-                    key: network.id || String(index),
-                    network: network,
-                    onOpen: setOpenNet,
-                  });
-                }),
-              ),
-        ),
-      openNet
-        ? React.createElement(NetworkDetailModal, {
-          network: openNet,
-          webUrl: props.webUrl,
-          apiUrl: props.apiUrl,
-          currentUserId: props.currentUserId,
-          onClose: function () { setOpenNet(null); },
-          onUpdated: onUpdated,
-          onDeleted: onRemoved,
-          onLeft: onRemoved,
-          onOpenUser: props.onOpenUser,
-          onSelectIntent: props.onSelectIntent,
-          onStartIntent: props.onStartIntent,
-        })
-        : null,
-    );
+          }, "+ new network")),
+        React.createElement("div", { className: "idx-tabs", role: "tablist" },
+          tabButton("mine", pending ? "my networks" : "my networks (" + formatCount(networks.count || items.length) + ")"),
+          tabButton("discover", "discover"))),
+      React.createElement("div", { key: "body", className: "idx-net-body" }, body),
+    ]);
   }
 
   const NEW_INTENT_PROMPT = "what are you looking for right now?";
@@ -7492,6 +7498,10 @@
     const networkRequestsState = useState([]);
     const networkRequests = networkRequestsState[0];
     const setNetworkRequests = networkRequestsState[1];
+    // Bumped when the networks tab is picked, so it opens on the list rather than a network left open.
+    const networksNavState = useState(0);
+    const networksNav = networksNavState[0];
+    const setNetworksNav = networksNavState[1];
     const createOpenState = useState(false);
     const createOpen = createOpenState[0];
     const setCreateOpen = createOpenState[1];
@@ -7914,6 +7924,7 @@
       if (nextView !== "home") setActivePerson(null);
       if (nextView === "chat") refreshConversations();
       if (nextView === "networks" && !networks) loadNetworks();
+      if (nextView === "networks") { setNetworksNav(function (n) { return n + 1; }); closeCreate(); }
     }
 
     function selectIntent(id) {
@@ -8028,8 +8039,8 @@
         .catch(function () {});
     }
 
-    function openCreate() { setEditingRequest(null); setCreateOpen(true); }
-    function editNetworkRequest(req) { setEditingRequest(req); setCreateOpen(true); }
+    function openCreate() { setEditingRequest(null); setCreateOpen(true); setView("networks"); }
+    function editNetworkRequest(req) { setEditingRequest(req); setCreateOpen(true); setView("networks"); }
     function closeCreate() { setCreateOpen(false); setEditingRequest(null); }
 
     loadRef.current = load;
@@ -8310,44 +8321,45 @@
         onConversationRead: refreshConversations,
       });
     } else if (view === "networks") {
-      mainView = React.createElement("div", { className: "idx-page-scroll" },
-        React.createElement("div", { className: "idx-page-col" },
-          React.createElement(NetworksMini, {
-            networks: networks,
-            loadError: networksFailed,
-            onRetry: loadNetworks,
-            onStartIntent: startIntent,
-            requests: networkRequests,
-            webUrl: summary && summary.webUrl,
-            apiUrl: summary && summary.apiUrl,
-            currentUserId: summary && summary.currentUserId,
-            onCreate: openCreate,
-            onJoin: joinNetwork,
-            joiningId: joiningId,
-            onEditRequest: editNetworkRequest,
-            onDismissRequest: dismissNetworkRequest,
-            onOpenUser: function (uid) { selectView("home"); setActivePerson({ key: uid, userId: uid, name: "Member", stage: "talks", entries: [] }); },
-            onSelectIntent: selectIntent,
-            onNetworkUpdated: function (merged) {
-              if (!merged || !merged.id) return;
-              setNetworks(function (prev) {
-                if (!prev || !Array.isArray(prev.items)) return prev;
-                return Object.assign({}, prev, {
-                  items: prev.items.map(function (n) { return n && n.id === merged.id ? Object.assign({}, n, merged) : n; }),
-                });
-              });
-            },
-            onNetworkRemoved: function (net) {
-              if (!net || !net.id) return;
-              setNetworks(function (prev) {
-                if (!prev || !Array.isArray(prev.items)) return prev;
-                const items = prev.items.filter(function (n) { return !n || n.id !== net.id; });
-                return Object.assign({}, prev, { items: items, count: items.length });
-              });
-            },
-          }),
-        ),
-      );
+      mainView = React.createElement(NetworksMini, {
+        key: networksNav,
+        creating: createOpen,
+        editingRequest: editingRequest,
+        onSubmitRequest: submitNetworkRequest,
+        onCloseCreate: closeCreate,
+        networks: networks,
+        loadError: networksFailed,
+        onRetry: loadNetworks,
+        onStartIntent: startIntent,
+        requests: networkRequests,
+        webUrl: summary && summary.webUrl,
+        apiUrl: summary && summary.apiUrl,
+        currentUserId: summary && summary.currentUserId,
+        onCreate: openCreate,
+        onJoin: joinNetwork,
+        joiningId: joiningId,
+        onEditRequest: editNetworkRequest,
+        onDismissRequest: dismissNetworkRequest,
+        onOpenUser: function (uid) { selectView("home"); setActivePerson({ key: uid, userId: uid, name: "Member", stage: "talks", entries: [] }); },
+        onSelectIntent: selectIntent,
+        onNetworkUpdated: function (merged) {
+          if (!merged || !merged.id) return;
+          setNetworks(function (prev) {
+            if (!prev || !Array.isArray(prev.items)) return prev;
+            return Object.assign({}, prev, {
+              items: prev.items.map(function (n) { return n && n.id === merged.id ? Object.assign({}, n, merged) : n; }),
+            });
+          });
+        },
+        onNetworkRemoved: function (net) {
+          if (!net || !net.id) return;
+          setNetworks(function (prev) {
+            if (!prev || !Array.isArray(prev.items)) return prev;
+            const items = prev.items.filter(function (n) { return !n || n.id !== net.id; });
+            return Object.assign({}, prev, { items: items, count: items.length });
+          });
+        },
+      });
     } else if (view === "profile" || view === "settings") {
       mainView = React.createElement(ProfilePanel, {
         inline: true,
@@ -8369,9 +8381,6 @@
           onSelectView: selectView,
           onSignOut: signOut,
         })
-        : null,
-      createOpen
-        ? React.createElement(NetworkCreateModal, { initial: editingRequest, onSubmit: submitNetworkRequest, onClose: closeCreate })
         : null,
       error && summary && auth === "authed"
         ? React.createElement(EmptyState, { tone: "error", className: "index-dashboard__page-banner", message: error, action: { label: "try again", onClick: load } })
