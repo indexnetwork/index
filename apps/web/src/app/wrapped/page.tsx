@@ -4,7 +4,9 @@ import { Link, Navigate } from "react-router";
 import { AgentFace } from "@/components/workbench/agent-face";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useAuthenticatedAPI } from "@/lib/api";
-import { createWrappedService, type Wrapped, type WrappedCharacter } from "@/services/wrapped";
+import { createWrappedService, type Wrapped } from "@/services/wrapped";
+
+import { postText, renderCard } from "./card-image";
 
 import "./wrapped.css";
 
@@ -44,12 +46,11 @@ function Name({ name }: { name: string }) {
   return <>{words.join(" ")}{words.length ? " " : ""}<span className="wr-hl">{last}</span></>;
 }
 
-/** The picture as a file, for a share sheet or a download. */
-async function pictureFile(character: WrappedCharacter): Promise<File | null> {
-  if (!character.image) return null;
-  const blob = await (await fetch(character.image)).blob();
-  const extension = blob.type.split("/")[1] || "png";
-  return new File([blob], `index-wrapped.${extension}`, { type: blob.type });
+/** Where a shared link points. A link to someone's own machine is no use to anyone else, so local runs point at the live site. */
+function shareUrl(): string {
+  const { hostname, origin } = window.location;
+  const local = hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".local");
+  return `${local ? "https://index.network" : origin}/wrapped`;
 }
 
 /** A signed-in person's own Wrapped: one card with the character their intents add up to. */
@@ -63,6 +64,8 @@ export default function WrappedPage() {
   const [attempt, setAttempt] = useState(0);
   const [shared, setShared] = useState<string | null>(null);
   const sharedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The whole card as a picture, drawn as soon as the character arrives so a click never waits. */
+  const [card, setCard] = useState<File | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -74,6 +77,16 @@ export default function WrappedPage() {
   }, [isAuthenticated, service, attempt]);
 
   useEffect(() => () => { if (sharedTimer.current) clearTimeout(sharedTimer.current); }, []);
+
+  useEffect(() => {
+    const character = wrapped?.character;
+    if (!wrapped || !character) return;
+    let current = true;
+    renderCard(character, wrapped.year)
+      .then((blob) => { if (current) setCard(new File([blob], "index-wrapped.png", { type: "image/png" })); })
+      .catch(() => { if (current) setCard(null); });
+    return () => { current = false; };
+  }, [wrapped]);
 
   if (!isAuthenticated) return <Navigate to={`/login?next=${encodeURIComponent("/wrapped")}`} replace />;
 
@@ -87,34 +100,45 @@ export default function WrappedPage() {
   };
 
   const share = async () => {
-    if (!character) return;
-    const text = `${character.name}\n${character.description}`;
-    const url = `${window.location.origin}/wrapped`;
+    if (!character || !wrapped) return;
+    const text = postText(character);
+    const url = shareUrl();
     try {
-      const file = await pictureFile(character);
-      if (file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-        await navigator.share({ title: "Index Wrapped", text, files: [file] });
+      const file = card ?? new File([await renderCard(character, wrapped.year)], "index-wrapped.png", { type: "image/png" });
+      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: "Index Wrapped", text: `${text} ${url}`, files: [file] });
         return;
       }
-      if (file) {
-        // No share sheet here: hand over the picture itself.
-        const href = URL.createObjectURL(file);
-        const link = document.createElement("a");
-        link.href = href;
-        link.download = file.name;
-        link.click();
-        URL.revokeObjectURL(href);
-        say("saved");
-        return;
-      }
-      await navigator.clipboard.writeText(`${text}\n\nGet yours: ${url}`);
-      say("copied");
+      // No share sheet here: hand over the card itself.
+      const href = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = file.name;
+      link.click();
+      URL.revokeObjectURL(href);
+      say("saved");
     } catch (error) {
       // Closing the share sheet is not a failure.
       if (error instanceof DOMException && error.name === "AbortError") return;
       say("not available");
     }
   };
+
+  /**
+   * X cannot take a picture through a link, so the card goes on the clipboard
+   * for the person to paste into the post that opens. The link itself is a
+   * plain anchor, so no popup blocker stands in the way.
+   */
+  const copyCardForPost = () => {
+    if (!card || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return;
+    navigator.clipboard.write([new ClipboardItem({ "image/png": card })])
+      .then(() => say("card copied: paste it"))
+      .catch(() => undefined);
+  };
+
+  const postHref = character
+    ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(postText(character))}&url=${encodeURIComponent(shareUrl())}`
+    : "";
 
   return (
     <div className="wr">
@@ -170,8 +194,11 @@ export default function WrappedPage() {
 
         {character ? (
           <div className="wr-ctrl">
-            <span>made from your intents</span>
-            <button type="button" className="wr-btn wr-go" onClick={share}>{shared ?? "share"}</button>
+            <span>{shared ?? "made from your intents"}</span>
+            <div className="wr-actions">
+              <a className="wr-btn" href={postHref} target="_blank" rel="noopener noreferrer" onClick={copyCardForPost}>post on X</a>
+              <button type="button" className="wr-btn wr-go" onClick={share}>share</button>
+            </div>
           </div>
         ) : null}
       </div>
