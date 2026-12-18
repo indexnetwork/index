@@ -976,43 +976,125 @@
       )
       : null;
 
-    const header = React.createElement("header", { className: "index-agent-header", key: "header" },
-      props.leading || null,
-      React.createElement("div", { className: "index-agent-header__group" },
+    const acctOpenState = useState(false);
+    const acctOpen = acctOpenState[0];
+    const setAcctOpen = acctOpenState[1];
+    const acctRef = useRef(null);
+
+    useEffect(function () {
+      if (!acctOpen) return undefined;
+      function onDown(event) {
+        if (acctRef.current && !acctRef.current.contains(event.target)) setAcctOpen(false);
+      }
+      function onKey(event) {
+        if (event.key === "Escape") { event.preventDefault(); setAcctOpen(false); }
+      }
+      document.addEventListener("mousedown", onDown);
+      window.addEventListener("keydown", onKey);
+      return function () {
+        document.removeEventListener("mousedown", onDown);
+        window.removeEventListener("keydown", onKey);
+      };
+    }, [acctOpen]);
+
+    const currentView = props.view || "home";
+    const user = props.currentUser || null;
+    function navTab(id, label, badge, soft) {
+      const on = currentView === id;
+      return React.createElement("button", {
+        key: id,
+        type: "button",
+        className: "idx-topnav__tab" + (on ? " idx-topnav__tab--on" : ""),
+        "aria-current": on ? "page" : undefined,
+        onClick: function () { if (props.onSelectView) props.onSelectView(id); },
+      },
+        React.createElement("span", null, label),
+        badge > 0
+          ? React.createElement("span", {
+            className: "idx-topnav__badge" + (soft ? " idx-topnav__badge--soft" : ""),
+          }, badge > 99 ? "99+" : String(badge))
+          : null,
+      );
+    }
+
+    const header = React.createElement("header", { className: "idx-topnav", key: "header" },
+      React.createElement("nav", { className: "idx-topnav__tabs", "aria-label": "Discover views" },
+        navTab("home", "home", props.needsYou || 0, false),
+        navTab("intents", "intents", props.intentsCount || 0, true),
+        navTab("chat", "conversations", props.unreadCount || 0, false),
+        navTab("networks", "networks", 0, true),
+      ),
+      React.createElement("div", { className: "idx-topnav__right" },
         React.createElement("button", {
           type: "button",
-          className: "index-agent-header__switcher",
+          className: "idx-topnav__neg",
           role: "button",
           "aria-haspopup": "dialog",
           "aria-expanded": open ? "true" : "false",
+          title: "Choose which agent negotiates for you",
           onClick: function () { setError(""); setOpen(true); refresh(); },
         },
-          React.createElement("span", { className: "index-agent-header__label" },
-            React.createElement("span", { className: "index-agent-header__eyebrow" }, "NEGOTIATOR"),
-            React.createElement("span", { className: "index-agent-header__name" }, shownName),
-          ),
-          tag(shownStatus, false),
+          React.createElement("span", { className: "index-agent-header__dot", "data-status": shownStatus }),
+          React.createElement("span", { className: "idx-topnav__neg-name" }, shownName),
+          React.createElement("span", { className: "idx-topnav__neg-sep", "aria-hidden": "true" }, "\u00b7"),
+          React.createElement("span", { className: "idx-topnav__neg-status", "data-status": shownStatus }, shownStatus),
           React.createElement("svg", {
-            width: 10, height: 10, viewBox: "0 0 10 10", fill: "none",
-            stroke: "#8A867F", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round",
+            width: 9, height: 9, viewBox: "0 0 10 10", fill: "none",
+            stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round",
             "aria-hidden": "true",
           },
             React.createElement("path", { d: "M2 3.5 5 1.2 8 3.5" }),
             React.createElement("path", { d: "M2 6.5 5 8.8 8 6.5" }),
           ),
         ),
-        React.createElement("button", {
-          type: "button",
-          className: "index-agent-header__icon" + (props.hasUnread ? " index-agent-header__icon--dot" : ""),
-          "aria-label": "Messages",
-          onClick: props.onChat,
-        }, headerIcon(["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"])),
-        React.createElement("button", {
-          type: "button",
-          className: "index-agent-header__icon",
-          "aria-label": "Profile & settings",
-          onClick: props.onProfile,
-        }, headerIcon(["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8"])),
+        React.createElement("div", { className: "idx-acct", ref: acctRef },
+          React.createElement("button", {
+            type: "button",
+            className: "idx-acct__btn" + (acctOpen || currentView === "profile" || currentView === "settings" ? " idx-acct__btn--on" : ""),
+            "aria-haspopup": "menu",
+            "aria-expanded": acctOpen ? "true" : "false",
+            "aria-label": "Account menu",
+            title: (user && user.name) || "Profile & settings",
+            onClick: function () { setAcctOpen(function (v) { return !v; }); },
+          },
+            React.createElement(UserAvatar, {
+              id: (user && user.id) || "me",
+              name: (user && user.name) || "You",
+              avatar: user && user.avatar,
+              className: "idx-acct__avatar",
+            }),
+          ),
+          acctOpen
+            ? React.createElement("div", { className: "idx-acct__menu", role: "menu" },
+              user && (user.name || user.email)
+                ? React.createElement("div", { className: "idx-acct__who" },
+                  user.name ? React.createElement("div", { className: "idx-acct__name" }, user.name) : null,
+                  user.email ? React.createElement("div", { className: "idx-acct__email" }, user.email) : null,
+                )
+                : null,
+              React.createElement("button", {
+                type: "button",
+                role: "menuitem",
+                className: "idx-acct__item" + (currentView === "profile" ? " idx-acct__item--on" : ""),
+                onClick: function () { setAcctOpen(false); if (props.onSelectView) props.onSelectView("profile"); },
+              }, "profile"),
+              React.createElement("button", {
+                type: "button",
+                role: "menuitem",
+                className: "idx-acct__item" + (currentView === "settings" ? " idx-acct__item--on" : ""),
+                onClick: function () { setAcctOpen(false); if (props.onSelectView) props.onSelectView("settings"); },
+              }, "settings"),
+              props.onSignOut
+                ? React.createElement("button", {
+                  type: "button",
+                  role: "menuitem",
+                  className: "idx-acct__item idx-acct__item--danger",
+                  onClick: function () { setAcctOpen(false); props.onSignOut(); },
+                }, "sign out")
+                : null,
+            )
+            : null,
+        ),
       ),
       open ? React.createElement("div", {
         className: "index-agent-header__scrim",
@@ -1108,14 +1190,21 @@
     window.dispatchEvent(new PopStateEvent("popstate"));
   }
 
+  const VALID_VIEWS = { home: true, intents: true, chat: true, networks: true, profile: true, settings: true };
+
   function parseView() {
     const params = pageSearchParams();
     const chat = params.get("chat");
+    const intentId = params.get("intent") || null;
+    const rawView = params.get("view") || "";
+    let view = VALID_VIEWS[rawView] ? rawView : "home";
+    if (params.has("chat")) view = "chat";
+    else if (params.get("profile") === "1") view = "profile";
+    else if (intentId && !VALID_VIEWS[rawView]) view = "intents";
     return {
-      intentId: params.get("intent") || null,
-      messagesOpen: params.has("chat"),
+      view: view,
+      intentId: intentId,
       messagesTarget: chat || null,
-      profileOpen: params.get("profile") === "1",
       viewUserId: params.get("user") || null,
     };
   }
@@ -1126,12 +1215,14 @@
 
   function viewPath(view) {
     const params = pageSearchParams();
+    const v = view.view && VALID_VIEWS[view.view] ? view.view : "home";
+    if (v !== "home" && !(v === "intents" && view.intentId)) params.set("view", v);
+    else params.delete("view");
     if (view.intentId) params.set("intent", view.intentId);
     else params.delete("intent");
-    if (view.messagesOpen) params.set("chat", view.messagesTarget || "");
+    if (v === "chat" && view.messagesTarget) params.set("chat", view.messagesTarget);
     else params.delete("chat");
-    if (view.profileOpen) params.set("profile", "1");
-    else params.delete("profile");
+    params.delete("profile");
     if (view.viewUserId) params.set("user", view.viewUserId);
     else params.delete("user");
     const q = params.toString();
@@ -5035,9 +5126,12 @@
     const enrichFoundState = useState(true);
     const enrichFound = enrichFoundState[0];
     const setEnrichFound = enrichFoundState[1];
-    const tabState = useState("profile");
+    const tabState = useState(props.initialTab || "profile");
     const tab = tabState[0];
     const setTab = tabState[1];
+    useEffect(function () {
+      if (props.initialTab) setTab(props.initialTab);
+    }, [props.initialTab]);
     const formState = useState(null);
     const form = formState[0];
     const setForm = formState[1];
@@ -5484,13 +5578,16 @@
       });
     }
 
+    const inline = !!props.inline;
     const title = gettingStarted
       ? "Getting started"
-      : (readOnly ? ((form && form.name) || "Profile") : "settings");
+      : (readOnly ? ((form && form.name) || "Profile") : (tab === "profile" ? "profile" : "settings"));
 
     const panel = React.createElement("div", {
-      className: "index-dashboard__profile-panel" + (gettingStarted ? " index-dashboard__profile-panel--getting-started" : ""),
-      onClick: gettingStarted ? undefined : function (e) { e.stopPropagation(); },
+      className: "index-dashboard__profile-panel"
+        + (gettingStarted ? " index-dashboard__profile-panel--getting-started" : "")
+        + (inline ? " index-dashboard__profile-panel--inline" : ""),
+      onClick: (gettingStarted || inline) ? undefined : function (e) { e.stopPropagation(); },
     },
       React.createElement("div", { className: "index-dashboard__profile-header" },
         React.createElement("h2", { className: "index-dashboard__profile-title" }, title),
@@ -5498,7 +5595,7 @@
           (!gettingStarted && !readOnly && props.onSignOut)
             ? React.createElement("button", { type: "button", className: "index-dashboard__profile-signout", onClick: props.onSignOut }, "Sign out")
             : null,
-          gettingStarted
+          (gettingStarted || inline)
             ? null
             : React.createElement("button", { type: "button", className: "index-dashboard__profile-close", "aria-label": "Close", onClick: props.onClose }, "×"),
         ),
@@ -5585,6 +5682,11 @@
         }));
       }
       return wrap(panel);
+    }
+    if (inline) {
+      return React.createElement("div", { className: "idx-page-scroll" },
+        React.createElement("div", { className: "idx-page-col" }, panel),
+      );
     }
     return React.createElement("div", { className: "index-dashboard__profile-overlay", onClick: props.onClose }, panel);
   }
@@ -6061,18 +6163,1252 @@
     );
   }
 
+  // ── New Index Web UX parity helpers & views ─────────────────────────────
+  const HOME_STATUS_LINES = [
+    "good things are taking shape.",
+    "the world is rearranging around your intentions.",
+    "an opportunity is taking shape.",
+    "your next coincidence is in the making.",
+    "possibilities are finding their way to you.",
+    "your intentions are finding their counterparts.",
+  ];
+  const HOME_STATUS_LINE = HOME_STATUS_LINES[Math.floor(Math.random() * HOME_STATUS_LINES.length)];
+  const SKIP_ANSWER = "skip this one. use your best judgement.";
+  const STAGE_RANK = { awaiting: 0, talks: 1, chat: 2, closed: 3 };
+  const PLEASANTRY_RE = /^(thank you|thanks|hi|hello|hey|great|glad|appreciate|happy to hear)\b/i;
+  const THEIR_VERB = { propose: "wrote", counter: "replied", accept: "agreed", decline: "passed" };
+  const OWN_VERB = { propose: "wrote to", counter: "replied to", accept: "agreed with", decline: "passed on" };
+
+  function stageOfItem(item, hasChat) {
+    const bucket = bucketForStatus(item && item.status, item && item.viewerCommitted);
+    if (bucket === "closed") return "closed";
+    if (bucket === "accepted") return "chat";
+    if (bucket === "awaiting you") return hasChat ? "chat" : "awaiting";
+    if (bucket === "negotiating") return "talks";
+    return "talks";
+  }
+
+  function personKeyOf(item) {
+    return (item && (item.counterpartUserId || item.userId || item.opportunityId)) || "";
+  }
+
+  function shortDateText(iso) {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }).toLowerCase();
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function agoText(iso, now) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return "";
+    const seconds = Math.max(0, Math.floor(((now || Date.now()) - t) / 1000));
+    if (seconds < 60) return "now";
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return minutes + "m";
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + "h";
+    const days = Math.floor(hours / 24);
+    return days < 7 ? days + "d" : Math.floor(days / 7) + "w";
+  }
+
+  function gistSentence(message) {
+    const text = String(message || "").trim().replace(/\s+/g, " ");
+    if (!text) return "";
+    const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z0-9"'\u201c])/).filter(Boolean);
+    const chosen = sentences.filter(function (s) { return !PLEASANTRY_RE.test(s); })[0];
+    return chosen || sentences[0] || text;
+  }
+
+  function moveWordsFor(action, own) {
+    if (own) return { before: "your agent " + (OWN_VERB[action] || "wrote to") + " ", after: "'s agent" };
+    return { before: "", after: "'s agent " + (THEIR_VERB[action] || "wrote") };
+  }
+
+  function joinPickedAnswers(list) {
+    if (list.length < 2) return list.join("");
+    return list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
+  }
+
+  function questionAskerInfo(q) {
+    const matches = Array.isArray(q && q.matches) ? q.matches : [];
+    const seen = {};
+    const people = [];
+    matches.forEach(function (m) {
+      const cp = m && m.counterparty;
+      if (cp && cp.name && !seen[cp.id || cp.name]) {
+        seen[cp.id || cp.name] = true;
+        people.push(cp);
+      }
+    });
+    if (people.length === 1) {
+      return { owner: people[0], people: people, label: people[0].name.split(" ")[0] + "'s agent", wants: matches[0] && matches[0].counterparty && matches[0].counterparty.wants };
+    }
+    return { owner: null, people: people, label: "your agent", wants: null };
+  }
+
+  function HomeQuestionCard(props) {
+    const q = props.question;
+    const ownState = React.useState("");
+    const own = ownState[0];
+    const setOwn = ownState[1];
+    const pickedState = React.useState([]);
+    const picked = pickedState[0];
+    const setPicked = pickedState[1];
+    const options = Array.isArray(q.options) ? q.options : [];
+    const multiple = !!q.multiple && options.length > 1;
+    const asker = questionAskerInfo(q);
+    const lead = asker.owner || asker.people[0] || null;
+    const reach = Array.isArray(q.intentIds) && q.intentIds.length > 1 ? "for " + q.intentIds.length + " of your intents" : null;
+
+    function toggle(opt) {
+      setPicked(function (cur) {
+        return cur.indexOf(opt) >= 0 ? cur.filter(function (v) { return v !== opt; }) : cur.concat([opt]);
+      });
+    }
+
+    function submit(text, label) {
+      const value = String(text || "").trim();
+      if (!value || !props.onAnswer) return;
+      props.onAnswer(q, value, label);
+    }
+
+    const sentLabel = asker.owner ? "answered. your agent takes it back to " + asker.label + "." : null;
+    return React.createElement("div", { className: "idx-card idx-card--static idx-qcard" },
+      lead
+        ? React.createElement(UserAvatar, { id: lead.id || lead.name, name: lead.name, avatar: lead.avatar, className: "idx-card__avatar" })
+        : React.createElement("span", { className: "idx-card__avatar idx-card__avatar--agent", "aria-hidden": "true" }, "H"),
+      React.createElement("div", { className: "idx-card__body" },
+        React.createElement("div", { className: "idx-card__row" },
+          React.createElement("b", null, asker.label),
+          asker.wants ? React.createElement("span", { className: "idx-via" }, "\u00b7 looking for " + asker.wants) : null,
+          reach ? React.createElement("span", { className: "idx-via" }, "\u00b7 " + reach) : null,
+          multiple ? React.createElement("span", { className: "idx-via" }, "\u00b7 pick any") : null,
+          React.createElement("button", {
+            type: "button",
+            className: "idx-link idx-qcard__skip",
+            onClick: function () { submit(SKIP_ANSWER, "question skipped"); },
+          }, "skip"),
+        ),
+        React.createElement("div", { className: "idx-blurb" }, q.question),
+        React.createElement("div", { className: "idx-chips" },
+          options.map(function (opt) {
+            const on = multiple && picked.indexOf(opt) >= 0;
+            return React.createElement("button", {
+              key: opt,
+              type: "button",
+              className: "idx-chip" + (on ? " idx-chip--picked" : ""),
+              "aria-pressed": multiple ? (on ? "true" : "false") : undefined,
+              onClick: function () {
+                if (multiple) toggle(opt);
+                else submit(opt, sentLabel || ("answered \u201c" + opt + "\u201d"));
+              },
+            }, opt);
+          }),
+          React.createElement("form", {
+            className: "idx-chip idx-chip--own",
+            onSubmit: function (e) {
+              e.preventDefault();
+              const answer = multiple
+                ? joinPickedAnswers(options.filter(function (o) { return picked.indexOf(o) >= 0; }).concat(own.trim() ? [own.trim()] : []))
+                : own.trim();
+              if (answer) submit(answer, sentLabel || ("answered \u201c" + answer + "\u201d"));
+            },
+          },
+            React.createElement("input", {
+              value: own,
+              onChange: function (e) { setOwn(e.target.value); },
+              placeholder: options.length ? (multiple ? "anything else\u2026" : "something else\u2026") : "type your answer\u2026",
+              "aria-label": "Your answer",
+              size: Math.max(14, own.length + 1),
+            }),
+            (own.trim() || (multiple && picked.length > 0))
+              ? React.createElement("button", { type: "submit", className: "idx-chip__send" }, "send")
+              : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  function InlineDmThread(props) {
+    const useState = React.useState;
+    const useEffect = React.useEffect;
+    const useRef = React.useRef;
+    const convIdState = useState(props.conversationId || null);
+    const convId = convIdState[0];
+    const setConvId = convIdState[1];
+    const messagesState = useState([]);
+    const messages = messagesState[0];
+    const setMessages = messagesState[1];
+    const loadingState = useState(true);
+    const loading = loadingState[0];
+    const setLoading = loadingState[1];
+    const failedState = useState(false);
+    const failed = failedState[0];
+    const setFailed = failedState[1];
+    const inputState = useState("");
+    const input = inputState[0];
+    const setInput = inputState[1];
+    const sendingState = useState(false);
+    const sending = sendingState[0];
+    const setSending = sendingState[1];
+    const sendErrState = useState(null);
+    const sendErr = sendErrState[0];
+    const setSendErr = sendErrState[1];
+    const threadRef = useRef(null);
+    const convIdRef = useRef(convId);
+    convIdRef.current = convId;
+    const currentUserId = props.currentUserId || "";
+
+    function markConvRead(id, at) {
+      if (!id) return;
+      try {
+        const map = JSON.parse(window.localStorage.getItem("index_msg_read") || "{}") || {};
+        const stamp = at || new Date().toISOString();
+        if ((map[id] || "") < stamp) {
+          map[id] = stamp;
+          window.localStorage.setItem("index_msg_read", JSON.stringify(map));
+        }
+      } catch (e) { /* noop */ }
+      if (props.onRead) props.onRead(id);
+    }
+
+    function loadMessages(id) {
+      if (!id) return;
+      setLoading(true);
+      setFailed(false);
+      fetchPluginJSON(API + "/conversations/" + encodeURIComponent(id) + "/messages")
+        .then(function (payload) {
+          if (!payload || payload.success === false) throw new Error((payload && payload.error) || "unreadable");
+          const uid = payload.currentUserId || currentUserId;
+          const list = (payload.messages || [])
+            .map(function (m) { return normalizeMessage(m, uid); })
+            .filter(Boolean);
+          setMessages(list);
+          if (props.onCount) props.onCount(list.filter(function (m) { return m.text && m.text.trim(); }).length);
+          const last = list[list.length - 1];
+          markConvRead(id, last && last.createdAt);
+        })
+        .catch(function () { setFailed(true); })
+        .finally(function () { setLoading(false); });
+    }
+
+    useEffect(function () {
+      let alive = true;
+      setMessages([]);
+      setSendErr(null);
+      if (props.conversationId) {
+        setConvId(props.conversationId);
+        loadMessages(props.conversationId);
+        return function () { alive = false; };
+      }
+      if (!props.peerUserId) {
+        setConvId(null);
+        setLoading(false);
+        return function () { alive = false; };
+      }
+      setLoading(true);
+      setFailed(false);
+      fetchPluginJSON(API + "/conversations/dm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ peerUserId: props.peerUserId }),
+      })
+        .then(function (payload) {
+          if (!alive) return;
+          const id = payload && (payload.conversationId || (payload.conversation && payload.conversation.id));
+          if (!id) throw new Error((payload && payload.error) || "Could not open chat.");
+          setConvId(id);
+          loadMessages(id);
+        })
+        .catch(function () {
+          if (alive) { setFailed(true); setLoading(false); }
+        });
+      return function () { alive = false; };
+    }, [props.conversationId, props.peerUserId]);
+
+    useEffect(function () {
+      if (!convId) return undefined;
+      return subscribeUserEvents(function (frame) {
+        if (!frame || frame.type !== "message" || frame.conversationId !== convIdRef.current) return;
+        const msg = normalizeMessage(frame.message, currentUserId);
+        if (!msg) return;
+        setMessages(function (prev) {
+          if (prev.some(function (m) { return m.id === msg.id; })) return prev;
+          const next = prev.concat([msg]);
+          if (props.onCount) props.onCount(next.filter(function (m) { return m.text && m.text.trim(); }).length);
+          return next;
+        });
+        markConvRead(convIdRef.current, msg.createdAt);
+      });
+    }, [convId, currentUserId]);
+
+    useEffect(function () {
+      const node = threadRef.current;
+      if (node) node.scrollTop = node.scrollHeight;
+    }, [messages.length]);
+
+    function send() {
+      const text = input.trim();
+      if (!text || !convId || sending) return;
+      setSending(true);
+      setSendErr(null);
+      fetchPluginJSON(API + "/conversations/" + encodeURIComponent(convId) + "/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text }),
+      })
+        .then(function (payload) {
+          if (!payload || payload.success === false) throw new Error((payload && payload.error) || "Message could not be sent.");
+          const msg = normalizeMessage(payload.message, currentUserId);
+          setInput("");
+          if (msg) {
+            setMessages(function (prev) {
+              if (prev.some(function (m) { return m.id === msg.id; })) return prev;
+              const next = prev.concat([msg]);
+              if (props.onCount) props.onCount(next.filter(function (m) { return m.text && m.text.trim(); }).length);
+              return next;
+            });
+            markConvRead(convId, msg.createdAt);
+          } else {
+            loadMessages(convId);
+          }
+        })
+        .catch(function (err) { setSendErr(err && err.message ? err.message : String(err)); })
+        .finally(function () { setSending(false); });
+    }
+
+    const visible = messages.filter(function (m) { return m.text && m.text.trim(); });
+    return React.createElement("div", { className: "idx-dm" },
+      React.createElement("div", { className: "idx-dm__thread", ref: threadRef },
+        loading
+          ? React.createElement(EmptyState, { tone: "loading", message: "loading messages\u2026" })
+          : failed
+          ? React.createElement(EmptyState, { tone: "error", message: "couldn't load messages.", action: convId ? { label: "try again", onClick: function () { loadMessages(convId); } } : null })
+          : visible.length === 0
+          ? React.createElement(EmptyState, { message: "no messages yet. say hello." })
+          : visible.map(function (m) {
+            let cls = "index-dashboard__msg-bubble";
+            if (m.mine) cls += " index-dashboard__msg-bubble--mine";
+            if (m.isInternal) cls += " index-dashboard__msg-bubble--internal";
+            return React.createElement("div", {
+              key: m.id,
+              className: "index-dashboard__msg-row" + (m.mine ? " index-dashboard__msg-row--mine" : ""),
+            },
+              React.createElement("div", { className: cls }, m.text),
+              React.createElement("span", { className: "index-dashboard__msg-time" }, timeStamp(m.createdAt)),
+            );
+          }),
+      ),
+      sendErr ? React.createElement("div", { className: "index-dashboard__error", style: { margin: "0 0.75rem 0.5rem" } }, sendErr) : null,
+      React.createElement("div", { className: "index-dashboard__msg-composer" },
+        React.createElement("textarea", {
+          className: "index-dashboard__textarea index-dashboard__msg-input",
+          rows: 1,
+          value: input,
+          placeholder: "write a message\u2026",
+          onChange: function (e) { setInput(e.target.value); },
+          onKeyDown: function (e) {
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+          },
+        }),
+        React.createElement("button", {
+          type: "button",
+          className: "index-dashboard__msg-send",
+          "aria-label": "Send",
+          disabled: sending || !input.trim() || !convId,
+          onClick: send,
+        }, "\u2191"),
+      ),
+    );
+  }
+
+  function PersonPane(props) {
+    const useState = React.useState;
+    const useEffect = React.useEffect;
+    const person = props.person;
+    const userId = person && person.userId;
+    const tabState = useState(person && person.view === "chat" ? "chat" : "summary");
+    const tab = tabState[0];
+    const setTab = tabState[1];
+    const profileState = useState(null);
+    const profile = profileState[0];
+    const setProfile = profileState[1];
+    const sharedState = useState(null);
+    const shared = sharedState[0];
+    const setShared = sharedState[1];
+    const oppsState = useState(null);
+    const opps = oppsState[0];
+    const setOpps = oppsState[1];
+    const openOppState = useState((person && person.openOppId) || null);
+    const openOpp = openOppState[0];
+    const setOpenOpp = openOppState[1];
+    const turnsByOppState = useState({});
+    const turnsByOpp = turnsByOppState[0];
+    const setTurnsByOpp = turnsByOppState[1];
+    const showClosedState = useState(false);
+    const showClosed = showClosedState[0];
+    const setShowClosed = showClosedState[1];
+    const chatCountState = useState(0);
+    const chatCount = chatCountState[0];
+    const setChatCount = chatCountState[1];
+
+    useEffect(function () {
+      setTab(person && person.view === "chat" ? "chat" : "summary");
+      setOpenOpp((person && person.openOppId) || null);
+      setShowClosed(false);
+      setChatCount(0);
+    }, [userId, person && person.opportunityId, person && person.view, person && person.openOppId]);
+
+    useEffect(function () {
+      if (!userId || (person && person.notOnIndex)) { setProfile(null); setShared(null); return undefined; }
+      let alive = true;
+      setProfile(null);
+      setShared(null);
+      fetchPluginJSON(API + "/profile/" + encodeURIComponent(userId))
+        .then(function (p) { if (alive && p && p.success !== false && p.profile) setProfile(p.profile); })
+        .catch(function () {});
+      fetchPluginJSON(API + "/networks/shared/" + encodeURIComponent(userId))
+        .then(function (p) { if (alive && p && p.success !== false) setShared(Array.isArray(p.networks) ? p.networks : []); })
+        .catch(function () { if (alive) setShared([]); });
+      return function () { alive = false; };
+    }, [userId, person && person.notOnIndex]);
+
+    useEffect(function () {
+      if (!userId) { setOpps(null); return undefined; }
+      let alive = true;
+      let fullDone = false;
+      setOpps(null);
+      fetchPluginJSON(API + "/opportunities?peerUserId=" + encodeURIComponent(userId) + "&presentation=skeleton")
+        .then(function (p) { if (alive && !fullDone && p && p.success !== false && Array.isArray(p.items)) setOpps(p.items); })
+        .catch(function () {});
+      fetchPluginJSON(API + "/opportunities?peerUserId=" + encodeURIComponent(userId))
+        .then(function (p) {
+          fullDone = true;
+          if (alive && p && p.success !== false && Array.isArray(p.items)) setOpps(p.items);
+        })
+        .catch(function () { if (alive) setOpps(function (cur) { return cur || []; }); });
+      return function () { alive = false; };
+    }, [userId]);
+
+    useEffect(function () {
+      if (!openOpp || turnsByOpp[openOpp]) return undefined;
+      let alive = true;
+      setTurnsByOpp(function (prev) { return Object.assign({}, prev, { [openOpp]: { loading: true, turns: [] } }); });
+      fetchPluginJSON(API + "/opportunities/" + encodeURIComponent(openOpp) + "/negotiation")
+        .then(function (p) {
+          if (!alive) return;
+          const turns = p && p.negotiation && Array.isArray(p.negotiation.turns) ? p.negotiation.turns : [];
+          setTurnsByOpp(function (prev) { return Object.assign({}, prev, { [openOpp]: { loading: false, turns: turns } }); });
+        })
+        .catch(function () {
+          if (alive) setTurnsByOpp(function (prev) { return Object.assign({}, prev, { [openOpp]: { loading: false, turns: [], error: true } }); });
+        });
+      return function () { alive = false; };
+    }, [openOpp]);
+
+    if (!person) return null;
+    const displayName = (profile && profile.name) || person.name || "Member";
+    const displayAvatar = (profile && profile.avatar) || person.avatar;
+    const first = displayName.split(/\s+/)[0] || "them";
+    const knownConvId = person.conversationId || (userId && props.peerChats && props.peerChats[userId]) || null;
+    const decision = props.decisions && props.decisions[person.key];
+    const hasChat = !!knownConvId || decision === "accepted" || person.stage === "chat";
+    const canChat = hasChat && !!userId && !person.notOnIndex;
+    const awaiting = person.stage === "awaiting" && !decision && !knownConvId;
+    const busy = !!(props.actingId && person.entries && person.entries.some(function (e) { return e.opportunityId === props.actingId; }));
+    const socials = profile && profile.socials ? displayProfileSocials(profile.socials) : [];
+
+    const allOpps = (opps && opps.length) ? opps : (Array.isArray(person.entries) ? person.entries : []);
+    const ranked = allOpps.map(function (item) {
+      const st = stageOfItem(item, !!knownConvId);
+      const label = st === "chat" ? "accepted"
+        : st === "awaiting" ? "waiting on you"
+        : st === "talks" ? "in progress"
+        : (item.status === "rejected" ? "not a fit" : "missed");
+      return { item: item, stage: st, label: label };
+    }).sort(function (a, b) { return (STAGE_RANK[a.stage] || 0) - (STAGE_RANK[b.stage] || 0); });
+    const liveOpps = ranked.filter(function (r) { return r.stage !== "closed"; });
+    const closedOpps = ranked.filter(function (r) { return r.stage === "closed"; });
+
+    function renderOppRow(row) {
+      const item = row.item;
+      const isOpen = openOpp === item.opportunityId;
+      const headline = item.headline || item.mainText || "an opportunity";
+      const why = item.personalizedSummary || (item.mainText && item.mainText !== headline ? item.mainText : "");
+      const turnState = turnsByOpp[item.opportunityId];
+      return React.createElement("div", {
+        key: item.opportunityId,
+        className: "idx-orow" + (isOpen ? " idx-orow--open" : "") + (row.stage === "closed" ? " idx-orow--closed" : ""),
+      },
+        React.createElement("button", {
+          type: "button",
+          className: "idx-orow__head",
+          "aria-expanded": isOpen ? "true" : "false",
+          onClick: function () { setOpenOpp(isOpen ? null : item.opportunityId); },
+        },
+          React.createElement("span", { className: "idx-orow__meta" },
+            React.createElement("span", { className: "idx-status idx-status--" + row.stage }, row.label),
+            item.createdAt ? React.createElement("span", { className: "idx-via" }, shortDateText(item.createdAt)) : null,
+            React.createElement("span", { className: "idx-orow__chev", "aria-hidden": "true" }, isOpen ? "\u25be" : "\u203a"),
+          ),
+          React.createElement("span", { className: "idx-orow__title" }, headline),
+        ),
+        isOpen
+          ? React.createElement("div", { className: "idx-orow__log" },
+            why ? React.createElement("p", { className: "idx-orow__why" }, why) : null,
+            !turnState || turnState.loading
+              ? React.createElement("div", { className: "idx-via" }, "loading agent log\u2026")
+              : turnState.turns && turnState.turns.length
+              ? turnState.turns.map(function (t, i) {
+                return React.createElement("div", { key: i, className: "idx-turn" },
+                  React.createElement("div", { className: "idx-turn__who" }, t.speaker || "agent"),
+                  React.createElement("div", { className: "idx-turn__msg" }, t.text || ""),
+                );
+              })
+              : React.createElement("div", { className: "idx-via" }, "no agent turns yet."),
+          )
+          : null,
+      );
+    }
+
+    const chatOff = canChat ? null
+      : person.stage === "awaiting" ? ("accept and your chat with " + first + " starts right here.")
+      : person.notOnIndex || !userId ? (first + " isn't on index yet. the chat opens here once they join.")
+      : person.stage === "closed" ? "this one is closed."
+      : "opens here once you both accept.";
+
+    return React.createElement("aside", { className: "idx-pane" + (props.grow ? " idx-pane--grow" : ""), "aria-label": "you and " + first },
+      React.createElement("header", { className: "idx-pane__head" },
+        !props.pinned && props.onClose
+          ? React.createElement("button", { type: "button", className: "idx-pane__close", "aria-label": "Close (Esc)", title: "Close (Esc)", onClick: props.onClose }, "\u00d7")
+          : null,
+        React.createElement("div", { className: "idx-pane__id" },
+          React.createElement(UserAvatar, { id: userId || person.opportunityId || displayName, name: displayName, avatar: displayAvatar, className: "idx-pane__avatar" }),
+          React.createElement("div", { className: "idx-pane__who" },
+            React.createElement("div", { className: "idx-pane__name" }, displayName),
+            React.createElement("div", { className: "idx-pane__sub" },
+              person.notOnIndex ? "not on index yet"
+                : (profile && profile.username ? "@" + profile.username : (profile && profile.location) || ""),
+            ),
+          ),
+        ),
+        awaiting
+          ? React.createElement("div", { className: "idx-actions idx-pane__acts" },
+            React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "accepted"); } }, busy ? "accepting\u2026" : "accept"),
+            React.createElement("button", { type: "button", className: "idx-btn-sm", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "rejected"); } }, "pass"),
+          )
+          : null,
+        React.createElement("div", { className: "idx-pane__tabs", role: "tablist" },
+          React.createElement("button", { type: "button", role: "tab", className: "idx-pane__tab" + (tab === "summary" ? " idx-pane__tab--on" : ""), "aria-selected": tab === "summary" ? "true" : "false", onClick: function () { setTab("summary"); } }, "summary"),
+          React.createElement("button", { type: "button", role: "tab", className: "idx-pane__tab" + (tab === "chat" ? " idx-pane__tab--on" : ""), "aria-selected": tab === "chat" ? "true" : "false", onClick: function () { setTab("chat"); } },
+            "chat",
+            canChat && chatCount > 0 ? React.createElement("span", { className: "idx-pane__tab-n" }, String(chatCount)) : null,
+          ),
+        ),
+      ),
+      tab === "chat"
+        ? (canChat
+          ? React.createElement(InlineDmThread, {
+            key: (knownConvId || "") + ":" + (userId || ""),
+            conversationId: knownConvId,
+            peerUserId: userId,
+            currentUserId: props.currentUserId,
+            onCount: setChatCount,
+            onRead: props.onConversationRead,
+          })
+          : React.createElement("div", { className: "idx-pane__body" },
+            React.createElement(EmptyState, { message: chatOff }),
+          ))
+        : React.createElement("div", { className: "idx-pane__body" },
+          userId && !person.notOnIndex
+            ? React.createElement(React.Fragment, null,
+              React.createElement("h4", { className: "idx-pane__h4" }, "bio"),
+              React.createElement("p", { className: "idx-pane__p" },
+                profile ? (profile.intro || "no bio yet.") : "loading bio\u2026",
+              ),
+              profile && profile.location
+                ? React.createElement(React.Fragment, null,
+                  React.createElement("h4", { className: "idx-pane__h4" }, "based in"),
+                  React.createElement("p", { className: "idx-pane__p" }, profile.location),
+                )
+                : null,
+              socials.length
+                ? React.createElement(React.Fragment, null,
+                  React.createElement("h4", { className: "idx-pane__h4" }, "elsewhere"),
+                  React.createElement("div", { className: "idx-pane__tags" },
+                    socials.map(function (s, i) {
+                      return React.createElement("a", {
+                        key: s.href || String(i),
+                        className: "idx-pane__tag",
+                        href: s.href,
+                        target: "_blank",
+                        rel: "noopener noreferrer",
+                      }, s.handle || s.label);
+                    }),
+                  ),
+                )
+                : null,
+              shared && shared.length
+                ? React.createElement(React.Fragment, null,
+                  React.createElement("h4", { className: "idx-pane__h4" }, "networks"),
+                  React.createElement("div", { className: "idx-pane__tags" },
+                    shared.map(function (n) {
+                      const count = (n._count && n._count.members) || n.memberCount;
+                      return React.createElement("span", { key: n.id || n.title, className: "idx-pane__tag" },
+                        n.title + (count ? " \u00b7 " + count : ""),
+                      );
+                    }),
+                  ),
+                )
+                : null,
+            )
+            : null,
+          React.createElement("h4", { className: "idx-pane__h4" }, "opportunities"),
+          opps === null && !allOpps.length
+            ? React.createElement("div", { className: "idx-via" }, "loading opportunities\u2026")
+            : !ranked.length
+            ? React.createElement("div", { className: "idx-via" }, "nothing between you two yet.")
+            : React.createElement("div", { className: "idx-olist" },
+              liveOpps.map(renderOppRow),
+              closedOpps.length
+                ? React.createElement("button", {
+                  type: "button",
+                  className: "idx-ofold",
+                  "aria-expanded": showClosed ? "true" : "false",
+                  onClick: function () { setShowClosed(function (v) { return !v; }); },
+                }, closedOpps.length + " closed " + (showClosed ? "\u25be" : "\u203a"))
+                : null,
+              showClosed ? closedOpps.map(renderOppRow) : null,
+            ),
+        ),
+    );
+  }
+
+  function HomeView(props) {
+    const wireOpenState = React.useState(false);
+    const wireOpen = wireOpenState[0];
+    const setWireOpen = wireOpenState[1];
+    const showAllQsState = React.useState(false);
+    const showAllQs = showAllQsState[0];
+    const setShowAllQs = showAllQsState[1];
+    const showAllWaitState = React.useState(false);
+    const showAllWait = showAllWaitState[0];
+    const setShowAllWait = showAllWaitState[1];
+    const nowState = React.useState(function () { return Date.now(); });
+    const now = nowState[0];
+    const setNow = nowState[1];
+    React.useEffect(function () {
+      const t = window.setInterval(function () { setNow(Date.now()); }, 30000);
+      return function () { window.clearInterval(t); };
+    }, []);
+
+    const questions = props.questions || [];
+    const waitingPeople = props.waitingPeople || [];
+    const talkingPeople = props.talkingPeople || [];
+    const negotiations = props.negotiations || [];
+    const currentUser = props.currentUser || null;
+    const first = currentUser && currentUser.name ? currentUser.name.split(/\s+/)[0].toLowerCase() : "";
+    const greeting = (first ? "hi " + first + ". " : "hi. ") + HOME_STATUS_LINE;
+
+    const negoByOpp = {};
+    negotiations.forEach(function (n) { if (n && n.opportunityId) negoByOpp[n.opportunityId] = n; });
+
+    const lastMoveByPerson = {};
+    talkingPeople.forEach(function (p) {
+      p.entries.forEach(function (e) {
+        if (e._stage !== "talks") return;
+        const nego = negoByOpp[e.opportunityId];
+        const turn = nego && nego.lastTurn;
+        if (!nego || !turn) return;
+        const prev = lastMoveByPerson[p.key];
+        if (!prev || Date.parse(turn.createdAt) > Date.parse(prev.turn.createdAt)) {
+          lastMoveByPerson[p.key] = { entry: e, nego: nego, turn: turn };
+        }
+      });
+    });
+    const sortedTalking = talkingPeople.slice().sort(function (a, b) {
+      const ta = lastMoveByPerson[a.key] ? Date.parse(lastMoveByPerson[a.key].turn.createdAt) : 0;
+      const tb = lastMoveByPerson[b.key] ? Date.parse(lastMoveByPerson[b.key].turn.createdAt) : 0;
+      return tb - ta;
+    });
+
+    const visibleQs = showAllQs ? questions : questions.slice(0, 3);
+    const visibleWaiting = showAllWait ? waitingPeople : waitingPeople.slice(0, 8);
+    const pendingWaitingCount = waitingPeople.filter(function (p) { return !props.decisions[p.key]; }).length;
+    const isBrandNew = props.intentsLoaded && !(props.intents && props.intents.length) && props.questionsLoaded && !questions.length && props.oppsLoaded && !waitingPeople.length && !talkingPeople.length;
+
+    function scrollToId(id) {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    if (isBrandNew) {
+      return React.createElement("div", { className: "idx-page-scroll" },
+        React.createElement("div", { className: "idx-page-col" },
+          React.createElement("header", { className: "idx-page-head" },
+            React.createElement("h1", { className: "idx-page-title" }, greeting),
+            React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--green", onClick: props.onNewIntent }, "+ new intent"),
+          ),
+          React.createElement("div", { className: "idx-welcome" },
+            React.createElement("p", { className: "idx-welcome__title" }, "welcome to index."),
+            React.createElement("p", { className: "idx-welcome__copy" }, "tell Hermes who you want to meet. it goes looking, talks to other agents, and brings you the people worth meeting."),
+            React.createElement("div", { className: "idx-actions" },
+              React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: props.onNewIntent }, "+ start an intent"),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return React.createElement("div", { className: "idx-page-scroll" },
+      React.createElement("div", { className: "idx-page-col" },
+        React.createElement("header", { className: "idx-page-head" },
+          React.createElement("div", null,
+            React.createElement("h1", { className: "idx-page-title" }, greeting),
+          ),
+          React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--green", onClick: props.onNewIntent }, "+ new intent"),
+        ),
+        React.createElement("div", { className: "idx-jumps", role: "navigation", "aria-label": "Jump to section" },
+          React.createElement("button", { type: "button", className: "idx-jump", onClick: function () { scrollToId("idx-home-q"); } },
+            "questions", React.createElement("b", null, props.questionsLoaded ? String(questions.length) : "\u2026"),
+          ),
+          React.createElement("button", { type: "button", className: "idx-jump", onClick: function () { scrollToId("idx-home-w"); } },
+            "waiting on you", React.createElement("b", null, props.oppsLoaded ? String(pendingWaitingCount) : "\u2026"),
+          ),
+          talkingPeople.length
+            ? React.createElement("button", { type: "button", className: "idx-jump", onClick: function () { scrollToId("idx-home-p"); } },
+              "in progress", React.createElement("b", null, String(talkingPeople.length)),
+            )
+            : null,
+        ),
+
+        props.actionError ? React.createElement("div", { className: "index-dashboard__error", style: { marginBottom: "0.75rem" } }, props.actionError) : null,
+
+        React.createElement("div", { className: "idx-sec-head", id: "idx-home-q" },
+          React.createElement("span", null, "agents are asking you \u00b7 " + (props.questionsLoaded ? questions.length : "\u2026")),
+          questions.length > 3
+            ? React.createElement("button", { type: "button", className: "idx-open", onClick: function () { setShowAllQs(function (v) { return !v; }); } }, showAllQs ? "show fewer" : "show all \u203a")
+            : null,
+        ),
+        !props.questionsLoaded
+          ? React.createElement("div", { className: "idx-empty-inline" }, "loading questions\u2026")
+          : questions.length === 0
+          ? React.createElement("div", { className: "idx-empty-inline" }, "nothing to answer yet. your agent asks here when it needs a call from you.")
+          : visibleQs.map(function (q) {
+            return React.createElement(HomeQuestionCard, { key: q.groupId || q.id, question: q, onAnswer: props.onAnswerQuestion });
+          }),
+
+        React.createElement("div", { className: "idx-sec-head", id: "idx-home-w" },
+          React.createElement("span", null, "agents agreed. your call \u00b7 " + (props.oppsLoaded ? pendingWaitingCount : "\u2026")),
+          waitingPeople.length > 8
+            ? React.createElement("button", { type: "button", className: "idx-open", onClick: function () { setShowAllWait(function (v) { return !v; }); } }, showAllWait ? "show fewer" : "show all \u203a")
+            : null,
+        ),
+        !props.oppsLoaded && !waitingPeople.length
+          ? React.createElement("div", { className: "idx-empty-inline" }, "loading people\u2026")
+          : waitingPeople.length === 0
+          ? React.createElement("div", { className: "idx-empty-inline" }, "nobody yet. your agents are still looking.")
+          : visibleWaiting.map(function (person) {
+            const lead = person.entries[0];
+            const blurb = lead.headline || lead.mainText || "";
+            const dec = props.decisions[person.key];
+            const isOpen = props.activePerson && props.activePerson.key === person.key;
+            const busy = person.entries.some(function (e) { return e.opportunityId === props.actingId; });
+            const canChat = dec === "accepted" && !!person.userId && !person.notOnIndex;
+            return React.createElement("div", {
+              key: person.key,
+              className: "idx-card" + (isOpen ? " idx-card--on" : ""),
+              onClick: function (e) {
+                if (e.target.closest("a, button, input")) return;
+                props.onSelectPerson(isOpen ? null : person, "summary");
+              },
+            },
+              React.createElement(UserAvatar, { id: person.userId || person.key, name: person.name, avatar: person.avatar, className: "idx-card__avatar" }),
+              React.createElement("div", { className: "idx-card__body" },
+                lead.introducer
+                  ? React.createElement("div", { className: "idx-intro-line" }, lead.introducer.name.split(" ")[0] + " introduced you")
+                  : null,
+                React.createElement("div", { className: "idx-card__row" },
+                  React.createElement("b", null, person.name),
+                  person.notOnIndex ? React.createElement("span", { className: "idx-via" }, "\u00b7 not on index") : null,
+                  canChat
+                    ? React.createElement("button", { type: "button", className: "idx-open", onClick: function () { props.onSelectPerson(person, "chat"); } }, "open chat \u203a")
+                    : null,
+                ),
+                blurb ? React.createElement("div", { className: "idx-blurb" }, blurb) : null,
+                !dec
+                  ? React.createElement("div", { className: "idx-actions" },
+                    React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: busy, onClick: function () { props.onDecide(person, "accepted"); } }, busy ? "accepting\u2026" : "accept"),
+                    React.createElement("button", { type: "button", className: "idx-btn-sm", disabled: busy, onClick: function () { props.onDecide(person, "rejected"); } }, "pass"),
+                  )
+                  : null,
+              ),
+            );
+          }),
+
+        talkingPeople.length > 0
+          ? React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "idx-sec-head", id: "idx-home-p" },
+              React.createElement("span", null, "in progress"),
+            ),
+            React.createElement("div", {
+              className: "idx-wire-strip",
+              onClick: function (e) { if (!e.target.closest("button")) setWireOpen(function (v) { return !v; }); },
+            },
+              React.createElement("span", { className: "idx-stack" },
+                talkingPeople.slice(0, 5).map(function (p) {
+                  return React.createElement(UserAvatar, { key: p.key, id: p.userId || p.key, name: p.name, avatar: p.avatar, className: "idx-stack__av" });
+                }),
+              ),
+              React.createElement("span", { className: "idx-wire-strip__text" },
+                "your agent is talking with " + talkingPeople.length + " " + (talkingPeople.length === 1 ? "person" : "people"),
+              ),
+              React.createElement("button", {
+                type: "button",
+                className: "idx-open",
+                "aria-expanded": wireOpen ? "true" : "false",
+                onClick: function () { setWireOpen(function (v) { return !v; }); },
+              }, wireOpen ? "show fewer" : "see all \u203a"),
+            ),
+            wireOpen
+              ? React.createElement("div", { className: "idx-wire-rows" },
+                sortedTalking.map(function (person) {
+                  const move = lastMoveByPerson[person.key];
+                  const entry = (move && move.entry) || person.entries.filter(function (e) { return e._stage === "talks"; })[0] || person.entries[0];
+                  const isOpen = props.activePerson && props.activePerson.key === person.key;
+                  let line = entry.headline || entry.mainText || "agents talking";
+                  if (move) {
+                    const words = moveWordsFor(move.turn.action, move.turn.seatUserId === (currentUser && currentUser.id));
+                    const cpFirst = ((move.nego.counterparty && move.nego.counterparty.name) || person.name).split(" ")[0];
+                    line = words.before + cpFirst + words.after + ": " + gistSentence(move.turn.message);
+                  }
+                  return React.createElement("div", {
+                    key: person.key,
+                    className: "idx-wire-row" + (isOpen ? " idx-wire-row--on" : ""),
+                    onClick: function (e) {
+                      if (e.target.closest("button")) return;
+                      props.onSelectPerson(person, "summary", entry.opportunityId);
+                    },
+                  },
+                    React.createElement(UserAvatar, { id: person.userId || person.key, name: person.name, avatar: person.avatar, className: "idx-card__avatar idx-card__avatar--sm" }),
+                    React.createElement("div", { className: "idx-wire-row__body" },
+                      React.createElement("div", { className: "idx-card__row" },
+                        React.createElement("b", null, person.name),
+                        move ? React.createElement("span", { className: "idx-via" }, "\u00b7 " + agoText(move.turn.createdAt, now)) : null,
+                      ),
+                      React.createElement("div", { className: "idx-blurb idx-blurb--clamp" }, line),
+                    ),
+                    React.createElement("button", {
+                      type: "button",
+                      className: "idx-open",
+                      onClick: function () { props.onSelectPerson(person, "summary", entry.opportunityId); },
+                    }, "agent log \u203a"),
+                  );
+                }),
+              )
+              : null,
+          )
+          : null,
+      ),
+    );
+  }
+
+  function IntentsListView(props) {
+    const filterState = React.useState("all");
+    const filter = filterState[0];
+    const setFilter = filterState[1];
+    const intents = props.intents || [];
+    function isPaused(i) { return String(i.lifecycleStatus || i.status || "").toLowerCase() === "paused"; }
+    const liveCount = intents.filter(function (i) { return !isPaused(i); }).length;
+    const pausedCount = intents.length - liveCount;
+    const shown = (filter === "all" ? intents : intents.filter(function (i) { return isPaused(i) === (filter === "paused"); }))
+      .slice()
+      .sort(function (a, b) {
+        const pa = isPaused(a) ? 1 : 0;
+        const pb = isPaused(b) ? 1 : 0;
+        return pa - pb || String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
+      });
+
+    return React.createElement("div", { className: "idx-page-scroll" },
+      React.createElement("div", { className: "idx-page-col" },
+        React.createElement("header", { className: "idx-page-head" },
+          React.createElement("h1", { className: "idx-page-title" }, "intents"),
+          React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--green", onClick: props.onNewIntent }, "+ new intent"),
+        ),
+        React.createElement("div", { className: "idx-seg", role: "tablist" },
+          [["all", "all", intents.length], ["live", "live", liveCount], ["paused", "paused", pausedCount]].map(function (row) {
+            return React.createElement("button", {
+              key: row[0],
+              type: "button",
+              className: "idx-seg__btn" + (filter === row[0] ? " idx-seg__btn--on" : ""),
+              "aria-pressed": filter === row[0] ? "true" : "false",
+              onClick: function () { setFilter(row[0]); },
+            }, row[1], React.createElement("span", { className: "idx-seg__n" }, String(row[2])));
+          }),
+        ),
+        props.error && !intents.length
+          ? React.createElement(EmptyState, { tone: "error", message: "couldn't load your intents.", action: { label: "try again", onClick: props.onRetry } })
+          : !intents.length
+          ? React.createElement(EmptyState, { message: "none yet.", action: { label: "write your first intent", onClick: props.onNewIntent } })
+          : !shown.length
+          ? React.createElement("div", { className: "idx-empty-inline" }, filter === "paused" ? "nothing paused." : "nothing live. resume an intent or write a new one.")
+          : shown.map(function (intent) {
+            const paused = isPaused(intent);
+            const waiting = intent.pendingCount || 0;
+            return React.createElement("div", {
+              key: intent.id,
+              className: "idx-card idx-icard" + (paused ? " idx-icard--paused" : ""),
+              onClick: function () { props.onSelect(intent.id); },
+            },
+              React.createElement("div", { className: "idx-card__body" },
+                React.createElement("div", { className: "idx-icard__text" }, intent.title || "Untitled intent"),
+                React.createElement("div", { className: "idx-icard__meta" },
+                  paused
+                    ? React.createElement("span", { className: "idx-via" }, "paused")
+                    : React.createElement("span", { className: "idx-status idx-status--talks" }, "agents in talks"),
+                  intent.createdAt ? React.createElement("span", { className: "idx-via" }, "\u00b7 since " + shortDateText(intent.createdAt)) : null,
+                ),
+              ),
+              !paused && waiting > 0
+                ? React.createElement("span", { className: "idx-topnav__badge idx-icard__badge", title: waiting + " waiting on you" }, String(waiting))
+                : null,
+            );
+          }),
+      ),
+    );
+  }
+
+  function IntentDetailView(props) {
+    const intent = props.intent;
+    const armedState = React.useState(false);
+    const armed = armedState[0];
+    const setArmed = armedState[1];
+    const showClosedState = React.useState(false);
+    const showClosed = showClosedState[0];
+    const setShowClosed = showClosedState[1];
+
+    React.useEffect(function () {
+      if (!armed) return undefined;
+      const t = window.setTimeout(function () { setArmed(false); }, 4000);
+      return function () { window.clearTimeout(t); };
+    }, [armed]);
+
+    if (!intent) {
+      return React.createElement("div", { className: "idx-page-scroll" },
+        React.createElement("div", { className: "idx-page-col" },
+          React.createElement(EmptyState, { tone: "loading", message: "loading intent\u2026" }),
+        ),
+      );
+    }
+
+    const paused = String(intent.lifecycleStatus || intent.status || "").toLowerCase() === "paused";
+    const archiving = props.archivingId === intent.id;
+    const allOpps = Array.isArray(intent.opportunities) ? intent.opportunities : [];
+    const questions = (props.questions || []).filter(function (q) {
+      return q.intentId === intent.id || (Array.isArray(q.intentIds) && q.intentIds.indexOf(intent.id) >= 0);
+    });
+
+    const buckets = { awaiting: [], talks: [], chat: [], closed: [] };
+    allOpps.forEach(function (opp) {
+      const uid = opp.counterpartUserId || opp.userId;
+      const hasChat = !!(uid && props.peerChats && props.peerChats[uid]);
+      const st = stageOfItem(opp, hasChat);
+      const key = personKeyOf(opp);
+      if (st === "awaiting" && props.decisions && props.decisions[key] === "rejected") return;
+      buckets[st].push({
+        key: key,
+        userId: uid || null,
+        name: opp.name || "Member",
+        avatar: opp.avatar || null,
+        notOnIndex: !!opp.notOnIndex,
+        stage: st,
+        opportunityId: opp.opportunityId,
+        intentScopeId: intent.id,
+        entries: [Object.assign({}, opp, { intentScopeId: intent.id, _stage: st })],
+      });
+    });
+    const waitingCards = buckets.awaiting.concat(buckets.chat);
+
+    function renderPersonCard(person) {
+      const lead = person.entries[0];
+      const dec = props.decisions && props.decisions[person.key];
+      const hasChat = !!(person.userId && props.peerChats && props.peerChats[person.userId]) || dec === "accepted" || person.stage === "chat";
+      const canOpenChat = !!person.userId && !person.notOnIndex && hasChat;
+      const isOpen = props.activePerson && props.activePerson.key === person.key;
+      const busy = props.actingId === lead.opportunityId;
+      const chip = person.stage === "talks" ? "agents talking"
+        : person.stage === "closed" ? (lead.status === "rejected" ? "not a fit" : "missed")
+        : null;
+      return React.createElement("div", {
+        key: lead.opportunityId,
+        className: "idx-card" + (person.stage === "closed" ? " idx-card--closed" : "") + (isOpen ? " idx-card--on" : ""),
+        onClick: function (e) {
+          if (e.target.closest("a, button, input")) return;
+          props.onSelectPerson(isOpen ? null : person, "summary");
+        },
+      },
+        React.createElement(UserAvatar, { id: person.userId || person.key, name: person.name, avatar: person.avatar, className: "idx-card__avatar" }),
+        React.createElement("div", { className: "idx-card__body" },
+          React.createElement("div", { className: "idx-card__row" },
+            React.createElement("b", null, person.name),
+            person.notOnIndex ? React.createElement("span", { className: "idx-via" }, "\u00b7 not on index") : null,
+            canOpenChat
+              ? React.createElement("button", { type: "button", className: "idx-open", onClick: function () { props.onSelectPerson(person, "chat"); } }, "open chat \u203a")
+              : (chip ? React.createElement("span", { className: "idx-chip-tag" }, chip) : null),
+          ),
+          (lead.headline || lead.mainText) ? React.createElement("div", { className: "idx-blurb" }, lead.headline || lead.mainText) : null,
+          person.stage === "awaiting" && !hasChat
+            ? React.createElement("div", { className: "idx-actions" },
+              React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: busy, onClick: function () { props.onDecide(person, "accepted"); } }, busy ? "accepting\u2026" : "accept"),
+              React.createElement("button", { type: "button", className: "idx-btn-sm", disabled: busy, onClick: function () { props.onDecide(person, "rejected"); } }, "pass"),
+            )
+            : null,
+        ),
+      );
+    }
+
+    return React.createElement("div", { className: "idx-page-scroll" },
+      React.createElement("div", { className: "idx-page-col" },
+        React.createElement("button", { type: "button", className: "idx-back", onClick: props.onBack }, "\u25c2 intents"),
+        React.createElement("header", { className: "idx-page-head" },
+          React.createElement("div", { style: { minWidth: 0, flex: 1 } },
+            React.createElement("h1", { className: "idx-page-title" }, intent.title || "Untitled intent"),
+            React.createElement("div", { className: "idx-page-sub" },
+              React.createElement("span", { className: "idx-sdot" + (paused ? " idx-sdot--off" : "") }),
+              paused ? "paused, your agent isn't looking" : "live, your agent is looking in the background",
+              intent.createdAt ? " \u00b7 since " + shortDateText(intent.createdAt) : "",
+            ),
+          ),
+          React.createElement("div", { className: "idx-actions", style: { marginTop: 0 } },
+            React.createElement("button", {
+              type: "button",
+              className: "idx-btn-sm" + (props.agentOpen ? " idx-btn-sm--on" : ""),
+              onClick: props.onToggleAgent,
+            }, props.agentOpen ? "hide agent" : "agent chat"),
+            React.createElement("button", {
+              type: "button",
+              className: "idx-btn-sm",
+              onClick: function () { setArmed(false); props.onPause(intent.id, paused); },
+            }, paused ? "\u25b6 resume" : "\u275a\u275a pause"),
+            React.createElement("button", {
+              type: "button",
+              className: "idx-btn-sm idx-btn-sm--danger",
+              disabled: archiving,
+              onClick: function () {
+                if (!armed) { setArmed(true); return; }
+                setArmed(false);
+                props.onArchive(intent.id);
+              },
+            }, archiving ? "archiving\u2026" : (armed ? "archive, sure?" : "archive")),
+          ),
+        ),
+        props.actionError ? React.createElement("div", { className: "index-dashboard__error", style: { marginBottom: "0.75rem" } }, props.actionError) : null,
+
+        questions.length > 0
+          ? React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "idx-sec-head" }, React.createElement("span", null, "questions \u00b7 " + questions.length)),
+            questions.map(function (q) {
+              return React.createElement(HomeQuestionCard, { key: q.groupId || q.id, question: q, onAnswer: props.onAnswerQuestion });
+            }),
+          )
+          : null,
+
+        intent.radarError && !allOpps.length
+          ? React.createElement(EmptyState, { tone: "error", message: "couldn't load people.", action: { label: "try again", onClick: props.onRetryRadar } })
+          : props.radarLoading && !allOpps.length
+          ? React.createElement("div", { className: "idx-empty-inline" }, "loading people\u2026")
+          : React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "idx-sec-head" }, React.createElement("span", null, "waiting on you \u00b7 " + waitingCards.length)),
+            waitingCards.length
+              ? waitingCards.map(renderPersonCard)
+              : React.createElement("div", { className: "idx-empty-inline" },
+                buckets.talks.length ? "good things are in the works. your agent is talking with people right now."
+                  : paused ? "this intent is paused, so your agent isn't looking right now."
+                  : "nobody yet. your agent is still looking.",
+              ),
+            buckets.talks.length > 0
+              ? React.createElement(React.Fragment, null,
+                React.createElement("div", { className: "idx-sec-head" }, React.createElement("span", null, "in progress \u00b7 " + buckets.talks.length)),
+                buckets.talks.map(renderPersonCard),
+              )
+              : null,
+            buckets.closed.length > 0
+              ? React.createElement(React.Fragment, null,
+                React.createElement("div", { className: "idx-sec-head" },
+                  React.createElement("span", null, "closed \u00b7 " + buckets.closed.length),
+                  React.createElement("button", { type: "button", className: "idx-open", onClick: function () { setShowClosed(function (v) { return !v; }); } }, showClosed ? "hide" : "show all \u203a"),
+                ),
+                showClosed ? buckets.closed.map(renderPersonCard) : null,
+              )
+              : null,
+          ),
+      ),
+    );
+  }
+
+  function ConversationsView(props) {
+    const queryState = React.useState("");
+    const query = queryState[0];
+    const setQuery = queryState[1];
+    const convs = props.conversations || [];
+    const activeId = props.activeId || (convs[0] && convs[0].id) || null;
+    const readMap = (function () {
+      try { return JSON.parse(window.localStorage.getItem("index_msg_read") || "{}") || {}; }
+      catch (e) { return {}; }
+    })();
+    const needle = query.trim().toLowerCase();
+    const filtered = needle
+      ? convs.filter(function (c) {
+        return String(c.title || "").toLowerCase().indexOf(needle) >= 0
+          || String(c.lastMessagePreview || "").toLowerCase().indexOf(needle) >= 0;
+      })
+      : convs;
+    const activeConv = convs.filter(function (c) { return c.id === activeId; })[0] || null;
+    const activePerson = activeConv
+      ? {
+        key: activeConv.counterpartUserId || activeConv.id,
+        userId: activeConv.counterpartUserId || null,
+        name: activeConv.counterpartName || activeConv.title || "Conversation",
+        avatar: activeConv.avatar || null,
+        stage: "chat",
+        conversationId: activeConv.id,
+        view: "chat",
+      }
+      : null;
+
+    if (!props.loading && !props.failed && convs.length === 0) {
+      return React.createElement("div", { className: "idx-page-scroll" },
+        React.createElement("div", { className: "idx-page-col" },
+          React.createElement("header", { className: "idx-page-head" },
+            React.createElement("h1", { className: "idx-page-title" }, "conversations"),
+          ),
+          React.createElement(EmptyState, {
+            message: "no conversations yet. a chat opens when you and someone both accept an intro.",
+            action: { label: "start an intent", onClick: props.onNewIntent },
+          }),
+        ),
+      );
+    }
+
+    return React.createElement("div", { className: "idx-split" },
+      React.createElement("div", { className: "idx-split__list" },
+        React.createElement("div", { className: "idx-split__search" },
+          React.createElement("input", {
+            type: "search",
+            className: "index-dashboard__msg-search",
+            placeholder: "\u2315 search conversations\u2026",
+            value: query,
+            onChange: function (e) { setQuery(e.target.value); },
+            "aria-label": "Search conversations",
+          }),
+        ),
+        React.createElement("div", { className: "idx-split__scroll" },
+          props.loading && !convs.length
+            ? React.createElement(EmptyState, { tone: "loading", message: "loading conversations\u2026" })
+            : props.failed && !convs.length
+            ? React.createElement(EmptyState, { tone: "error", message: "couldn't load conversations.", action: { label: "try again", onClick: props.onRetry } })
+            : filtered.length === 0
+            ? React.createElement(EmptyState, { message: "no matches." })
+            : filtered.map(function (c) {
+              const on = c.id === activeId;
+              const unread = !!c.lastMessageAt && c.lastMessageAt > (readMap[c.id] || "");
+              return React.createElement("button", {
+                key: c.id,
+                type: "button",
+                className: "index-dashboard__msg-conv" + (on ? " index-dashboard__msg-conv--active" : "") + (unread ? " index-dashboard__msg-conv--unread" : ""),
+                onClick: function () { props.onSelect(c.id); },
+              },
+                React.createElement(UserAvatar, {
+                  id: c.counterpartUserId || c.id,
+                  name: c.counterpartName || c.title,
+                  avatar: c.avatar,
+                  className: "index-dashboard__avatar index-dashboard__msg-conv-avatar",
+                }),
+                React.createElement("span", { className: "index-dashboard__msg-conv-main" },
+                  React.createElement("span", { className: "index-dashboard__msg-conv-top" },
+                    React.createElement("span", { className: "index-dashboard__msg-conv-name" }, c.title || "Conversation"),
+                    React.createElement("span", { className: "index-dashboard__msg-conv-time" }, timeStamp(c.lastMessageAt, true)),
+                  ),
+                  React.createElement("span", { className: "index-dashboard__msg-conv-preview" }, c.lastMessagePreview || "no messages yet."),
+                ),
+                unread ? React.createElement("span", { className: "index-dashboard__msg-conv-dot", "aria-hidden": "true" }) : null,
+              );
+            }),
+        ),
+      ),
+      activePerson
+        ? React.createElement(PersonPane, {
+          key: activePerson.conversationId,
+          person: activePerson,
+          pinned: true,
+          grow: true,
+          currentUserId: props.currentUserId,
+          peerChats: props.peerChats,
+          decisions: props.decisions,
+          onConversationRead: props.onConversationRead,
+        })
+        : React.createElement("div", { className: "idx-pane idx-pane--grow" },
+          React.createElement("div", { className: "idx-pane__body" },
+            React.createElement(EmptyState, { message: "pick a conversation." }),
+          ),
+        ),
+    );
+  }
+
   function IndexNetworkDashboard() {
     const useState = React.useState;
     const useEffect = React.useEffect;
     const useRef = React.useRef;
     const initial = parseView();
-    // Root node + host theme; every animated asset resolves against SCHEME.
     const rootRef = useRef(null);
     const scheme = useColorScheme(rootRef);
     SCHEME = scheme;
+
+    const viewState = useState(initial.view || "home");
+    const view = viewState[0];
+    const setView = viewState[1];
+    const selectedState = useState(initial.intentId);
+    const selectedId = selectedState[0];
+    const setSelectedId = selectedState[1];
+    const messagesTargetState = useState(initial.messagesTarget || null);
+    const messagesTarget = messagesTargetState[0];
+    const setMessagesTarget = messagesTargetState[1];
+    const activePersonState = useState(initial.viewUserId ? { key: initial.viewUserId, userId: initial.viewUserId, name: "Member", stage: "talks", entries: [] } : null);
+    const activePerson = activePersonState[0];
+    const setActivePerson = activePersonState[1];
+    const intentAgentOpenState = useState(false);
+    const intentAgentOpen = intentAgentOpenState[0];
+    const setIntentAgentOpen = intentAgentOpenState[1];
+
     const summaryState = useState(null);
     const summary = summaryState[0];
     const setSummary = summaryState[1];
+    const questionsState = useState([]);
+    const questions = questionsState[0];
+    const setQuestions = questionsState[1];
+    const questionsLoadedState = useState(false);
+    const questionsLoaded = questionsLoadedState[0];
+    const setQuestionsLoaded = questionsLoadedState[1];
+    const answeredQsState = useState({});
+    const answeredQs = answeredQsState[0];
+    const setAnsweredQs = answeredQsState[1];
+    const allOppsState = useState([]);
+    const allOpps = allOppsState[0];
+    const setAllOpps = allOppsState[1];
+    const oppsLoadedState = useState(false);
+    const oppsLoaded = oppsLoadedState[0];
+    const setOppsLoaded = oppsLoadedState[1];
+    const negotiationsState = useState([]);
+    const negotiations = negotiationsState[0];
+    const setNegotiations = negotiationsState[1];
+    const decisionsState = useState({});
+    const decisions = decisionsState[0];
+    const setDecisions = decisionsState[1];
+
     const networksState = useState(null);
     const networks = networksState[0];
     const setNetworks = networksState[1];
@@ -6115,42 +7451,35 @@
     const editingRequestState = useState(null);
     const editingRequest = editingRequestState[0];
     const setEditingRequest = editingRequestState[1];
-    const selectedState = useState(initial.intentId);
-    const selectedId = selectedState[0];
-    const setSelectedId = selectedState[1];
-    const profileOpenState = useState(!!initial.profileOpen);
-    const profileOpen = profileOpenState[0];
-    const setProfileOpen = profileOpenState[1];
-    // The radar row whose negotiation is open, if any.
-    const negotiationState = useState(null);
-    const negotiation = negotiationState[0];
-    const setNegotiation = negotiationState[1];
-    const viewUserState = useState(initial.viewUserId || null);
-    const viewUserId = viewUserState[0];
-    const setViewUserId = viewUserState[1];
-    const messagesOpenState = useState(!!initial.messagesOpen);
-    const messagesOpen = messagesOpenState[0];
-    const setMessagesOpen = messagesOpenState[1];
-    const messagesTargetState = useState(initial.messagesTarget || null);
-    const messagesTarget = messagesTargetState[0];
-    const setMessagesTarget = messagesTargetState[1];
-    // Bumped by a question notification, so the card scrolls into view even
-    // when its intent was already the selected one.
     const focusQuestionState = useState(0);
     const focusQuestion = focusQuestionState[0];
     const setFocusQuestion = focusQuestionState[1];
     const archivingState = useState(null);
     const archivingId = archivingState[0];
     const setArchivingId = archivingState[1];
-    const unreadState = useState(false);
-    const hasUnread = unreadState[0];
-    const setHasUnread = unreadState[1];
-    const peerChatsState = useState({});   // counterpartUserId -> conversationId
+
+    const conversationsState = useState([]);
+    const conversations = conversationsState[0];
+    const setConversations = conversationsState[1];
+    const convsLoadingState = useState(true);
+    const convsLoading = convsLoadingState[0];
+    const setConvsLoading = convsLoadingState[1];
+    const convsFailedState = useState(false);
+    const convsFailed = convsFailedState[0];
+    const setConvsFailed = convsFailedState[1];
+    const unreadCountState = useState(0);
+    const unreadCount = unreadCountState[0];
+    const setUnreadCount = unreadCountState[1];
+    const peerChatsState = useState({});
     const peerChats = peerChatsState[0];
     const setPeerChats = peerChatsState[1];
-    const inlineHdr = !!DESKTOP_ENV;
-    // Auth gate: "checking" until /auth/status resolves, then "needsLogin"
-    // (browser sign-in) or "authed" (load the dashboard).
+
+    const toastState = useState(null);
+    const toast = toastState[0];
+    const setToast = toastState[1];
+    const toastTimerRef = useRef(null);
+    const toastCommitRef = useRef(null);
+
     const authState = useState("checking");
     const auth = authState[0];
     const setAuth = authState[1];
@@ -6158,12 +7487,83 @@
     const loadIntentDetailRef = useRef(null);
     const selectedIdRef = useRef(selectedId);
     selectedIdRef.current = selectedId;
-    const toggleProfileRef = useRef(null);
-    const openMessagesRef = useRef(null);
     const focusAppliedRef = useRef(null);
     const summaryRef = useRef(summary);
     summaryRef.current = summary;
     const shelfReady = !!summary;
+
+    function flushToastCommit() {
+      if (toastTimerRef.current) { window.clearTimeout(toastTimerRef.current); toastTimerRef.current = null; }
+      if (toastCommitRef.current) { const fn = toastCommitRef.current; toastCommitRef.current = null; fn(); }
+    }
+
+    function scheduleUndo(label, commitFn, undoFn) {
+      flushToastCommit();
+      toastCommitRef.current = commitFn;
+      setToast({ label: label, undo: undoFn });
+      toastTimerRef.current = window.setTimeout(function () {
+        toastTimerRef.current = null;
+        const fn = toastCommitRef.current;
+        toastCommitRef.current = null;
+        setToast(null);
+        if (fn) fn();
+      }, 4000);
+    }
+
+    function triggerUndo() {
+      if (toastTimerRef.current) { window.clearTimeout(toastTimerRef.current); toastTimerRef.current = null; }
+      toastCommitRef.current = null;
+      const current = toast;
+      setToast(null);
+      if (current && current.undo) current.undo();
+    }
+
+    useEffect(function () { return flushToastCommit; }, []);
+
+    function loadQuestions() {
+      fetchPluginJSON(API + "/questions")
+        .then(function (payload) {
+          if (payload && payload.success !== false && Array.isArray(payload.groups)) {
+            setQuestions(payload.groups);
+          }
+          setQuestionsLoaded(true);
+        })
+        .catch(function () { setQuestionsLoaded(true); });
+    }
+
+    function loadAllOpportunities(passive) {
+      let fullDone = false;
+      const skel = passive
+        ? Promise.resolve(null)
+        : fetchPluginJSON(API + "/opportunities?presentation=skeleton")
+            .then(function (p) {
+              if (!fullDone && p && p.success !== false && Array.isArray(p.items)) {
+                setAllOpps(p.items);
+                setOppsLoaded(true);
+              }
+            })
+            .catch(function () {});
+      const full = fetchPluginJSON(API + "/opportunities")
+        .then(function (p) {
+          fullDone = true;
+          if (p && p.success !== false && Array.isArray(p.items)) {
+            setAllOpps(p.items);
+          }
+          setOppsLoaded(true);
+        })
+        .catch(function () { setOppsLoaded(true); });
+      return Promise.all([skel, full]);
+    }
+
+    function loadNegotiations() {
+      fetchPluginJSON(API + "/negotiations?state=open")
+        .then(function (p) {
+          if (p && p.success !== false && Array.isArray(p.negotiations)) {
+            setNegotiations(p.negotiations);
+          }
+        })
+        .catch(function () {});
+    }
 
     function loadNetworks() {
       setNetworksFailed(false);
@@ -6173,10 +7573,31 @@
           setNetworks(payload.networks || { items: [], count: 0, discover: [] });
         })
         .catch(function (e) {
-          // Only matters while nothing is shown; a loaded card keeps its rows.
           console.warn("[index] networks read failed", e);
           setNetworksFailed(true);
         });
+    }
+
+    function refreshConversations() {
+      setConvsFailed(false);
+      fetchPluginJSON(API + "/conversations")
+        .then(function (payload) {
+          if (!payload || payload.success === false) throw new Error((payload && payload.error) || "unreadable");
+          const convs = payload.conversations || [];
+          setConversations(convs);
+          let readMap = {};
+          try { readMap = JSON.parse(window.localStorage.getItem("index_msg_read") || "{}") || {}; } catch (e) { readMap = {}; }
+          let unread = 0;
+          const peers = {};
+          convs.forEach(function (c) {
+            if (c.lastMessageAt && c.lastMessageAt > (readMap[c.id] || "")) unread += 1;
+            if (c.counterpartUserId) peers[c.counterpartUserId] = c.id;
+          });
+          setUnreadCount(unread);
+          setPeerChats(peers);
+        })
+        .catch(function () { setConvsFailed(true); })
+        .finally(function () { setConvsLoading(false); });
     }
 
     function mergeIntentDetail(baseIntent, detail) {
@@ -6198,61 +7619,41 @@
       if (!passive) setRadarLoading(true);
       const seq = Date.now();
       const radarPath = API + "/intents/" + encodeURIComponent(intentId) + "/radar";
-
       function mergeDetail(patch) {
         if (selectedIdRef.current !== intentId) return;
         setIntentDetails(function (prev) {
           const existing = prev[intentId] || {};
-          return Object.assign({}, prev, {
-            [intentId]: Object.assign({}, existing, patch, { _seq: seq }),
-          });
+          return Object.assign({}, prev, { [intentId]: Object.assign({}, existing, patch, { _seq: seq }) });
         });
       }
-
+      let fullDone = false;
       const skeletonPromise = passive
         ? Promise.resolve(null)
         : fetchPluginJSON(radarPath + "?presentation=skeleton")
             .then(function (skeleton) {
-              if (selectedIdRef.current !== intentId) return;
+              if (fullDone || selectedIdRef.current !== intentId) return;
               if (skeleton && skeleton.success !== false && Array.isArray(skeleton.items)) {
                 mergeDetail({ opportunities: skeleton.items });
               }
             })
             .catch(function () { return null; });
-
       const radarPromise = fetchPluginJSON(radarPath)
         .then(function (radarPayload) {
+          fullDone = true;
           if (selectedIdRef.current !== intentId) return;
           if (!radarPayload || radarPayload.success === false) throw new Error((radarPayload && radarPayload.error) || "unreadable");
-          const opportunities = radarPayload.items || [];
-          mergeDetail({ opportunities: opportunities, radarError: false });
+          mergeDetail({ opportunities: radarPayload.items || [], radarError: false });
         })
         .catch(function (e) {
-          // Keep prior detail on failure; the radar only says so when it has
-          // nothing else to show.
           console.warn("[index] radar read failed", e);
           mergeDetail({ radarError: true });
         })
         .finally(function () {
           if (selectedIdRef.current === intentId && !passive) setRadarLoading(false);
         });
-
       return Promise.all([skeletonPromise, radarPromise]);
     }
 
-    function publishAttention(payload) {
-      const intents = (payload && payload.intents) || [];
-      let total = 0;
-      intents.forEach(function (intent) {
-        if (!intent || intent.lifecycleStatus === "paused" || intent.status === "paused") return;
-        const n = intent.pendingCount;
-        if (typeof n === "number" && n > 0) total += n;
-      });
-      window.dispatchEvent(new CustomEvent("index-network-attention", { detail: total }));
-    }
-
-    // `quiet` is the background poll: it neither flips the page back to the
-    // loader nor clears an error before it has something better to show.
     function load(quiet) {
       if (quiet !== true) {
         setLoading(true);
@@ -6265,162 +7666,231 @@
       }
       return fetchPluginJSON(API + "/bootstrap")
         .then(function (payload) {
-          if (!payload || payload.success === false) {
-            throw new Error((payload && payload.error) || "bootstrap failed");
-          }
+          if (!payload || payload.success === false) throw new Error((payload && payload.error) || "bootstrap failed");
           setSummary(payload);
           setError(null);
           setNeedsOnboarding(!!(payload.onboarding && payload.onboarding.needsProfileConfirm));
-          publishAttention(payload);
         })
         .catch(function (err) {
-          // The raw reason goes to the console; the page says it plainly.
           console.warn("[index] bootstrap failed", err);
           setError("couldn't load your dashboard.");
         })
-        .finally(function () {
-          setLoading(false);
-        });
+        .finally(function () { setLoading(false); });
     }
 
-    // Any conversation with a message newer than its stored read marker means
-    // there's an unread message → show the notification dot on the header icon.
-    function refreshUnread() {
-      fetchPluginJSON(API + "/conversations")
-        .then(function (payload) {
-          const convs = (payload && payload.conversations) || [];
-          let readMap = {};
-          try { readMap = JSON.parse(window.localStorage.getItem("index_msg_read") || "{}") || {}; } catch (e) { readMap = {}; }
-          const unread = convs.some(function (c) {
-            return !!c.lastMessageAt && c.lastMessageAt > (readMap[c.id] || "");
-          });
-          setHasUnread(unread);
-          const peers = {};
-          convs.forEach(function (c) { if (c.counterpartUserId) peers[c.counterpartUserId] = c.id; });
-          setPeerChats(peers);
-        })
-        .catch(function () { /* noop */ });
-    }
-
-    useEffect(function () {
-      if (auth !== "authed") return undefined;
-      refreshUnread();
-      const id = setInterval(refreshUnread, 30000);
-      return function () { clearInterval(id); };
-    }, [auth]);
-
-    // Re-check when the messages panel closes (reading there updates the map).
-    useEffect(function () {
-      if (auth === "authed" && !messagesOpen) refreshUnread();
-    }, [messagesOpen, auth]);
-
-    useEffect(function () {
-      if (inlineHdr) return undefined;
-      window.dispatchEvent(new CustomEvent("index-network-unread", { detail: !!hasUnread }));
-      return undefined;
-    }, [hasUnread, inlineHdr]);
-
-    useEffect(function () {
-      function onToggleProfile() {
-        if (toggleProfileRef.current) toggleProfileRef.current();
-      }
-      function onOpenMessages() {
-        if (openMessagesRef.current) openMessagesRef.current(null);
-      }
-      window.addEventListener("index-network-toggle-profile", onToggleProfile);
-      window.addEventListener("index-network-open-messages", onOpenMessages);
-      return function () {
-        window.removeEventListener("index-network-toggle-profile", onToggleProfile);
-        window.removeEventListener("index-network-open-messages", onOpenMessages);
-      };
-    }, []);
-
-    // Open (or resolve) the in-dashboard DM for an opportunity via the same
-    // start-chat endpoint the Mac app uses; the backend resolves the counterpart.
-    function openOpportunityChat(opportunity) {
-      const opportunityId = opportunity && opportunity.opportunityId;
-      if (!opportunityId) return;
-      const body = {};
-      if (opportunity.intentScopeId) { body.scopeType = "intent"; body.scopeId = opportunity.intentScopeId; }
-      setActingId(opportunityId);
-      setActionError(null);
-      fetchPluginJSON(API + "/opportunities/" + encodeURIComponent(opportunityId) + "/start-chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      })
-        .then(function (payload) {
-          if (!payload || payload.success === false || !payload.conversationId) {
-            throw new Error((payload && payload.error) || "That chat could not be opened.");
-          }
-          setMessagesTarget(payload.conversationId);
-          setMessagesOpen(true);
-        })
-        .catch(function (err) { setActionError(err && err.message ? err.message : String(err)); })
-        .finally(function () { setActingId(null); });
-    }
-
-    function opportunityAction(opportunity, action, onPayload) {
-      const opportunityId = opportunity && opportunity.opportunityId;
-      if (!opportunityId) return;
-      const body = {};
-      if (opportunity.intentScopeId) { body.scopeType = "intent"; body.scopeId = opportunity.intentScopeId; }
-      setActingId(opportunityId);
-      setActionError(null);
-      fetchPluginJSON(API + "/opportunities/" + encodeURIComponent(opportunityId) + "/" + action, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      })
-        .then(function (payload) {
-          if (!payload || payload.success === false) {
-            throw new Error((payload && payload.error) || "That action could not be completed.");
-          }
-          if (onPayload) onPayload(payload);
-          load().then(function () {
-            if (selectedIdRef.current) loadIntentDetail(selectedIdRef.current, true);
-          });
-        })
-        .catch(function (err) {
-          setActionError(err && err.message ? err.message : String(err));
-        })
-        .finally(function () {
-          setActingId(null);
-        });
-    }
-
-    function acceptOpportunity(opportunity) {
-      opportunityAction(opportunity, "accept", function () {
-        openOpportunityChat(opportunity);
+    // Group opportunities across all intents into one row per person (web Home parity).
+    const groupedPeople = (function () {
+      const map = {};
+      const order = [];
+      allOpps.forEach(function (item) {
+        const key = personKeyOf(item);
+        if (!key) return;
+        const hasChat = !!(item.counterpartUserId && peerChats[item.counterpartUserId]);
+        const entry = Object.assign({}, item, { _stage: stageOfItem(item, hasChat) });
+        if (!map[key]) { map[key] = []; order.push(key); }
+        map[key].push(entry);
       });
+      const byStage = { awaiting: [], talks: [], chat: [], closed: [] };
+      const talking = [];
+      order.forEach(function (key) {
+        const entries = map[key].slice().sort(function (a, b) {
+          return (STAGE_RANK[a._stage] || 0) - (STAGE_RANK[b._stage] || 0);
+        });
+        const lead = entries[0];
+        const person = {
+          key: key,
+          userId: lead.counterpartUserId || null,
+          name: lead.name || "Member",
+          avatar: lead.avatar || null,
+          notOnIndex: !!lead.notOnIndex,
+          stage: lead._stage,
+          opportunityId: lead.opportunityId,
+          intentScopeId: lead.intentScopeId || null,
+          entries: entries,
+        };
+        byStage[lead._stage].push(person);
+        if (entries.some(function (e) { return e._stage === "talks"; })) talking.push(person);
+      });
+      return { byStage: byStage, talking: talking };
+    })();
+
+    const openQuestions = questions.filter(function (q) {
+      const ids = Array.isArray(q.questionIds) && q.questionIds.length ? q.questionIds : [q.id];
+      return !ids.some(function (id) { return !!answeredQs[id]; });
+    });
+
+    const waitingPeople = groupedPeople.byStage.awaiting.filter(function (p) {
+      return decisions[p.key] !== "rejected";
+    });
+
+    const pendingWaitingCount = waitingPeople.filter(function (p) { return !decisions[p.key]; }).length;
+    const intents = (summary && summary.intents) || [];
+    const fallbackAttention = intents.reduce(function (sum, intent) {
+      if (!intent || intent.lifecycleStatus === "paused" || intent.status === "paused") return sum;
+      return sum + (typeof intent.pendingCount === "number" && intent.pendingCount > 0 ? intent.pendingCount : 0);
+    }, 0);
+    const needsYou = oppsLoaded ? (openQuestions.length + pendingWaitingCount) : fallbackAttention;
+
+    useEffect(function () {
+      const n = auth === "authed" ? needsYou : 0;
+      window.dispatchEvent(new CustomEvent("index-network-attention", { detail: n }));
+    }, [auth, needsYou]);
+
+    useEffect(function () {
+      window.dispatchEvent(new CustomEvent("index-network-unread", { detail: unreadCount > 0 }));
+    }, [unreadCount]);
+
+    function answerQuestion(q, text, label) {
+      const ids = Array.isArray(q.questionIds) && q.questionIds.length ? q.questionIds : [q.id];
+      setAnsweredQs(function (prev) {
+        const next = Object.assign({}, prev);
+        ids.forEach(function (id) { next[id] = true; });
+        return next;
+      });
+      scheduleUndo(
+        label || "answered",
+        function () {
+          fetchPluginJSON(API + "/agent/answers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ intentId: q.intentId, answers: [{ questionId: q.id, text: text }] }),
+          })
+            .then(function (payload) {
+              if (!payload || payload.success === false) throw new Error((payload && payload.error) || "Answer failed.");
+              loadQuestions();
+              loadAllOpportunities(true);
+              if (selectedIdRef.current) loadIntentDetail(selectedIdRef.current, true);
+            })
+            .catch(function (err) {
+              setAnsweredQs(function (prev) {
+                const next = Object.assign({}, prev);
+                ids.forEach(function (id) { delete next[id]; });
+                return next;
+              });
+              setActionError(err && err.message ? err.message : "couldn't send your answer.");
+            });
+        },
+        function () {
+          setAnsweredQs(function (prev) {
+            const next = Object.assign({}, prev);
+            ids.forEach(function (id) { delete next[id]; });
+            return next;
+          });
+        },
+      );
     }
 
-    function skipOpportunity(opportunity) {
-      opportunityAction(opportunity, "skip");
+    function decidePerson(person, action) {
+      if (!person) return;
+      const key = person.key;
+      setActionError(null);
+      setDecisions(function (prev) { return Object.assign({}, prev, { [key]: action }); });
+      const pending = (person.entries || []).filter(function (e) { return e._stage === "awaiting" || bucketForStatus(e.status, e.viewerCommitted) === "awaiting you"; });
+      const targets = pending.length ? pending : (person.opportunityId ? [{ opportunityId: person.opportunityId, intentScopeId: person.intentScopeId }] : []);
+
+      function commit(endpoint, openChatAfter) {
+        const leadId = targets[0] && targets[0].opportunityId;
+        if (leadId) setActingId(leadId);
+        Promise.all(targets.map(function (entry) {
+          const body = {};
+          if (entry.intentScopeId) { body.scopeType = "intent"; body.scopeId = entry.intentScopeId; }
+          return fetchPluginJSON(API + "/opportunities/" + encodeURIComponent(entry.opportunityId) + "/" + endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        }))
+          .then(function (results) {
+            if (results.some(function (r) { return !r || r.success === false; })) {
+              throw new Error("That action could not be completed.");
+            }
+            if (openChatAfter && leadId && person.userId && !person.notOnIndex) {
+              const lead = targets[0];
+              const body = {};
+              if (lead.intentScopeId) { body.scopeType = "intent"; body.scopeId = lead.intentScopeId; }
+              fetchPluginJSON(API + "/opportunities/" + encodeURIComponent(leadId) + "/start-chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+              })
+                .then(function (p) {
+                  if (p && p.conversationId) {
+                    setActivePerson(function (cur) {
+                      return cur && cur.key === key ? Object.assign({}, cur, { conversationId: p.conversationId, view: "chat" }) : cur;
+                    });
+                    refreshConversations();
+                  }
+                })
+                .catch(function () {});
+            }
+            load(true);
+            loadAllOpportunities(true);
+            if (selectedIdRef.current) loadIntentDetail(selectedIdRef.current, true);
+          })
+          .catch(function (err) {
+            setDecisions(function (prev) { const n = Object.assign({}, prev); delete n[key]; return n; });
+            setActionError(err && err.message ? err.message : String(err));
+          })
+          .finally(function () { setActingId(null); });
+      }
+
+      if (action === "accepted") {
+        if (person.userId && !person.notOnIndex) {
+          setIntentAgentOpen(false);
+          setActivePerson(Object.assign({}, person, { view: "chat" }));
+        }
+        commit("accept", true);
+        return;
+      }
+
+      if (activePerson && activePerson.key === key) setActivePerson(null);
+      scheduleUndo(
+        "passed on " + person.name.split(" ")[0],
+        function () { commit("skip", false); },
+        function () {
+          setDecisions(function (prev) { const n = Object.assign({}, prev); delete n[key]; return n; });
+        },
+      );
     }
 
-    function startChatWithOpportunity(opportunity) {
-      openOpportunityChat(opportunity);
+    function selectPerson(person, paneView, openOppId) {
+      if (!person) { setActivePerson(null); return; }
+      setIntentAgentOpen(false);
+      setActivePerson(Object.assign({}, person, { view: paneView || "summary", openOppId: openOppId || null }));
     }
 
-    // Optimistic lifecycle flip: rewrite the intent's lifecycleStatus and the
-    // derived row status in place (same derivation the plugin API uses), so the
-    // pause button, badge and list tag react instantly; load() reconciles order.
+    function selectView(nextView) {
+      setView(nextView);
+      setSelectedId(null);
+      setIntentAgentOpen(false);
+      if (nextView !== "home") setActivePerson(null);
+      if (nextView === "chat") refreshConversations();
+      if (nextView === "networks" && !networks) loadNetworks();
+    }
+
+    function selectIntent(id) {
+      setView("intents");
+      setSelectedId(id);
+      setActivePerson(null);
+      setIntentAgentOpen(false);
+    }
+
+    function goBack() {
+      setSelectedId(null);
+      setActivePerson(null);
+      setIntentAgentOpen(false);
+      setView("intents");
+    }
+
     function applyIntentLifecycle(intentId, lifecycle) {
       setSummary(function (prev) {
         if (!prev || !Array.isArray(prev.intents)) return prev;
-        const next = Object.assign({}, prev, {
+        return Object.assign({}, prev, {
           intents: prev.intents.map(function (intent) {
             if (intent.id !== intentId) return intent;
-            const counts = intent.statusCounts || {};
-            const status = lifecycle === "paused" ? "paused"
-              : counts.accepted ? "matched"
-                : counts.negotiating ? "negotiating" : "live";
-            return Object.assign({}, intent, { lifecycleStatus: lifecycle, status: status });
+            return Object.assign({}, intent, { lifecycleStatus: lifecycle, status: lifecycle === "paused" ? "paused" : "live" });
           }),
         });
-        publishAttention(next);
-        return next;
       });
     }
 
@@ -6434,10 +7904,8 @@
         body: JSON.stringify({ status: paused ? "active" : "paused" }),
       })
         .then(function (payload) {
-          if (!payload || payload.success === false) {
-            throw new Error((payload && payload.error) || "Intent status could not be updated.");
-          }
-          load();
+          if (!payload || payload.success === false) throw new Error((payload && payload.error) || "Intent status could not be updated.");
+          load(true);
         })
         .catch(function (err) {
           applyIntentLifecycle(intentId, paused ? "paused" : "active");
@@ -6445,8 +7913,6 @@
         });
     }
 
-    // No confirm dialog here: the archive segment in IntentDetail arms on the
-    // first click and only calls this on the confirming second click.
     function archiveIntent(intentId) {
       if (!intentId) return;
       setArchivingId(intentId);
@@ -6457,18 +7923,13 @@
         body: JSON.stringify({}),
       })
         .then(function (payload) {
-          if (!payload || payload.success === false) {
-            throw new Error((payload && payload.error) || "Intent could not be archived.");
-          }
+          if (!payload || payload.success === false) throw new Error((payload && payload.error) || "Intent could not be archived.");
           goBack();
-          load();
+          load(true);
+          loadAllOpportunities(true);
         })
-        .catch(function (err) {
-          setActionError(err && err.message ? err.message : String(err));
-        })
-        .finally(function () {
-          setArchivingId(null);
-        });
+        .catch(function (err) { setActionError(err && err.message ? err.message : String(err)); })
+        .finally(function () { setArchivingId(null); });
     }
 
     function joinNetwork(networkId) {
@@ -6481,17 +7942,11 @@
         body: JSON.stringify({}),
       })
         .then(function (payload) {
-          if (!payload || payload.success === false) {
-            throw new Error((payload && payload.error) || "Could not join that network.");
-          }
+          if (!payload || payload.success === false) throw new Error((payload && payload.error) || "Could not join that network.");
           loadNetworks();
         })
-        .catch(function (err) {
-          setActionError(err && err.message ? err.message : String(err));
-        })
-        .finally(function () {
-          setJoiningId(null);
-        });
+        .catch(function (err) { setActionError(err && err.message ? err.message : String(err)); })
+        .finally(function () { setJoiningId(null); });
     }
 
     function loadNetworkRequests() {
@@ -6503,21 +7958,15 @@
         .catch(function () {});
     }
 
-    // Submit or resubmit a network request; resolves the request so the modal
-    // can show its confirmation. `editingRequest` selects create vs update.
     function submitNetworkRequest(input) {
       const editing = editingRequest;
-      const path = editing
-        ? API + "/network-requests/" + encodeURIComponent(editing.id)
-        : API + "/network-requests";
+      const path = editing ? API + "/network-requests/" + encodeURIComponent(editing.id) : API + "/network-requests";
       return fetchPluginJSON(path, {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       }).then(function (payload) {
-        if (!payload || payload.success === false) {
-          throw new Error((payload && payload.error) || "Your request could not be submitted.");
-        }
+        if (!payload || payload.success === false) throw new Error((payload && payload.error) || "Your request could not be submitted.");
         loadNetworkRequests();
         return payload.request || { title: input.name };
       });
@@ -6541,15 +7990,15 @@
     function enterDashboard() {
       setAuth("authed");
       load();
+      loadQuestions();
+      loadAllOpportunities(false);
+      loadNegotiations();
+      refreshConversations();
       loadNetworks();
       loadNetworkRequests();
       if (initial.intentId) loadIntentDetail(initial.intentId);
     }
 
-    // Only a real "signed out" answer shows the login screen. An API outage,
-    // a 5xx or a failed request is "unreachable": it never admits the
-    // dashboard either, but it says so and offers a retry instead of asking
-    // someone who is signed in to sign in again.
     function checkAuth() {
       setAuth("checking");
       fetchPluginJSON(API + "/auth/status")
@@ -6572,39 +8021,40 @@
         });
     }
 
-    React.useEffect(function () {
+    useEffect(function () {
       function onEnvironmentSignOut() {
         setSummary(null);
         setNeedsOnboarding(false);
         setAuth("needsLogin");
-        publishAttention(null);
       }
       window.addEventListener("index-network-sign-out", onEnvironmentSignOut);
       return function () { window.removeEventListener("index-network-sign-out", onEnvironmentSignOut); };
     }, []);
 
+    useEffect(function () {
+      function onToggleProfile() { selectView("profile"); }
+      function onOpenMessages() { selectView("chat"); }
+      window.addEventListener("index-network-toggle-profile", onToggleProfile);
+      window.addEventListener("index-network-open-messages", onOpenMessages);
+      return function () {
+        window.removeEventListener("index-network-toggle-profile", onToggleProfile);
+        window.removeEventListener("index-network-open-messages", onOpenMessages);
+      };
+    }, []);
+
     function signOut() {
-      setProfileOpen(false);
       fetchPluginJSON(API + "/auth/logout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
-      }).then(function () {
+      }).finally(function () {
         setSummary(null);
         setNeedsOnboarding(false);
-        setAuth("needsLogin");
-        publishAttention(null);
-      }).catch(function () {
-        setSummary(null);
-        setNeedsOnboarding(false);
-        publishAttention(null);
         setAuth("needsLogin");
       });
     }
 
-    useEffect(function () {
-      checkAuth();
-    }, []);
+    useEffect(function () { checkAuth(); }, []);
 
     useEffect(function () {
       if (auth !== "authed" || !selectedId) return undefined;
@@ -6613,57 +8063,47 @@
     }, [auth, selectedId]);
 
     useEffect(function () {
-      // Only poll once signed in: firing bootstrap while the login gate (or the
-      // initial auth check) is showing produces 401s that can land after the
-      // login transition and clobber the fresh state, forcing a manual reload.
       if (auth !== "authed") return undefined;
-      const id = setInterval(function () {
-        if (loadRef.current) {
-          loadRef.current(true).then(function () {
-            if (selectedIdRef.current && loadIntentDetailRef.current) {
-              loadIntentDetailRef.current(selectedIdRef.current, true);
-            }
-          });
+      const id = window.setInterval(function () {
+        if (loadRef.current) loadRef.current(true);
+        loadQuestions();
+        loadAllOpportunities(true);
+        loadNegotiations();
+        refreshConversations();
+        if (selectedIdRef.current && loadIntentDetailRef.current) {
+          loadIntentDetailRef.current(selectedIdRef.current, true);
         }
-      }, 5000);
-      return function () { clearInterval(id); };
+      }, 12000);
+      return function () { window.clearInterval(id); };
     }, [auth]);
 
     useEffect(function () {
       function applyView() {
-        const view = parseView();
-        setSelectedId(view.intentId);
-        setMessagesOpen(view.messagesOpen);
-        setMessagesTarget(view.messagesTarget);
-        setProfileOpen(view.profileOpen);
-        setViewUserId(view.viewUserId);
+        const v = parseView();
+        setView(v.view);
+        setSelectedId(v.intentId);
+        setMessagesTarget(v.messagesTarget);
+        if (v.viewUserId) {
+          setActivePerson({ key: v.viewUserId, userId: v.viewUserId, name: "Member", stage: "talks", entries: [] });
+        }
       }
       return onLocation(applyView);
     }, []);
 
     useEffect(function () {
       writeView({
+        view: view,
         intentId: selectedId,
-        profileOpen: profileOpen,
-        viewUserId: viewUserId,
-        messagesOpen: messagesOpen,
-        messagesTarget: messagesTarget,
+        messagesTarget: view === "chat" ? messagesTarget : null,
+        viewUserId: activePerson && activePerson.userId && view !== "chat" ? activePerson.userId : null,
       });
-    }, [selectedId, profileOpen, viewUserId, messagesOpen, messagesTarget]);
+    }, [view, selectedId, messagesTarget, activePerson && activePerson.userId]);
 
-    // A notification tap or an Index link re-enters this page with its target
-    // on the URL. An opportunity is read inside the intent that surfaced it:
-    // that intent is selected first, and the profile opens on top. A
-    // conversation opens as a panel over whatever was already selected. Only
-    // a question changes the selection on its own, because it is answered in
-    // its own intent and nowhere else.
     useEffect(function () {
       if (auth !== "authed") return undefined;
       function applyFocus() {
         const target = parseFocusTarget();
         if (!target) return;
-        // The target stays on the URL after it is applied, so every later
-        // navigation would otherwise re-open a panel the user has closed.
         const key = target.kind + ":" + target.id;
         if (focusAppliedRef.current === key) return;
         if (target.kind === "opportunity") {
@@ -6673,28 +8113,20 @@
           fetchPluginJSON(API + "/opportunities/" + encodeURIComponent(target.id) + "/counterpart")
             .then(function (payload) {
               if (!payload || payload.success === false) return;
-              const intentId = payload.intentId;
-              const known = intentId && (shelf.intents || []).some(function (intent) {
-                return intent && intent.id === intentId;
-              });
-              if (known) {
-                setSelectedId(intentId);
-                writeHash(intentId);
+              if (payload.userId) {
+                setActivePerson({ key: payload.userId, userId: payload.userId, name: "Member", stage: "talks", opportunityId: target.id, openOppId: target.id, entries: [] });
               }
-              if (payload.userId) setViewUserId(payload.userId);
             })
-            .catch(function () { /* the page is open, which is most of the ask */ });
+            .catch(function () {});
         } else {
           focusAppliedRef.current = key;
           if (target.kind === "conversation") {
+            setView("chat");
             setMessagesTarget(target.id);
-            setMessagesOpen(true);
           } else {
+            setView("intents");
             setSelectedId(target.id);
-            writeHash(target.id);
-            if (selectedIdRef.current !== target.id) {
-              setFocusQuestion(function (n) { return n + 1; });
-            }
+            if (selectedIdRef.current !== target.id) setFocusQuestion(function (n) { return n + 1; });
           }
         }
       }
@@ -6702,32 +8134,13 @@
       return onLocation(applyFocus);
     }, [auth, shelfReady]);
 
-    const intents = (summary && summary.intents) || [];
-
-    function selectIntent(id) {
-      setSelectedId(id);
-      writeHash(id);
-    }
-
-    toggleProfileRef.current = function () { setProfileOpen(function (open) { return !open; }); };
-    openMessagesRef.current = function (conversationId) {
-      setMessagesTarget(conversationId || null);
-      setMessagesOpen(true);
+    // Escape closes modals -> right pane -> leaves intent detail.
+    const escRef = useRef(null);
+    escRef.current = function () {
+      if (activePerson && view !== "chat") { setActivePerson(null); return; }
+      if (intentAgentOpen) { setIntentAgentOpen(false); return; }
+      if (selectedId) { goBack(); }
     };
-
-    function openUser(userId) {
-      if (userId) setViewUserId(userId);
-    }
-
-    function goBack() {
-      setSelectedId(null);
-      writeHash(null);
-    }
-
-    // Escape closes the topmost modal, else leaves an intent for the list.
-    // On window, so dialogs listening on document handle it first.
-    const goBackRef = useRef(null);
-    goBackRef.current = selectedId ? goBack : null;
     useEffect(function () {
       function onKey(event) {
         if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
@@ -6741,7 +8154,7 @@
         }
         const overlays = root.querySelectorAll(".index-dashboard__profile-overlay");
         if (overlays.length) { overlays[overlays.length - 1].click(); return; }
-        if (goBackRef.current) goBackRef.current();
+        if (escRef.current) escRef.current();
       }
       window.addEventListener("keydown", onKey);
       return function () { window.removeEventListener("keydown", onKey); };
@@ -6754,128 +8167,161 @@
       )
       : null;
 
-    // Open the new intent at once: put its row in the list the detail page
-    // reads from, then let the reload bring the server's version.
     function finishNewIntent(intentId, description) {
       setNewIntentOpen(false);
-      if (!intentId) { load(); return; }
+      if (!intentId) { load(true); return; }
       setSummary(function (prev) {
         if (!prev) return prev;
         const rest = (prev.intents || []).filter(function (intent) { return intent.id !== intentId; });
-        const row = { id: intentId, title: description, lifecycleStatus: "active", status: "live", pendingCount: 0 };
+        const row = { id: intentId, title: description, lifecycleStatus: "active", status: "live", pendingCount: 0, createdAt: new Date().toISOString() };
         return Object.assign({}, prev, { intents: [row].concat(rest) });
       });
       selectIntent(intentId);
-      load();
+      load(true);
     }
 
-    const pageReady = auth === "authed" && !needsOnboarding && !(loading && !summary);
-    const headerLead = !inlineHdr || !pageReady
-      ? null
-      : selectedIntent
-        ? React.createElement("button", { type: "button", className: "index-dashboard__back-pill", onClick: goBack }, ICON_ARROW_LEFT(), "Back")
-        // The header follows the theme now (dark under a dark host), so the
-        // leaf does too rather than always drawing in black.
-        : React.createElement(IntentPitch, null);
-    const intentsError = !!(summary && summary.errors && summary.errors.intents);
     function startIntent() { setNewIntentOpen(true); }
     function retryRadar() { if (selectedIdRef.current) loadIntentDetail(selectedIdRef.current); }
-    const intentsView = selectedIntent
-      ? React.createElement(IntentDetail, { key: selectedIntent.id, intent: selectedIntent, radarLoading: radarLoading, onRetryRadar: retryRadar, actionError: actionError, onBack: goBack, backInHeader: inlineHdr, onOpenUser: openUser, onOpenNegotiation: setNegotiation, onAccept: acceptOpportunity, onSkipOpportunity: skipOpportunity, onStartChat: startChatWithOpportunity, peerChats: peerChats, onOpenConversation: openMessagesRef.current, actingId: actingId, webUrl: summary && summary.webUrl, onArchive: archiveIntent, archivingId: archivingId, onPause: togglePauseIntent, focusQuestion: focusQuestion })
-      : React.createElement("div", { className: "index-dashboard__list-page" },
-        inlineHdr ? null : React.createElement(IntentPitch, null),
-        React.createElement("div", { className: "index-dashboard__list-cols" },
-          React.createElement(Panel, {
-            icon: ICON_SPARKLES(),
-            title: "Intents",
-            count: intentsError && !intents.length ? undefined : intents.length,
-            action: React.createElement(Button, {
-              type: "button", outlined: true, size: "sm",
-              className: "index-dashboard__net-create-btn index-dashboard__new-intent-btn",
-              onClick: function () { setNewIntentOpen(true); },
-            }, ICON_PLUS(), "New intent"),
+    const intentsError = !!(summary && summary.errors && summary.errors.intents);
+    const currentUser = (summary && summary.currentUser) || null;
+
+    const showRightPerson = !!activePerson && (view === "home" || (view === "intents" && !!selectedId));
+    const showRightAgent = !showRightPerson && intentAgentOpen && view === "intents" && !!selectedIntent;
+
+    let mainView = null;
+    if (view === "home") {
+      mainView = React.createElement(HomeView, {
+        currentUser: currentUser,
+        intents: intents,
+        intentsLoaded: !!summary,
+        questions: openQuestions,
+        questionsLoaded: questionsLoaded,
+        waitingPeople: waitingPeople,
+        talkingPeople: groupedPeople.talking,
+        oppsLoaded: oppsLoaded,
+        negotiations: negotiations,
+        decisions: decisions,
+        actingId: actingId,
+        actionError: actionError,
+        activePerson: activePerson,
+        onNewIntent: startIntent,
+        onAnswerQuestion: answerQuestion,
+        onDecide: decidePerson,
+        onSelectPerson: selectPerson,
+      });
+    } else if (view === "intents") {
+      mainView = selectedId
+        ? React.createElement(IntentDetailView, {
+          intent: selectedIntent,
+          questions: openQuestions,
+          radarLoading: radarLoading,
+          actionError: actionError,
+          actingId: actingId,
+          archivingId: archivingId,
+          peerChats: peerChats,
+          decisions: decisions,
+          activePerson: activePerson,
+          agentOpen: intentAgentOpen,
+          onToggleAgent: function () {
+            setActivePerson(null);
+            setIntentAgentOpen(function (v) { return !v; });
           },
-            React.createElement(IntentList, { intents: intents, selectedId: selectedId, onSelect: selectIntent, error: intentsError, onRetry: load, onStartIntent: startIntent }),
-          ),
-          React.createElement("div", { className: "index-dashboard__list-side" },
-            React.createElement(NetworksMini, {
-              networks: networks,
-              loadError: networksFailed,
-              onRetry: loadNetworks,
-              onStartIntent: startIntent,
-              requests: networkRequests,
-              webUrl: summary && summary.webUrl,
-              apiUrl: summary && summary.apiUrl,
-              currentUserId: summary && summary.currentUserId,
-              onCreate: openCreate,
-              onJoin: joinNetwork,
-              joiningId: joiningId,
-              onEditRequest: editNetworkRequest,
-              onDismissRequest: dismissNetworkRequest,
-              onOpenUser: openUser,
-              onSelectIntent: selectIntent,
-              onNetworkUpdated: function (merged) {
-                if (!merged || !merged.id) return;
-                setNetworks(function (prev) {
-                  if (!prev || !Array.isArray(prev.items)) return prev;
-                  return Object.assign({}, prev, {
-                    items: prev.items.map(function (n) {
-                      return n && n.id === merged.id ? Object.assign({}, n, merged) : n;
-                    }),
-                  });
+          onBack: goBack,
+          onPause: togglePauseIntent,
+          onArchive: archiveIntent,
+          onRetryRadar: retryRadar,
+          onAnswerQuestion: answerQuestion,
+          onDecide: decidePerson,
+          onSelectPerson: selectPerson,
+        })
+        : React.createElement(IntentsListView, {
+          intents: intents,
+          error: intentsError,
+          onRetry: load,
+          onSelect: selectIntent,
+          onNewIntent: startIntent,
+        });
+    } else if (view === "chat") {
+      mainView = React.createElement(ConversationsView, {
+        conversations: conversations,
+        activeId: messagesTarget,
+        loading: convsLoading,
+        failed: convsFailed,
+        currentUserId: summary && summary.currentUserId,
+        peerChats: peerChats,
+        decisions: decisions,
+        onSelect: setMessagesTarget,
+        onRetry: refreshConversations,
+        onNewIntent: startIntent,
+        onConversationRead: refreshConversations,
+      });
+    } else if (view === "networks") {
+      mainView = React.createElement("div", { className: "idx-page-scroll" },
+        React.createElement("div", { className: "idx-page-col" },
+          React.createElement(NetworksMini, {
+            networks: networks,
+            loadError: networksFailed,
+            onRetry: loadNetworks,
+            onStartIntent: startIntent,
+            requests: networkRequests,
+            webUrl: summary && summary.webUrl,
+            apiUrl: summary && summary.apiUrl,
+            currentUserId: summary && summary.currentUserId,
+            onCreate: openCreate,
+            onJoin: joinNetwork,
+            joiningId: joiningId,
+            onEditRequest: editNetworkRequest,
+            onDismissRequest: dismissNetworkRequest,
+            onOpenUser: function (uid) { selectView("home"); setActivePerson({ key: uid, userId: uid, name: "Member", stage: "talks", entries: [] }); },
+            onSelectIntent: selectIntent,
+            onNetworkUpdated: function (merged) {
+              if (!merged || !merged.id) return;
+              setNetworks(function (prev) {
+                if (!prev || !Array.isArray(prev.items)) return prev;
+                return Object.assign({}, prev, {
+                  items: prev.items.map(function (n) { return n && n.id === merged.id ? Object.assign({}, n, merged) : n; }),
                 });
-              },
-              onNetworkRemoved: function (net) {
-                if (!net || !net.id) return;
-                setNetworks(function (prev) {
-                  if (!prev || !Array.isArray(prev.items)) return prev;
-                  const items = prev.items.filter(function (n) { return !n || n.id !== net.id; });
-                  return Object.assign({}, prev, { items: items, count: items.length });
-                });
-              },
-            }),
-            // Always drawn: without an account id the card says it couldn't
-            // load rather than vanishing from the column.
-            React.createElement(NegotiationStream, { userId: summary && summary.currentUserId, onRetry: load }),
-          ),
+              });
+            },
+            onNetworkRemoved: function (net) {
+              if (!net || !net.id) return;
+              setNetworks(function (prev) {
+                if (!prev || !Array.isArray(prev.items)) return prev;
+                const items = prev.items.filter(function (n) { return !n || n.id !== net.id; });
+                return Object.assign({}, prev, { items: items, count: items.length });
+              });
+            },
+          }),
         ),
       );
+    } else if (view === "profile" || view === "settings") {
+      mainView = React.createElement(ProfilePanel, {
+        inline: true,
+        initialTab: view === "settings" ? "notifications" : "profile",
+        onSignOut: signOut,
+      });
+    }
 
-    return React.createElement("div", { className: "index-dashboard", ref: rootRef, "data-scheme": scheme },
-      inlineHdr && auth === "authed"
+    const pageReady = auth === "authed" && !needsOnboarding && !(loading && !summary) && !!summary;
+
+    return React.createElement("div", { className: "index-dashboard" + (pageReady ? " idx-shell" : ""), ref: rootRef, "data-scheme": scheme },
+      pageReady
         ? React.createElement(AgentHeader, {
-          leading: headerLead,
-          hasUnread: hasUnread,
-          onChat: function () { if (openMessagesRef.current) openMessagesRef.current(null); },
-          onProfile: function () { if (toggleProfileRef.current) toggleProfileRef.current(); },
+          view: view,
+          needsYou: needsYou,
+          intentsCount: intents.length,
+          unreadCount: unreadCount,
+          currentUser: currentUser,
+          onSelectView: selectView,
+          onSignOut: signOut,
         })
         : null,
-      negotiation
-        ? React.createElement(NegotiationModal, {
-          opportunity: negotiation,
-          onClose: function () { setNegotiation(null); },
-        })
-        : null,
-      messagesOpen
-        ? React.createElement(MessagesPanel, {
-          initialConversationId: messagesTarget,
-          onClose: function () { setMessagesOpen(false); setMessagesTarget(null); },
-          onStartIntent: function () { setMessagesOpen(false); setMessagesTarget(null); setNewIntentOpen(true); },
-          onOpenUser: openUser,
-        })
-        : null,
-      viewUserId
-        ? React.createElement(ProfilePanel, { userId: viewUserId, readOnly: true, onClose: function () { setViewUserId(null); } })
-        : (profileOpen ? React.createElement(ProfilePanel, { onClose: function () { setProfileOpen(false); }, onSignOut: signOut }) : null),
       newIntentOpen
         ? React.createElement(NewIntentModal, { onDone: finishNewIntent, onClose: function () { setNewIntentOpen(false); } })
         : null,
       createOpen
         ? React.createElement(NetworkCreateModal, { initial: editingRequest, onSubmit: submitNetworkRequest, onClose: closeCreate })
         : null,
-      // A failed refresh over a page that already loaded: the page stays, this
-      // line says the latest read failed. With nothing loaded the body below
-      // carries the error instead, so it is not said twice.
       error && summary && auth === "authed"
         ? React.createElement(EmptyState, { tone: "error", className: "index-dashboard__page-banner", message: error, action: { label: "try again", onClick: load } })
         : null,
@@ -6885,22 +8331,56 @@
         : auth === "unreachable"
         ? React.createElement("div", { className: "index-dashboard__page-state" },
           React.createElement(EmptyState, { tone: "error", message: "can't reach index right now.", action: { label: "try again", onClick: checkAuth } }))
-        : (auth === "checking"
-          ? React.createElement(HeroLoader)
-          : (needsOnboarding
-            ? React.createElement(ProfilePanel, {
-              gettingStarted: true,
-              onConfirmed: function () {
-                setNeedsOnboarding(false);
-                load();
-              },
+        : auth === "checking"
+        ? React.createElement(HeroLoader)
+        : needsOnboarding
+        ? React.createElement(ProfilePanel, {
+          gettingStarted: true,
+          onConfirmed: function () { setNeedsOnboarding(false); enterDashboard(); },
+        })
+        : (loading && !summary)
+        ? React.createElement(HeroLoader)
+        : !summary
+        ? React.createElement("div", { className: "index-dashboard__page-state" },
+          React.createElement(EmptyState, { tone: "error", message: error || "couldn't load your dashboard.", action: { label: "try again", onClick: load } }))
+        : React.createElement("div", { className: "idx-workspace" },
+          React.createElement("main", { className: "idx-main" }, mainView),
+          showRightPerson
+            ? React.createElement(PersonPane, {
+              key: activePerson.key,
+              person: activePerson,
+              currentUserId: summary && summary.currentUserId,
+              peerChats: peerChats,
+              decisions: decisions,
+              actingId: actingId,
+              onDecide: decidePerson,
+              onConversationRead: refreshConversations,
+              onClose: function () { setActivePerson(null); },
             })
-            : (loading && !summary
-              ? React.createElement(HeroLoader)
-              : (!summary
-                ? React.createElement("div", { className: "index-dashboard__page-state" },
-                  React.createElement(EmptyState, { tone: "error", message: error || "couldn't load your dashboard.", action: { label: "try again", onClick: load } }))
-                : React.createElement("div", { className: "index-dashboard__body" }, intentsView))))),
+            : showRightAgent
+            ? React.createElement("aside", { className: "idx-pane idx-pane--agent", "aria-label": "This intent's agent" },
+              React.createElement("header", { className: "idx-pane__agent-head" },
+                React.createElement("span", null, "talk about this intent"),
+                React.createElement("button", { type: "button", className: "idx-pane__close", "aria-label": "Close", onClick: function () { setIntentAgentOpen(false); } }, "\u00d7"),
+              ),
+              React.createElement("div", { className: "idx-pane__agent-body" },
+                React.createElement(AgentChat, {
+                  key: selectedIntent.id,
+                  intentId: selectedIntent.id,
+                  focusQuestion: focusQuestion,
+                  onOpenUser: function (uid) { selectPerson({ key: uid, userId: uid, name: "Member", stage: "talks", entries: [] }, "summary"); },
+                }),
+              ),
+            )
+            : null,
+        ),
+
+      toast
+        ? React.createElement("div", { className: "idx-toast", role: "status" },
+          React.createElement("span", null, toast.label),
+          React.createElement("button", { type: "button", className: "idx-toast__undo", onClick: triggerUndo }, "undo"),
+        )
+        : null,
     );
   }
 

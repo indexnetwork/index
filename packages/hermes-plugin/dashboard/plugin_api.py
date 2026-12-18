@@ -703,14 +703,23 @@ def _normalize_intent_list_row(intent: dict[str, Any]) -> dict[str, Any]:
 def _radar_item(card: dict[str, Any], intent_id: str | None = None) -> dict[str, Any]:
     """Map a presenter radar card to the Hermes opportunity card shape."""
     peer = card.get("peer") if isinstance(card.get("peer"), dict) else {}
+    headline = _text(card.get("headline"))
     item: dict[str, Any] = {
         "opportunityId": _text(card.get("opportunityId")),
         "name": _text(card.get("name") or peer.get("name"), "New match"),
         # One line per card, the mac app's `blurb`: the headline is what the
         # presenter wrote for this pairing, and the long form only stands in
         # when there is no headline.
-        "mainText": _truncate(card.get("headline") or card.get("mainText")),
+        "mainText": _truncate(headline or card.get("mainText")),
     }
+    if headline:
+        item["headline"] = headline
+    summary = _text(card.get("personalizedSummary"))
+    if summary:
+        item["personalizedSummary"] = summary
+    created_at = _text(card.get("createdAt"))
+    if created_at:
+        item["createdAt"] = created_at
     avatar = _avatar_url(card.get("avatar") or peer.get("avatar"))
     if avatar:
         item["avatar"] = avatar
@@ -719,6 +728,8 @@ def _radar_item(card: dict[str, Any], intent_id: str | None = None) -> dict[str,
         item["status"] = status
     if card.get("viewerCommitted") is True:
         item["viewerCommitted"] = True
+    if peer.get("emailVerified") is False:
+        item["notOnIndex"] = True
     user_id = _text(card.get("userId") or peer.get("userId"))
     if user_id:
         item["counterpartUserId"] = user_id
@@ -726,6 +737,19 @@ def _radar_item(card: dict[str, Any], intent_id: str | None = None) -> dict[str,
         item["intentScopeId"] = intent_id
     if card.get("presentationPending") is True:
         item["presentationPending"] = True
+    introducer = card.get("introducer")
+    if isinstance(introducer, dict) and _text(introducer.get("name")):
+        intro_row: dict[str, Any] = {
+            "userId": _text(introducer.get("userId")),
+            "name": _text(introducer.get("name")),
+        }
+        intro_avatar = _avatar_url(introducer.get("avatar"))
+        if intro_avatar:
+            intro_row["avatar"] = intro_avatar
+        intro_ctx = _text(introducer.get("context"))
+        if intro_ctx:
+            intro_row["context"] = intro_ctx
+        item["introducer"] = intro_row
     score = card.get("score")
     if isinstance(score, (int, float)) and not isinstance(score, bool):
         item["score"] = score
@@ -750,11 +774,23 @@ def _bootstrap_payload() -> dict[str, Any]:
     intents_error = _section_error(intents_payload)
     if intents_error:
         errors["intents"] = intents_error
+    current_user = (
+        {
+            "id": current_user_id,
+            "name": _text(me.get("name")) or None,
+            "username": _text(me.get("username")) or None,
+            "email": _text(me.get("email")) or None,
+            "avatar": _avatar_url(me.get("avatar")),
+        }
+        if current_user_id
+        else None
+    )
     return {
         "success": True,
         "webUrl": _web_url(),
         "apiUrl": None,
         "currentUserId": current_user_id or None,
+        "currentUser": current_user,
         "onboarding": onboarding,
         "intents": intents,
         "errors": errors,
@@ -1202,6 +1238,43 @@ def intent_radar(intent_id: str, presentation: str = "") -> dict[str, Any]:
     ]
     meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
     return {"success": True, "items": items, "meta": meta}
+
+
+@full_router.get("/opportunities")
+def list_opportunities(
+    statuses: str = "",
+    peerUserId: str = "",
+    presentation: str = "",
+) -> dict[str, Any]:
+    """Opportunities radar cards across intents or scoped to one peer (Home + PersonPane)."""
+    params = [f"statuses={quote(_text(statuses) or _RADAR_STATUSES, safe=',')}"]
+    peer = _text(peerUserId)
+    if peer:
+        params.append(f"peerUserId={quote(peer, safe='')}")
+    if _text(presentation) == "skeleton":
+        params.append("presentation=skeleton")
+    payload = tools._api_request("GET", f"/opportunities?{'&'.join(params)}")
+    if payload.get("success") is False:
+        return payload
+    items = [
+        _radar_item(card)
+        for card in _list(payload.get("opportunities"))
+        if isinstance(card, dict) and _text(card.get("opportunityId"))
+    ]
+    meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+    return {"success": True, "items": items, "meta": meta}
+
+
+@full_router.get("/networks/shared/{user_id}")
+def shared_networks(user_id: str) -> dict[str, Any]:
+    """Networks shared between the authenticated user and a peer (PersonPane summary)."""
+    user_id = _text(user_id)
+    if not user_id:
+        return {"success": False, "error": "A user id is required."}
+    payload = tools._api_request("GET", f"/networks/shared/{quote(user_id, safe='')}")
+    if payload.get("success") is False:
+        return payload
+    return {"success": True, "networks": _list(payload.get("networks"))}
 
 
 @full_router.get("/networks/home")
@@ -2260,6 +2333,63 @@ def opportunity_negotiation(opportunity_id: str) -> dict[str, Any]:
             "turns": turns,
         },
     }
+
+
+@full_router.get("/questions")
+def personal_questions() -> dict[str, Any]:
+    """Cross-intent grouped questions waiting on the user (web Home parity)."""
+    payload = tools._api_request("GET", "/personal-agent/questions")
+    if payload.get("success") is False:
+        return payload
+    groups = []
+    for raw in _list(payload.get("groups")):
+        if not isinstance(raw, dict):
+            continue
+        card = dict(raw)
+        matches = []
+        for match in _list(raw.get("matches")):
+            if not isinstance(match, dict):
+                continue
+            m = dict(match)
+            cp = m.get("counterparty")
+            if isinstance(cp, dict):
+                cp_copy = dict(cp)
+                av = _avatar_url(cp_copy.get("avatar"))
+                if av:
+                    cp_copy["avatar"] = av
+                m["counterparty"] = cp_copy
+            matches.append(m)
+        card["matches"] = matches
+        groups.append(card)
+    return {"success": True, "groups": groups}
+
+
+@full_router.get("/negotiations")
+def list_negotiations(state: str = "", intentId: str = "") -> dict[str, Any]:
+    """Live/settled agent negotiations with latest turns (Home 'in progress' wire)."""
+    params = []
+    if _text(state) in ("open", "settled"):
+        params.append(f"state={quote(_text(state), safe='')}")
+    if _text(intentId):
+        params.append(f"intentId={quote(_text(intentId), safe='')}")
+    query = f"/negotiations?{'&'.join(params)}" if params else "/negotiations"
+    payload = tools._api_request("GET", query)
+    if payload.get("success") is False:
+        return payload
+    rows = []
+    for raw in _list(payload.get("negotiations")):
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        cp = item.get("counterparty")
+        if isinstance(cp, dict):
+            cp_copy = dict(cp)
+            av = _avatar_url(cp_copy.get("avatar"))
+            if av:
+                cp_copy["avatar"] = av
+            item["counterparty"] = cp_copy
+        rows.append(item)
+    return {"success": True, "negotiations": rows}
 
 
 @full_router.get("/users/{user_id}/negotiations")
