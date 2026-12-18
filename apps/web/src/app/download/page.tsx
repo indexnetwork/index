@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import { ensureSiteFonts, SiteNav } from "@/app/site/SiteLayout";
 import CopyPromptButton from "@/app/site/CopyPromptButton";
 import { docsUrl, HERMES_INSTALL_COMMAND, HERMES_INSTALL_URL } from "@/app/site/links";
@@ -219,32 +219,3 @@ export function IndexChips({
   );
 }
 
-/** Get Index, shown in place of a link's page (`/o`): the app first, then the Hermes plugin, then a prompt for any other agent. */
-export default function Download({ overlay }: { overlay?: boolean }) {
-  const { pathname, search } = useLocation();
-  // In place of a link's page (a shared intent, say): signing in comes back to it.
-  const appHref = overlay ? `/login?next=${encodeURIComponent(pathname + search)}` : "/login";
-  const chips = (
-    <IndexChips
-      columns
-      appHref={appHref}
-      appTitle="index app"
-      appBody="open index and start an intent."
-      hermesTitle="hermes plugin"
-      hermesBody="already use hermes? add index to the agent you have."
-      agentTitle="your agent"
-      agentBody="paste a prompt into claude, chatgpt, grok bot, cursor, or any agent that takes mcp servers."
-    />
-  );
-
-  return (
-    <AppsShell overlay={overlay} framed={false} brand>
-      <div className="apps-get">
-        <h1 className="apps-get__title">get index</h1>
-        {chips}
-      </div>
-    </AppsShell>
-  );
-}
-
-export const Component = Download;
