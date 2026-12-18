@@ -75,6 +75,31 @@ class PluginApiWebParityTest(unittest.TestCase):
             ("GET", "/opportunities?statuses=pending,accepted&peerUserId=user-9&presentation=skeleton"),
         )
 
+    def test_list_opportunities_home_defaults_to_live_statuses_and_limit(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def fake_req(method: str, path: str, **_kwargs):
+            calls.append((method, path))
+            return {"opportunities": [], "meta": {}}
+
+        with patch.object(plugin_api.tools, "_api_request", side_effect=fake_req):
+            res = plugin_api.list_opportunities()
+        self.assertTrue(res["success"])
+        self.assertEqual(calls[0], ("GET", "/opportunities?statuses=negotiating,pending,accepted&limit=200"))
+
+    def test_normalize_conversation_preserves_unread_count(self) -> None:
+        conv = {
+            "id": "conv-1",
+            "unreadCount": 3,
+            "lastMessageAt": "2026-01-02T03:04:05Z",
+            "participants": [
+                {"participantType": "user", "participantId": "me-1", "name": "Me"},
+                {"participantType": "user", "participantId": "peer-2", "name": "Peer Two"},
+            ],
+        }
+        row = plugin_api._normalize_conversation(conv, "me-1")
+        self.assertEqual(row["unreadCount"], 3)
+
     def test_shared_networks_proxies_user_id(self) -> None:
         with patch.object(
             plugin_api.tools,

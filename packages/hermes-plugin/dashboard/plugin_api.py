@@ -1247,10 +1247,13 @@ def list_opportunities(
     presentation: str = "",
 ) -> dict[str, Any]:
     """Opportunities radar cards across intents or scoped to one peer (Home + PersonPane)."""
-    params = [f"statuses={quote(_text(statuses) or _RADAR_STATUSES, safe=',')}"]
     peer = _text(peerUserId)
+    default_statuses = _RADAR_STATUSES if peer else "negotiating,pending,accepted"
+    params = [f"statuses={quote(_text(statuses) or default_statuses, safe=',')}"]
     if peer:
         params.append(f"peerUserId={quote(peer, safe='')}")
+    else:
+        params.append("limit=200")
     if _text(presentation) == "skeleton":
         params.append("presentation=skeleton")
     payload = tools._api_request("GET", f"/opportunities?{'&'.join(params)}")
@@ -2183,6 +2186,7 @@ def _normalize_conversation(conversation: dict[str, Any], current_user_id: str) 
         "kind": _conversation_kind(conversation),
         "lastMessageAt": _text(conversation.get("lastMessageAt")),
         "lastMessagePreview": _truncate(_message_text(last_message.get("parts")), 120) if last_message else "",
+        "unreadCount": int(conversation.get("unreadCount") or 0),
     }
 
 

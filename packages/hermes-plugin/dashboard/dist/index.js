@@ -6281,19 +6281,20 @@
         ? React.createElement(UserAvatar, { id: lead.id || lead.name, name: lead.name, avatar: lead.avatar, className: "idx-card__avatar" })
         : React.createElement("span", { className: "idx-card__avatar idx-card__avatar--agent", "aria-hidden": "true" }, "H"),
       React.createElement("div", { className: "idx-card__body" },
-        React.createElement("div", { className: "idx-card__row" },
+        React.createElement("div", { className: "idx-qhead" },
           React.createElement("b", null, asker.label),
-          asker.wants ? React.createElement("span", { className: "idx-via" }, "\u00b7 looking for " + asker.wants) : null,
-          reach ? React.createElement("span", { className: "idx-via" }, "\u00b7 " + reach) : null,
-          multiple ? React.createElement("span", { className: "idx-via" }, "\u00b7 pick any") : null,
+          asker.wants ? React.createElement("span", { className: "idx-via" }, " \u00b7 looking for " + asker.wants) : null,
+          reach ? React.createElement("span", { className: "idx-via" }, " \u00b7 " + reach) : null,
+          multiple ? React.createElement("span", { className: "idx-via" }, " \u00b7 pick any") : null,
+          React.createElement("span", { className: "idx-via" }, " \u00b7 "),
           React.createElement("button", {
             type: "button",
-            className: "idx-link idx-qcard__skip",
+            className: "idx-link",
             onClick: function () { submit(SKIP_ANSWER, "question skipped"); },
           }, "skip"),
         ),
         React.createElement("div", { className: "idx-blurb" }, q.question),
-        React.createElement("div", { className: "idx-chips" },
+        React.createElement("div", { className: "idx-chips" + (multiple ? "" : " idx-chips--one") },
           options.map(function (opt) {
             const on = multiple && picked.indexOf(opt) >= 0;
             return React.createElement("button", {
@@ -6308,7 +6309,7 @@
             }, opt);
           }),
           React.createElement("form", {
-            className: "idx-chip idx-chip--own",
+            className: "idx-chip idx-chip--ghost idx-chip--own",
             onSubmit: function (e) {
               e.preventDefault();
               const answer = multiple
@@ -6322,7 +6323,7 @@
               onChange: function (e) { setOwn(e.target.value); },
               placeholder: options.length ? (multiple ? "anything else\u2026" : "something else\u2026") : "type your answer\u2026",
               "aria-label": "Your answer",
-              size: Math.max(14, own.length + 1),
+              size: Math.max(15, own.length + 1),
             }),
             (own.trim() || (multiple && picked.length > 0))
               ? React.createElement("button", { type: "submit", className: "idx-chip__send" }, "send")
@@ -6663,12 +6664,20 @@
             !turnState || turnState.loading
               ? React.createElement("div", { className: "idx-via" }, "loading agent log\u2026")
               : turnState.turns && turnState.turns.length
-              ? turnState.turns.map(function (t, i) {
-                return React.createElement("div", { key: i, className: "idx-turn" },
-                  React.createElement("div", { className: "idx-turn__who" }, t.speaker || "agent"),
-                  React.createElement("div", { className: "idx-turn__msg" }, t.text || ""),
-                );
-              })
+              ? React.createElement("div", { className: "idx-alog" },
+                React.createElement("div", { className: "idx-alog__rail" },
+                  turnState.turns.map(function (t, i) {
+                    const own = t.side === "mine" || String(t.speaker || "").toLowerCase().indexOf("your") === 0;
+                    return React.createElement("div", { key: i, className: "idx-alog__le" + (own ? " idx-alog__le--own" : "") },
+                      React.createElement("div", { className: "idx-alog__lh" },
+                        t.speaker || "agent",
+                        t.createdAt ? React.createElement("time", null, " \u00b7 " + shortDateText(t.createdAt)) : null,
+                      ),
+                      React.createElement("div", { className: "idx-alog__lm" }, t.text || ""),
+                    );
+                  }),
+                ),
+              )
               : React.createElement("div", { className: "idx-via" }, "no agent turns yet."),
           )
           : null,
@@ -6695,13 +6704,13 @@
                 : (profile && profile.username ? "@" + profile.username : (profile && profile.location) || ""),
             ),
           ),
+          awaiting
+            ? React.createElement("div", { className: "idx-actions idx-pane__acts" },
+              React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "accepted"); } }, busy ? "accepting\u2026" : "accept"),
+              React.createElement("button", { type: "button", className: "idx-btn-sm", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "rejected"); } }, "pass"),
+            )
+            : null,
         ),
-        awaiting
-          ? React.createElement("div", { className: "idx-actions idx-pane__acts" },
-            React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "accepted"); } }, busy ? "accepting\u2026" : "accept"),
-            React.createElement("button", { type: "button", className: "idx-btn-sm", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "rejected"); } }, "pass"),
-          )
-          : null,
         React.createElement("div", { className: "idx-pane__tabs", role: "tablist" },
           React.createElement("button", { type: "button", role: "tab", className: "idx-pane__tab" + (tab === "summary" ? " idx-pane__tab--on" : ""), "aria-selected": tab === "summary" ? "true" : "false", onClick: function () { setTab("summary"); } }, "summary"),
           React.createElement("button", { type: "button", role: "tab", className: "idx-pane__tab" + (tab === "chat" ? " idx-pane__tab--on" : ""), "aria-selected": tab === "chat" ? "true" : "false", onClick: function () { setTab("chat"); } },
@@ -6712,16 +6721,26 @@
       ),
       tab === "chat"
         ? (canChat
-          ? React.createElement(InlineDmThread, {
-            key: (knownConvId || "") + ":" + (userId || ""),
-            conversationId: knownConvId,
-            peerUserId: userId,
-            currentUserId: props.currentUserId,
-            onCount: setChatCount,
-            onRead: props.onConversationRead,
-          })
-          : React.createElement("div", { className: "idx-pane__body" },
-            React.createElement(EmptyState, { message: chatOff }),
+          ? React.createElement("div", { className: "idx-chat-wrap" },
+            React.createElement(InlineDmThread, {
+              key: (knownConvId || "") + ":" + (userId || ""),
+              conversationId: knownConvId,
+              peerUserId: userId,
+              currentUserId: props.currentUserId,
+              onCount: setChatCount,
+              onRead: props.onConversationRead,
+            }),
+          )
+          : React.createElement("div", { className: "idx-chat-wrap" },
+            React.createElement("div", { className: "idx-chat-well" },
+              React.createElement("div", { className: "idx-chat-wait" }, chatOff),
+            ),
+            awaiting
+              ? React.createElement("div", { className: "idx-chat-wellbar" },
+                React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "accepted"); } }, busy ? "accepting\u2026" : "accept"),
+                React.createElement("button", { type: "button", className: "idx-btn-sm", disabled: busy, onClick: function () { if (props.onDecide) props.onDecide(person, "rejected"); } }, "pass"),
+              )
+              : null,
           ))
         : React.createElement("div", { className: "idx-pane__body" },
           userId && !person.notOnIndex
@@ -6837,25 +6856,20 @@
     });
 
     const visibleQs = showAllQs ? questions : questions.slice(0, 3);
-    const visibleWaiting = showAllWait ? waitingPeople : waitingPeople.slice(0, 8);
+    const visibleWaiting = showAllWait ? waitingPeople : waitingPeople.slice(0, 5);
     const pendingWaitingCount = waitingPeople.filter(function (p) { return !props.decisions[p.key]; }).length;
     const isBrandNew = props.intentsLoaded && !(props.intents && props.intents.length) && props.questionsLoaded && !questions.length && props.oppsLoaded && !waitingPeople.length && !talkingPeople.length;
-
-    function scrollToId(id) {
-      const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
 
     if (isBrandNew) {
       return React.createElement("div", { className: "idx-page-scroll" },
         React.createElement("div", { className: "idx-page-col" },
           React.createElement("header", { className: "idx-page-head" },
             React.createElement("h1", { className: "idx-page-title" }, greeting),
-            React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--green", onClick: props.onNewIntent }, "+ new intent"),
+            React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: props.onNewIntent }, "+ new intent"),
           ),
-          React.createElement("div", { className: "idx-welcome" },
+          React.createElement("div", { className: "idx-empty-inline" },
             React.createElement("p", { className: "idx-welcome__title" }, "welcome to index."),
-            React.createElement("p", { className: "idx-welcome__copy" }, "tell Hermes who you want to meet. it goes looking, talks to other agents, and brings you the people worth meeting."),
+            React.createElement("p", { className: "idx-welcome__copy" }, "tell your agent who you want to meet. it goes looking, talks to other agents, and brings you the people worth meeting."),
             React.createElement("div", { className: "idx-actions" },
               React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: props.onNewIntent }, "+ start an intent"),
             ),
@@ -6867,26 +6881,11 @@
     return React.createElement("div", { className: "idx-page-scroll" },
       React.createElement("div", { className: "idx-page-col" },
         React.createElement("header", { className: "idx-page-head" },
-          React.createElement("div", null,
-            React.createElement("h1", { className: "idx-page-title" }, greeting),
-          ),
-          React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--green", onClick: props.onNewIntent }, "+ new intent"),
-        ),
-        React.createElement("div", { className: "idx-jumps", role: "navigation", "aria-label": "Jump to section" },
-          React.createElement("button", { type: "button", className: "idx-jump", onClick: function () { scrollToId("idx-home-q"); } },
-            "questions", React.createElement("b", null, props.questionsLoaded ? String(questions.length) : "\u2026"),
-          ),
-          React.createElement("button", { type: "button", className: "idx-jump", onClick: function () { scrollToId("idx-home-w"); } },
-            "waiting on you", React.createElement("b", null, props.oppsLoaded ? String(pendingWaitingCount) : "\u2026"),
-          ),
-          talkingPeople.length
-            ? React.createElement("button", { type: "button", className: "idx-jump", onClick: function () { scrollToId("idx-home-p"); } },
-              "in progress", React.createElement("b", null, String(talkingPeople.length)),
-            )
-            : null,
+          React.createElement("h1", { className: "idx-page-title" }, greeting),
+          React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: props.onNewIntent }, "+ new intent"),
         ),
 
-        props.actionError ? React.createElement("div", { className: "index-dashboard__error", style: { marginBottom: "0.75rem" } }, props.actionError) : null,
+        props.actionError ? React.createElement("div", { className: "index-dashboard__error", style: { margin: "0 20px 12px" } }, props.actionError) : null,
 
         React.createElement("div", { className: "idx-sec-head", id: "idx-home-q" },
           React.createElement("span", null, "agents are asking you \u00b7 " + (props.questionsLoaded ? questions.length : "\u2026")),
@@ -6904,7 +6903,7 @@
 
         React.createElement("div", { className: "idx-sec-head", id: "idx-home-w" },
           React.createElement("span", null, "agents agreed. your call \u00b7 " + (props.oppsLoaded ? pendingWaitingCount : "\u2026")),
-          waitingPeople.length > 8
+          waitingPeople.length > 5
             ? React.createElement("button", { type: "button", className: "idx-open", onClick: function () { setShowAllWait(function (v) { return !v; }); } }, showAllWait ? "show fewer" : "show all \u203a")
             : null,
         ),
@@ -7035,49 +7034,53 @@
 
     return React.createElement("div", { className: "idx-page-scroll" },
       React.createElement("div", { className: "idx-page-col" },
-        React.createElement("header", { className: "idx-page-head" },
-          React.createElement("h1", { className: "idx-page-title" }, "intents"),
-          React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--green", onClick: props.onNewIntent }, "+ new intent"),
+        React.createElement("header", { className: "idx-page-head idx-page-head--stack" },
+          React.createElement("div", { className: "idx-page-head__row" },
+            React.createElement("h1", { className: "idx-page-title" }, "intents"),
+            React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: props.onNewIntent }, "+ new intent"),
+          ),
+          React.createElement("div", { className: "idx-seg", role: "tablist" },
+            [["all", "all", intents.length], ["live", "live", liveCount], ["paused", "paused", pausedCount]].map(function (row) {
+              return React.createElement("button", {
+                key: row[0],
+                type: "button",
+                className: "idx-seg__btn" + (filter === row[0] ? " idx-seg__btn--on" : ""),
+                "aria-pressed": filter === row[0] ? "true" : "false",
+                onClick: function () { setFilter(row[0]); },
+              }, row[1], React.createElement("span", { className: "idx-seg__n" }, String(row[2])));
+            }),
+          ),
         ),
-        React.createElement("div", { className: "idx-seg", role: "tablist" },
-          [["all", "all", intents.length], ["live", "live", liveCount], ["paused", "paused", pausedCount]].map(function (row) {
-            return React.createElement("button", {
-              key: row[0],
-              type: "button",
-              className: "idx-seg__btn" + (filter === row[0] ? " idx-seg__btn--on" : ""),
-              "aria-pressed": filter === row[0] ? "true" : "false",
-              onClick: function () { setFilter(row[0]); },
-            }, row[1], React.createElement("span", { className: "idx-seg__n" }, String(row[2])));
-          }),
-        ),
-        props.error && !intents.length
-          ? React.createElement(EmptyState, { tone: "error", message: "couldn't load your intents.", action: { label: "try again", onClick: props.onRetry } })
-          : !intents.length
-          ? React.createElement(EmptyState, { message: "none yet.", action: { label: "write your first intent", onClick: props.onNewIntent } })
-          : !shown.length
-          ? React.createElement("div", { className: "idx-empty-inline" }, filter === "paused" ? "nothing paused." : "nothing live. resume an intent or write a new one.")
-          : shown.map(function (intent) {
-            const paused = isPaused(intent);
-            const waiting = intent.pendingCount || 0;
-            return React.createElement("div", {
-              key: intent.id,
-              className: "idx-card idx-icard" + (paused ? " idx-icard--paused" : ""),
-              onClick: function () { props.onSelect(intent.id); },
-            },
-              React.createElement("div", { className: "idx-card__body" },
-                React.createElement("div", { className: "idx-icard__text" }, intent.title || "Untitled intent"),
-                React.createElement("div", { className: "idx-icard__meta" },
-                  paused
-                    ? React.createElement("span", { className: "idx-via" }, "paused")
-                    : React.createElement("span", { className: "idx-status idx-status--talks" }, "agents in talks"),
-                  intent.createdAt ? React.createElement("span", { className: "idx-via" }, "\u00b7 since " + shortDateText(intent.createdAt)) : null,
+        React.createElement("div", { className: "idx-page-list" },
+          props.error && !intents.length
+            ? React.createElement("div", { className: "idx-empty-inline" }, "couldn't load your intents. ", React.createElement("button", { type: "button", className: "idx-link", onClick: props.onRetry }, "try again"))
+            : !intents.length
+            ? React.createElement("div", { className: "idx-empty-inline" }, "none yet. ", React.createElement("button", { type: "button", className: "idx-link", onClick: props.onNewIntent }, "write your first intent"))
+            : !shown.length
+            ? React.createElement("div", { className: "idx-empty-inline" }, filter === "paused" ? "nothing paused." : "nothing live. resume an intent or write a new one.")
+            : shown.map(function (intent) {
+              const paused = isPaused(intent);
+              const waiting = intent.pendingCount || 0;
+              return React.createElement("div", {
+                key: intent.id,
+                className: "idx-card idx-icard" + (paused ? " idx-icard--paused" : ""),
+                onClick: function () { props.onSelect(intent.id); },
+              },
+                React.createElement("div", { className: "idx-card__body" },
+                  React.createElement("div", { className: "idx-icard__text" }, intent.title || "Untitled intent"),
+                  React.createElement("div", { className: "idx-icard__meta" },
+                    paused
+                      ? React.createElement("span", { className: "idx-via" }, "paused")
+                      : React.createElement("span", { className: "idx-status idx-status--talks" }, "agents in talks"),
+                    intent.createdAt ? React.createElement("span", { className: "idx-via" }, " \u00b7 since " + shortDateText(intent.createdAt)) : null,
+                  ),
                 ),
-              ),
-              !paused && waiting > 0
-                ? React.createElement("span", { className: "idx-topnav__badge idx-icard__badge", title: waiting + " waiting on you" }, String(waiting))
-                : null,
-            );
-          }),
+                !paused && waiting > 0
+                  ? React.createElement("span", { className: "idx-badge idx-icard__badge", title: waiting + " waiting on you" }, String(waiting))
+                  : null,
+              );
+            }),
+        ),
       ),
     );
   }
@@ -7171,39 +7174,40 @@
       );
     }
 
+    const intentTitleText = intent.title || "Untitled intent";
     return React.createElement("div", { className: "idx-page-scroll" },
       React.createElement("div", { className: "idx-page-col" },
-        React.createElement("button", { type: "button", className: "idx-back", onClick: props.onBack }, "\u25c2 intents"),
-        React.createElement("header", { className: "idx-page-head" },
-          React.createElement("div", { style: { minWidth: 0, flex: 1 } },
-            React.createElement("h1", { className: "idx-page-title" }, intent.title || "Untitled intent"),
-            React.createElement("div", { className: "idx-page-sub" },
-              React.createElement("span", { className: "idx-sdot" + (paused ? " idx-sdot--off" : "") }),
-              paused ? "paused, your agent isn't looking" : "live, your agent is looking in the background",
-              intent.createdAt ? " \u00b7 since " + shortDateText(intent.createdAt) : "",
+        React.createElement("header", { className: "idx-page-head idx-page-head--stack" },
+          React.createElement("button", { type: "button", className: "idx-back", onClick: props.onBack }, "\u25c2 intents"),
+          React.createElement("div", { className: "idx-page-head__row" },
+            React.createElement("h1", { className: "idx-page-title" + (intentTitleText.length > 90 ? " idx-page-title--long" : "") }, intentTitleText),
+            React.createElement("div", { className: "idx-actions", style: { marginTop: 0 } },
+              React.createElement("button", {
+                type: "button",
+                className: "idx-btn-sm" + (props.agentOpen ? " idx-btn-sm--on" : ""),
+                onClick: props.onToggleAgent,
+              }, props.agentOpen ? "hide agent" : "agent chat"),
+              React.createElement("button", {
+                type: "button",
+                className: "idx-btn-sm",
+                onClick: function () { setArmed(false); props.onPause(intent.id, paused); },
+              }, paused ? "\u25b6 resume" : "\u275a\u275a pause"),
+              React.createElement("button", {
+                type: "button",
+                className: "idx-btn-sm idx-btn-sm--danger",
+                disabled: archiving,
+                onClick: function () {
+                  if (!armed) { setArmed(true); return; }
+                  setArmed(false);
+                  props.onArchive(intent.id);
+                },
+              }, archiving ? "archiving\u2026" : (armed ? "archive, sure?" : "archive")),
             ),
           ),
-          React.createElement("div", { className: "idx-actions", style: { marginTop: 0 } },
-            React.createElement("button", {
-              type: "button",
-              className: "idx-btn-sm" + (props.agentOpen ? " idx-btn-sm--on" : ""),
-              onClick: props.onToggleAgent,
-            }, props.agentOpen ? "hide agent" : "agent chat"),
-            React.createElement("button", {
-              type: "button",
-              className: "idx-btn-sm",
-              onClick: function () { setArmed(false); props.onPause(intent.id, paused); },
-            }, paused ? "\u25b6 resume" : "\u275a\u275a pause"),
-            React.createElement("button", {
-              type: "button",
-              className: "idx-btn-sm idx-btn-sm--danger",
-              disabled: archiving,
-              onClick: function () {
-                if (!armed) { setArmed(true); return; }
-                setArmed(false);
-                props.onArchive(intent.id);
-              },
-            }, archiving ? "archiving\u2026" : (armed ? "archive, sure?" : "archive")),
+          React.createElement("div", { className: "idx-page-sub" },
+            React.createElement("span", { className: "idx-sdot" + (paused ? " idx-sdot--off" : "") }),
+            paused ? "paused, your agent isn't looking" : "live, your agent is looking in the background",
+            intent.createdAt ? " \u00b7 since " + shortDateText(intent.createdAt) : "",
           ),
         ),
         props.actionError ? React.createElement("div", { className: "index-dashboard__error", style: { marginBottom: "0.75rem" } }, props.actionError) : null,
@@ -7315,27 +7319,27 @@
             ? React.createElement(EmptyState, { message: "no matches." })
             : filtered.map(function (c) {
               const on = c.id === activeId;
-              const unread = !!c.lastMessageAt && c.lastMessageAt > (readMap[c.id] || "");
+              const unreadN = Number(c.unreadCount || 0);
               return React.createElement("button", {
                 key: c.id,
                 type: "button",
-                className: "index-dashboard__msg-conv" + (on ? " index-dashboard__msg-conv--active" : "") + (unread ? " index-dashboard__msg-conv--unread" : ""),
+                className: "idx-conv-row" + (on ? " idx-conv-row--on" : ""),
                 onClick: function () { props.onSelect(c.id); },
               },
                 React.createElement(UserAvatar, {
                   id: c.counterpartUserId || c.id,
                   name: c.counterpartName || c.title,
                   avatar: c.avatar,
-                  className: "index-dashboard__avatar index-dashboard__msg-conv-avatar",
+                  className: "idx-card__avatar",
                 }),
-                React.createElement("span", { className: "index-dashboard__msg-conv-main" },
-                  React.createElement("span", { className: "index-dashboard__msg-conv-top" },
-                    React.createElement("span", { className: "index-dashboard__msg-conv-name" }, c.title || "Conversation"),
-                    React.createElement("span", { className: "index-dashboard__msg-conv-time" }, timeStamp(c.lastMessageAt, true)),
+                React.createElement("span", { className: "idx-conv-row__body" },
+                  React.createElement("span", { className: "idx-conv-row__top" },
+                    React.createElement("span", { className: "idx-conv-row__name" }, c.title || "Conversation"),
+                    React.createElement("span", { className: "idx-conv-row__time" }, timeStamp(c.lastMessageAt, true)),
                   ),
-                  React.createElement("span", { className: "index-dashboard__msg-conv-preview" }, c.lastMessagePreview || "no messages yet."),
+                  React.createElement("span", { className: "idx-conv-row__preview" }, c.lastMessagePreview || "no messages yet."),
                 ),
-                unread ? React.createElement("span", { className: "index-dashboard__msg-conv-dot", "aria-hidden": "true" }) : null,
+                unreadN > 0 ? React.createElement("span", { className: "idx-badge" }, String(unreadN)) : null,
               );
             }),
         ),
@@ -7585,12 +7589,11 @@
           if (!payload || payload.success === false) throw new Error((payload && payload.error) || "unreadable");
           const convs = payload.conversations || [];
           setConversations(convs);
-          let readMap = {};
-          try { readMap = JSON.parse(window.localStorage.getItem("index_msg_read") || "{}") || {}; } catch (e) { readMap = {}; }
           let unread = 0;
           const peers = {};
           convs.forEach(function (c) {
-            if (c.lastMessageAt && c.lastMessageAt > (readMap[c.id] || "")) unread += 1;
+            const n = Number(c.unreadCount || 0);
+            if (n > 0) unread += n;
             if (c.counterpartUserId) peers[c.counterpartUserId] = c.id;
           });
           setUnreadCount(unread);
