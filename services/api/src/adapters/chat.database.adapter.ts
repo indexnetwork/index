@@ -1,4 +1,5 @@
 import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
+import { takesInviteRequests } from '../lib/index-early';
 
 import { EnrichmentDatabaseAdapter } from './enrichment.database.adapter';
 import { IntentDatabaseAdapter } from './intent.database.adapter';
@@ -1856,8 +1857,10 @@ export class ChatDatabaseAdapter {
     const row = rows[0];
     if (!row) return null;
 
+    // Open networks show themselves to anyone. So does one that takes invite
+    // requests: people decide whether to ask from what is going on inside.
     const perms = row.permissions as { joinPolicy?: string } | null;
-    if (perms?.joinPolicy !== 'anyone') return null;
+    if (perms?.joinPolicy !== 'anyone' && !takesInviteRequests(row.id, row.permissions)) return null;
 
     const memberCount = await this.getNetworkMemberCount(networkId);
 

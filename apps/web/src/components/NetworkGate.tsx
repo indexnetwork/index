@@ -1,12 +1,14 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 
 import NetworkAvatar from "@/components/NetworkAvatar";
-import { NetworkJoinPage } from "@/components/NetworkInviteBoard";
+import { NetworkJoinPage, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useNetworksState } from "@/contexts/NetworksContext";
 import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
 import { isHandlePath } from "@/lib/handle-route";
+import { apiClient } from "@/lib/api";
+import { networksService as publicNetworks } from "@/services/networks";
 import { needsOnboarding } from "@/services/onboarding";
 
 /**
@@ -32,6 +34,24 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
   const inNoNetwork = isAuthenticated && !exempt && !loading && !error && networks.length === 0;
   const { access, loaded, requesting, failed, request } = useIndexEarlyAccess(inNoNetwork);
 
+  // The network as its own page shows it: its description, live numbers, and what people there want.
+  const gatedId = inNoNetwork && access?.network && access.status !== "member" ? access.network.id : null;
+  const pulse = useLivePulse(
+    gatedId,
+    () => publicNetworks.getPublicNetworkPulse(gatedId!),
+    () => publicNetworks.getPublicNetworkSummary(gatedId!),
+  );
+  const [prompt, setPrompt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!gatedId) return;
+    let active = true;
+    apiClient
+      .getPublic<{ network: { prompt?: string | null } }>(`/networks/public/${gatedId}`)
+      .then((res) => { if (active) setPrompt(res.network.prompt ?? null); })
+      .catch(() => { /* the page stands without the description */ });
+    return () => { active = false; };
+  }, [gatedId]);
+
   if (!isAuthenticated || exempt) return children;
   // Until we know they are in a network, show neither the app nor the gate.
   if (loading || (inNoNetwork && !loaded)) return null;
@@ -44,23 +64,29 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
     {/* The same way out as first run, in the same corner. */}
     <button type="button" className="wb-onboarding-out" onClick={() => void signOut()}>sign out</button>
     <NetworkJoinPage
-      kicker="index is invite-only"
+      kicker="a network on index · invite-only"
       title={network.title}
       avatar={<NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={56} />}
-      lede={waiting
-        ? "you asked to join this network. its owners read each request, and we'll email you when you're in."
-        : "your profile is ready. one step left: join a network, which is where your agent finds people for you. this one is invite-only, so its owners review each request and we email you when you're in. already have an invitation link to a network? open that link instead and you're in right away."}
+      lede={networkLede(prompt)}
+      pulse={pulse}
     >
       <div className="invite-actions">
         <div className="invite-way">
           {waiting ? (
-            <p className="site-p" role="status"><b>request sent.</b> waiting for its owners. nothing else to do until then.</p>
+            <>
+              <p className="site-p" role="status"><b>request sent.</b></p>
+              <p className="invite-hint">its owners review each request. we&apos;ll email you when you&apos;re in; there&apos;s nothing else to do until then.</p>
+            </>
           ) : (
             <>
               <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={() => void request()}>
-                {requesting ? "sending…" : `request to join ${network.title} →`}
+                {requesting ? "sending…" : "request to join →"}
               </button>
-              {failed && <p className="invite-hint" role="status">couldn&apos;t send your request right now. try again in a moment.</p>}
+              <p className="invite-hint" role="status">
+                {failed
+                  ? "couldn't send your request right now. try again in a moment."
+                  : "your profile is ready; joining a network is the last step. this one is invite-only: its owners review each request, and we email you when you're in. have an invitation link? open that link instead and you're in right away."}
+              </p>
             </>
           )}
         </div>

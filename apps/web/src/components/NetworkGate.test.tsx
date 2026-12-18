@@ -15,11 +15,18 @@ vi.mock("@/contexts/NetworksContext", () => ({
 }));
 vi.mock("@/contexts/APIContext", () => ({ useNetworks: () => api }));
 vi.mock("@/components/NetworkAvatar", () => ({ default: () => null }));
+vi.mock("@/lib/api", () => ({ apiClient: { getPublic: vi.fn().mockResolvedValue({ network: { prompt: "people building the agentic web" } }) } }));
+vi.mock("@/services/networks", () => ({
+  networksService: {
+    getPublicNetworkPulse: vi.fn().mockResolvedValue({ members: 12, intents: 30, negotiations: 400, agents: 15, lastActivityAt: null }),
+    getPublicNetworkSummary: vi.fn().mockResolvedValue("founders and researchers"),
+  },
+}));
 
 import NetworkGate from "./NetworkGate";
 
 const at = (path = "/") => render(<MemoryRouter initialEntries={[path]}><NetworkGate><p>the app</p></NetworkGate></MemoryRouter>);
-const ASK = "request to join Index Early Birds →";
+const ASK = "request to join →";
 
 describe("the gate for someone in no network", () => {
   beforeEach(() => {
@@ -37,6 +44,13 @@ describe("the gate for someone in no network", () => {
     expect(await screen.findByText("request sent.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: ASK })).toBeNull();
     expect(screen.queryByText("the app")).toBeNull();
+  });
+
+  it("shows the network itself: its description, numbers and what people there want", async () => {
+    at();
+    expect(await screen.findByText("people building the agentic web")).toBeTruthy();
+    expect(await screen.findByText("founders and researchers")).toBeTruthy();
+    expect(screen.getByText("negotiations")).toBeTruthy();
   });
 
   it("keeps showing the wait on a later visit", async () => {

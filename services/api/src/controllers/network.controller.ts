@@ -691,7 +691,8 @@ export class NetworkController {
 
   /**
    * An open network's counts by id, for its own link's page; the invite page's
-   * pulse, without an invite. 404 for invite-only networks.
+   * pulse, without an invite. Also for a network that takes invite requests.
+   * 404 for other invite-only networks.
    * IMPORTANT: This must come before GET /public/:id and GET /:id.
    */
   @Get('/public/:id/pulse')
@@ -702,7 +703,8 @@ export class NetworkController {
   }
 
   /**
-   * An open network's "what people are looking for" line by id. 404 for invite-only networks.
+   * An open network's "what people are looking for" line by id, or that of one
+   * that takes invite requests. 404 for other invite-only networks.
    * IMPORTANT: This must come before GET /public/:id and GET /:id.
    */
   @Get('/public/:id/summary')
@@ -713,7 +715,8 @@ export class NetworkController {
   }
 
   /**
-   * Get a public network by ID (no auth required). Only works for networks with joinPolicy 'anyone'.
+   * Get a public network by ID (no auth required). Only for networks with
+   * joinPolicy 'anyone', and one that takes invite requests.
    * IMPORTANT: This must come before GET /:id to avoid route collision.
    */
   @Get('/public/:id')

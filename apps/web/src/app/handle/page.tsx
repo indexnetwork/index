@@ -90,9 +90,11 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
 
   const isMember = !!networks?.some((n) => n.id === network.id);
   const open = network.joinPolicy === "anyone";
-  // The invite page's numbers and summary. Open networks show them; invite-only ones keep them behind the invite.
+  // The invite page's numbers and summary. Open networks show them, and so does one
+  // that can be asked for an invite; other invite-only ones keep them behind the invite.
+  const shown = open || !!network.takesRequests;
   const pulse = useLivePulse(
-    open && !isMember ? network.id : null,
+    shown && !isMember ? network.id : null,
     () => publicNetworks.getPublicNetworkPulse(network.id),
     () => publicNetworks.getPublicNetworkSummary(network.id),
   );
@@ -107,14 +109,14 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   const standing = invite.access?.network?.id === network.id ? invite.access.status : null;
 
   useEffect(() => {
-    if (!open || isMember) return;
+    if (!shown || isMember) return;
     let active = true;
     apiClient
       .getPublic<{ network: { prompt?: string | null } }>(`/networks/public/${network.id}`)
       .then((res) => { if (active) setPreview(res.network); })
       .catch((err) => logger.error("Failed to load network preview", { error: err }));
     return () => { active = false; };
-  }, [open, isMember, network.id]);
+  }, [shown, isMember, network.id]);
 
   const join = useCallback(async () => {
     // Signed-out visitors sign in and come back here with ?join=1, which joins.
@@ -189,7 +191,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
       kicker="a network on index"
       title={network.title}
       avatar={<NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={56} />}
-      lede={networkLede(open ? preview?.prompt : null)}
+      lede={networkLede(shown ? preview?.prompt : null)}
       pulse={pulse}
     >
       <div className="invite-actions">
@@ -212,7 +214,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
                   {invite.requesting ? "sending…" : "request an invite →"}
                 </button>
                 <p className="invite-hint" role="status">
-                  {invite.failed ? "couldn't send your request right now. try again in a moment." : "this network is invite-only. its owners read each request, and we email you when you're in."}
+                  {invite.failed ? "couldn't send your request right now. try again in a moment." : "invite-only: its owners review each request, and we email you when you're in. have an invitation link? open that link instead and you're in right away."}
                 </p>
               </>
             )}
