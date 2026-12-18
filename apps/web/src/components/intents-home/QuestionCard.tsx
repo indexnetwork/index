@@ -102,7 +102,6 @@ export default function QuestionCard({ question, entriesByIntent, selected, onAn
             ? <span className="sv-via"> · looking for {wants}</span>
             : since && <span className="sv-via"> · talking with yours for {talkingFor(since)}</span>}
           {reach && <span className="sv-via"> · {reach}</span>}
-          {multiple && <span className="sv-via"> · pick any</span>}
           <span className="sv-via"> · </span>
           <button type="button" className="sv-link" onClick={() => send(SKIP_ANSWER, "question skipped")}>skip</button>
         </div>
