@@ -13,6 +13,7 @@ vi.mock("@/contexts/NetworksContext", () => ({
   useNetworksState: () => ({ networks: state.networks, loading: state.loading, error: null }),
 }));
 vi.mock("@/contexts/APIContext", () => ({ useNetworks: () => api }));
+vi.mock("@/components/NetworkAvatar", () => ({ default: () => null }));
 
 import InviteRequestNotice from "./InviteRequestNotice";
 
@@ -26,25 +27,25 @@ describe("the invite request on Home", () => {
 
   it("offers an invite request to someone in no network, and shows it waiting once sent", async () => {
     render(<InviteRequestNotice />);
-    fireEvent.click(await screen.findByRole("button", { name: "request an invite" }));
-    expect(await screen.findByText("your invite request is in.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "request an invite" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "request to join Index Early Birds" }));
+    expect(await screen.findByText("request sent · waiting for its owners")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "request to join Index Early Birds" })).toBeNull();
     expect(api.requestIndexEarlyInvite).toHaveBeenCalledTimes(1);
   });
 
   it("shows a request already waiting, without asking again", async () => {
     api.getIndexEarlyAccess.mockResolvedValue({ network: EARLY, status: "pending" });
     render(<InviteRequestNotice />);
-    expect(await screen.findByText("your invite request is in.")).toBeTruthy();
+    expect(await screen.findByText("request sent · waiting for its owners")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("keeps the button and says so when the request fails", async () => {
     api.requestIndexEarlyInvite.mockRejectedValue(new Error("offline"));
     render(<InviteRequestNotice />);
-    fireEvent.click(await screen.findByRole("button", { name: "request an invite" }));
+    fireEvent.click(await screen.findByRole("button", { name: "request to join Index Early Birds" }));
     expect(await screen.findByText(/couldn't send it right now/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "request an invite" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "request to join Index Early Birds" })).toBeTruthy();
   });
 
   it("says nothing to someone already in a network", async () => {

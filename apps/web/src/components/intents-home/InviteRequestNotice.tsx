@@ -1,3 +1,4 @@
+import NetworkAvatar from "@/components/NetworkAvatar";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useNetworksState } from "@/contexts/NetworksContext";
 import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
@@ -16,25 +17,33 @@ export default function InviteRequestNotice() {
   const network = access?.network;
   if (!network || access.status === "member") return null;
 
+  const waiting = access.status === "pending";
   return (
-    <div className="sv-empty" role="status" style={{ borderBottom: "1px solid var(--sv-line)" }}>
-      {access.status === "pending" ? (
-        <>
-          <p className="sv-p"><b>your invite request is in.</b></p>
-          <p className="sv-p" style={{ marginTop: 6 }}>{network.title} is invite-only, and its owners read each request. we&apos;ll email you when you&apos;re in. until then your agent has nobody to look among.</p>
-        </>
-      ) : (
-        <>
-          <p className="sv-p"><b>{network.title} is invite-only.</b></p>
-          <p className="sv-p" style={{ margin: "6px 0 12px" }}>your agent meets people through a network, and you&apos;re not in one yet. ask for an invite and we&apos;ll email you when you&apos;re in.</p>
-          <div className="sv-actions">
-            <button type="button" className="sv-btn go" aria-busy={requesting} disabled={requesting} onClick={() => void request()}>
-              {requesting ? "sending…" : "request an invite"}
-            </button>
-            {failed && <span>couldn&apos;t send it right now. try again in a moment.</span>}
-          </div>
-        </>
-      )}
-    </div>
+    <section aria-label={`request to join ${network.title}`}>
+      <div className="sv-lh">{waiting ? "your request to join a network" : "join a network to get started"}</div>
+      <div className="sv-invite" role="status">
+        <NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={44} />
+        <div className="sv-invite-body">
+          <div className="sv-invite-kicker">network · invite-only</div>
+          <div className="sv-invite-name">{network.title}</div>
+          {waiting ? (
+            <>
+              <p className="sv-p">you asked to join this network. its owners read each request, and we&apos;ll email you when you&apos;re in. until then your agent has nobody to look among.</p>
+              <span className="sv-status waiting">request sent · waiting for its owners</span>
+            </>
+          ) : (
+            <>
+              <p className="sv-p">your agent finds people among a network&apos;s members, and you&apos;re not in one yet. this one is invite-only: send a request, its owners review it, and we email you when you&apos;re in.</p>
+              <div className="sv-actions">
+                <button type="button" className="sv-btn go" aria-busy={requesting} disabled={requesting} onClick={() => void request()}>
+                  {requesting ? "sending…" : `request to join ${network.title}`}
+                </button>
+                {failed && <span>couldn&apos;t send it right now. try again in a moment.</span>}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
