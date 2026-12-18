@@ -132,8 +132,12 @@ export function InviteActions({ title, inviteUrl }: { title: string; inviteUrl: 
  * going on inside, then what to do. No panels or caps bars; it stands on the
  * page like sign-in, which is where its main button goes.
  */
-export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = false, children }: {
+export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = false, before, framed = false, children }: {
   kicker?: ReactNode;
+  /** Said first, above the network: why the reader is here and what this page asks of them. */
+  before?: ReactNode;
+  /** Draws the network as a card of its own, so it reads as the thing being asked about. */
+  framed?: boolean;
   /** Inside the app shell, which clips: the page scrolls itself. */
   scroll?: boolean;
   title: string;
@@ -156,6 +160,8 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
   const page = (
     <SiteSignInPage>
       <div className="invite">
+        {before}
+        <div className={framed ? "invite-card" : "invite-plain"}>
         <div className="invite-intro">
           <div className="invite-head">
             {avatar}
@@ -187,6 +193,7 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
             </p>
           </div>
         )}
+        </div>
 
         {children}
       </div>

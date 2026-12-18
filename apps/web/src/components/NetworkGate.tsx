@@ -64,32 +64,44 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
     {/* The same way out as first run, in the same corner. */}
     <button type="button" className="wb-onboarding-out" onClick={() => void signOut()}>sign out</button>
     <NetworkJoinPage
-      kicker="a network on index · invite-only"
+      framed
+      before={waiting ? (
+        <div className="invite-before">
+          <p className="invite-step"><b>request sent</b> · waiting for approval</p>
+          <h1 className="invite-ask">your request is with the owners</h1>
+          <p className="invite-why">you asked to join {network.title}. we&apos;ll email you as soon as you&apos;re in. there&apos;s nothing else to do until then.</p>
+        </div>
+      ) : (
+        <div className="invite-before">
+          <p className="invite-step"><b>✓ profile ready</b> · last step</p>
+          <h1 className="invite-ask">request to join a network</h1>
+          <p className="invite-why">index works inside networks: your agent meets the members of the networks you&apos;re in. you&apos;re not in one yet, so ask to join this one.</p>
+        </div>
+      )}
+      kicker="invite-only network"
       title={network.title}
-      avatar={<NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={56} />}
+      avatar={<NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={48} />}
       lede={networkLede(prompt)}
       pulse={pulse}
     >
       <div className="invite-actions">
-        <div className="invite-way">
-          {waiting ? (
-            <>
-              <p className="site-p" role="status"><b>request sent.</b></p>
-              <p className="invite-hint">its owners review each request. we&apos;ll email you when you&apos;re in; there&apos;s nothing else to do until then.</p>
-            </>
-          ) : (
-            <>
-              <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={() => void request()}>
-                {requesting ? "sending…" : "request to join →"}
-              </button>
-              <p className="invite-hint" role="status">
-                {failed
-                  ? "couldn't send your request right now. try again in a moment."
-                  : "your profile is ready; joining a network is the last step. this one is invite-only: its owners review each request, and we email you when you're in. have an invitation link? open that link instead and you're in right away."}
-              </p>
-            </>
-          )}
+        {!waiting && (
+          <div className="invite-way">
+            <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={() => void request()}>
+              {requesting ? "sending…" : `request to join ${network.title} →`}
+            </button>
+            {failed && <p className="invite-hint" role="status">couldn&apos;t send your request right now. try again in a moment.</p>}
+          </div>
+        )}
+        <div>
+          <p className="invite-next-label">{waiting ? "what happens now" : "what happens next"}</p>
+          <ol className="invite-next">
+            <li>{waiting ? "the owners are reviewing your request." : "its owners review your request."}</li>
+            <li>we email you when you&apos;re in.</li>
+            <li>you tell your agent who you want to meet, and it starts looking.</li>
+          </ol>
         </div>
+        <p className="invite-hint">have an invitation link to a network? open that link instead and you&apos;re in right away.</p>
       </div>
     </NetworkJoinPage>
     </>

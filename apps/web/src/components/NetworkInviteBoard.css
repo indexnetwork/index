@@ -8,6 +8,20 @@
   gap: 28px;
 }
 
+/* The network itself. Plain, it is the page; as a card, it is what the page asks about. */
+.invite-plain, .invite-card { display: flex; flex-direction: column; gap: 28px; }
+.invite-card { gap: 20px; padding: 20px; border: 1px solid var(--ink); border-radius: 2px; box-shadow: 4px 4px 0 var(--ink); background: #fff; }
+.invite-card .invite-title { font-size: 20px; }
+/* Said before the network: where the reader is, and the one thing to do. */
+.invite-before { display: flex; flex-direction: column; gap: 8px; }
+.invite-step { margin: 0; font: 500 11px "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.invite-step b { color: var(--ink); font-weight: 700; }
+.invite-ask { margin: 0; font: 600 26px/1.25 var(--sans); color: var(--ink); text-wrap: balance; }
+.invite-why { margin: 0; font-size: 15px; line-height: 1.6; color: var(--body); }
+.invite-next { margin: 0; padding: 0; list-style: none; counter-reset: next; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.5; color: var(--body); }
+.invite-next li { counter-increment: next; display: flex; gap: 10px; }
+.invite-next li::before { content: counter(next); flex: none; width: 20px; height: 20px; border: 1px solid var(--ink); border-radius: 50%; font: 600 11px/18px "JetBrains Mono", ui-monospace, monospace; text-align: center; color: var(--ink); }
+.invite-next-label { margin: 0 0 2px; font: 400 12px var(--sans); color: var(--muted); }
 .invite-intro { display: flex; flex-direction: column; gap: 14px; }
 /* Avatar and name on one row, the name block centred on the avatar. */
 .invite-head { display: flex; align-items: center; gap: 14px; }
