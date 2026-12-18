@@ -31,6 +31,7 @@ type RailKey = "home" | "intents" | "chat" | "introduce" | "profile" | "networks
 function railKey(pathname: string, me?: string, username?: string | null): RailKey {
   if (pathname === "/profile" || pathname.startsWith("/profile/") || (username && (pathname === `/${username}` || pathname === `/${username}/`))) return "profile";
   if (me && (pathname === `/u/${me}` || pathname === `/u/${me}/`)) return "profile";
+  if (pathname === "/peers" || pathname.startsWith("/peers/")) return "profile";
   if (pathname === "/") return "home";
   if (pathname === "/intents" || pathname.startsWith("/i/")) return "intents";
   if (pathname.startsWith("/chat") || /^\/u\/[^/]+\/chat(\/|$)/.test(pathname)) return "chat";

@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import "@/styles/split.css";
 import { Check, Copy } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
@@ -10,7 +10,6 @@ import { Link } from "react-router";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import type { ReactNode } from "react";
-import NegotiationHistory from "@/components/NegotiationHistory";
 import ChatView from "@/components/chat/ChatView";
 import { PersonHead, PersonPane, PersonSummary, type PersonTab } from "@/components/intents-home/PersonPane";
 import { getPublicUserProfile, type AgentStats } from "@/services/users";
@@ -26,6 +25,9 @@ import { useOpportunityActions } from "@/hooks/useOpportunityActions";
 import { useUndo } from "@/components/intents-home/undo";
 import type { RadarCardItem } from "@/services/opportunities";
 import { Placeholder } from "@/components/ui/Placeholder";
+import UserAvatar from "@/components/UserAvatar";
+import { useOptionalConversation } from "@/contexts/ConversationContext";
+import { groupPeers } from "@/lib/peers";
 // Its in-app layout (.pl) lives here; /u/:id can be the first page opened.
 import "@/styles/plain.css";
 
@@ -371,28 +373,44 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
 
           {isSelf && (
             <>
-              <h4 className="sv-h4">agent analytics</h4>
-              <div className="sv-stats">
-                {([
-                  { label: "paired agents", value: agentStats?.pairedAgents, hint: "people your agent has negotiated with" },
-                  { label: "negotiations", value: agentStats?.negotiations, hint: "every conversation, all time" },
-                  { label: "in progress", value: agentStats?.inProgress, hint: "still talking" },
-                  { label: "connections", value: agentStats?.connected, hint: "both of you said yes" },
-                ]).map((tile) => (
-                  <div className="sv-stat" key={tile.label} title={tile.hint}>
-                    <b>{tile.value ?? "–"}</b>
-                    <span>{tile.label}</span>
-                  </div>
-                ))}
-              </div>
-
-              <h4 className="sv-h4">agent log</h4>
-              <NegotiationHistory userId={profileData.id} />
+              <h4 className="sv-h4">paired agents</h4>
+              <PairedAgentsStrip count={agentStats?.pairedAgents} />
             </>
           )}
         </div>
       </div>
     </PersonFrame>
+  );
+}
+
+/**
+ * Your own profile's one stat, in home's "in progress" strip: the faces your
+ * agent met most recently and how many people it has negotiated with. The
+ * whole line opens /peers.
+ */
+function PairedAgentsStrip({ count }: { count?: number }) {
+  const conversation = useOptionalConversation();
+  const negotiations = conversation?.negotiations;
+  const peers = useMemo(() => groupPeers(negotiations ?? []), [negotiations]);
+  const total = count ?? (conversation?.negotiationsStatus === "ready" ? peers.length : undefined);
+  return (
+    <Link className="sv-strip sv-strip-go sv-peer-strip" to="/peers">
+      {peers.length > 0 && (
+        <span className="sv-stack">
+          {peers.slice(0, 5).map(({ id, person }) => (
+            <UserAvatar key={id} id={id} name={person.name ?? undefined} avatar={person.avatar} size={22} />
+          ))}
+        </span>
+      )}
+      <span className="sv-strip-t">
+        {total === undefined
+          ? <>your agent has negotiated with <Placeholder.Count /> people</>
+          : total === 0
+          ? <>your agent hasn&apos;t negotiated with anyone yet</>
+          : <>your agent has negotiated with {total} {total === 1 ? "person" : "people"}</>}
+      </span>
+      <span className="sv-open">see all ›</span>
+    </Link>
   );
 }
 

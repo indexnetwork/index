@@ -140,6 +140,14 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/onboarding", () => import("@/app/onboarding/page")),
       },
       {
+        path: "/peers",
+        lazy: lazyRoute("/peers", () => import("@/app/peers/page")),
+      },
+      {
+        path: "/peers/:personId",
+        lazy: lazyRoute("/peers/:personId", () => import("@/app/peers/page")),
+      },
+      {
         path: "/intents",
         lazy: lazyRoute("/intents", () => import("@/app/intents/page")),
       },
