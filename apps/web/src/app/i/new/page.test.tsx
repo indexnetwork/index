@@ -37,6 +37,7 @@ vi.mock("@/services/onboarding", async (original) => ({
 }));
 
 import NewIntentPage from "./page";
+import { readAfterFirstRun, rememberAfterFirstRun } from "@/lib/after-first-run";
 
 const PICKS = [
   { kind: "looking_for", text: "looking for founders building agent infrastructure" },
@@ -55,6 +56,7 @@ describe("first-run new intent: the picks", () => {
   });
 
   it("starts with every pick ticked and saves the ones left ticked, then goes home", async () => {
+    rememberAfterFirstRun("/usv");
     renderPage();
     const boxes = await screen.findAllByRole("checkbox");
     expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, true]);
@@ -72,14 +74,17 @@ describe("first-run new intent: the picks", () => {
       [PICKS[2].text, `receipt:${PICKS[2].text}`],
     ]);
     expect(complete).toHaveBeenCalledWith(`id:${PICKS[0].text}`);
+    expect(readAfterFirstRun()).toBeNull();
   });
 
   it("goes home with nothing to announce when put off", async () => {
+    rememberAfterFirstRun("/usv");
     renderPage();
     await screen.findByRole("checkbox", { name: PICKS[0].text });
     fireEvent.click(screen.getByRole("button", { name: "i'll do it later" }));
     expect(navigate).toHaveBeenCalledWith("/", undefined);
     expect(create).not.toHaveBeenCalled();
+    expect(readAfterFirstRun()).toBeNull();
   });
 
   it("creates the picks and the one written in alongside them", async () => {

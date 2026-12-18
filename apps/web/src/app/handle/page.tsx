@@ -12,7 +12,6 @@ import { useNetworks } from "@/contexts/APIContext";
 import { useNetworksState } from "@/contexts/NetworksContext";
 import { apiClient, isNotFoundError } from "@/lib/api";
 import { log } from "@/lib/logger";
-import { rememberAfterFirstRun } from "@/lib/after-first-run";
 import { needsOnboarding } from "@/services/onboarding";
 import { NetworkJoinPage, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
 import { networksService as publicNetworks } from "@/services/networks";
@@ -116,14 +115,14 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     try {
       const result = await networksService.joinNetwork(network.id);
       setParams({}, { replace: true });
-      // New here: first run, which ends back on this network.
+      // Keep membership current before leaving for onboarding, including when
+      // the server already knows the member but this tab's list is stale.
+      addNetwork(result.network);
+      // New here: first run, which ends on Home.
       if (needsOnboarding(user)) {
-        rememberAfterFirstRun(`/${handle}`);
         navigate("/onboarding", { replace: true });
         return;
       }
-      // Membership flips this page over to the network itself.
-      if (!result.alreadyMember) addNetwork(result.network);
     } catch (err) {
       logger.error("Failed to join network", { error: err });
       setFailed(true);

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,8 +9,11 @@ const auth: { isAuthenticated: boolean; isReady: boolean; user: unknown; refetch
   refetchUser: vi.fn().mockResolvedValue(undefined),
 };
 const acceptInvitation = vi.fn();
+const refreshNetworks = vi.fn();
+const addNetwork = vi.fn();
 
 vi.mock("@/contexts/AuthContext", () => ({ useAuthContext: () => auth }));
+vi.mock("@/contexts/NetworksContext", () => ({ useNetworksState: () => ({ refreshNetworks, addNetwork }) }));
 vi.mock("@/services/networks", () => ({
   networksService: {
     getNetworkByShareCode: () => Promise.resolve({
@@ -51,6 +54,8 @@ describe("NetworkWebInviteLanding", () => {
     auth.user = null;
     auth.refetchUser.mockClear();
     acceptInvitation.mockReset();
+    refreshNetworks.mockReset().mockResolvedValue(undefined);
+    addNetwork.mockClear();
     acceptInvitation.mockResolvedValue({ status: "joined", network: { id: "n1" } });
   });
 
@@ -89,6 +94,7 @@ describe("NetworkWebInviteLanding", () => {
     expect(await screen.findByText("onboarding page")).toBeTruthy();
     expect(acceptInvitation).toHaveBeenCalledWith("abc");
     expect(auth.refetchUser).toHaveBeenCalled();
+    expect(refreshNetworks).toHaveBeenCalled();
   });
 
   it("joins an existing account and opens the network", async () => {
@@ -98,5 +104,30 @@ describe("NetworkWebInviteLanding", () => {
     expect(await screen.findByText("network page")).toBeTruthy();
     expect(acceptInvitation).toHaveBeenCalledWith("abc");
     expect(auth.refetchUser).toHaveBeenCalled();
+  });
+
+  it.each(["joined", "already_member"])("waits for membership refresh before leaving a %s invitation", async (status) => {
+    auth.isAuthenticated = true;
+    auth.user = { id: "u1", onboarding: { profileConfirmedAt: "2026-10-01T00:00:00Z" } };
+    acceptInvitation.mockResolvedValue({ status, network: { id: "n1" } });
+    let finishRefresh!: () => void;
+    refreshNetworks.mockReturnValue(new Promise<void>((resolve) => { finishRefresh = resolve; }));
+    renderLanding();
+    await waitFor(() => expect(refreshNetworks).toHaveBeenCalled());
+    expect(screen.queryByText("network page")).toBeNull();
+    await act(async () => finishRefresh());
+    expect(await screen.findByText("network page")).toBeTruthy();
+    expect(addNetwork).toHaveBeenCalledWith({ id: "n1" });
+  });
+
+  it("does not treat a pending invitation as membership", async () => {
+    auth.isAuthenticated = true;
+    auth.user = { id: "u1", onboarding: {} };
+    acceptInvitation.mockResolvedValue({ status: "pending", network: { id: "n1" } });
+    renderLanding();
+    expect(await screen.findByText(/you asked to join/)).toBeTruthy();
+    expect(refreshNetworks).not.toHaveBeenCalled();
+    expect(addNetwork).not.toHaveBeenCalled();
+    expect(screen.queryByText("onboarding page")).toBeNull();
   });
 });

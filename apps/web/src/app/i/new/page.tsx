@@ -19,6 +19,7 @@ import { Placeholder } from "@/components/ui/Placeholder";
 import { AgentWorking } from "@/components/ui/AgentWorking";
 import { useIndexingToast } from "@/components/intents-home/useIndexingToast";
 import { PageView } from "@/components/intents-home/SplitView";
+import { clearAfterFirstRun } from "@/lib/after-first-run";
 
 const OPENING_PROMPT = "what are you looking for right now?";
 const PICKS_PROMPT = "here's where i'd start.";
@@ -167,7 +168,12 @@ export default function NewIntentPage() {
   };
 
   /** Home, saying what the agent has just gone looking for, if anything was created here. */
-  const goHome = (made = createdRef.current) => navigate("/", made.length ? { state: { looking: made } } : undefined);
+  const goHome = (made = createdRef.current) => {
+    // First run finishes on Home, including when sign-up began at a network.
+    // Discard the saved destination so Home cannot immediately redirect away.
+    if (onboarding) clearAfterFirstRun();
+    navigate("/", made.length ? { state: { looking: made } } : undefined);
+  };
 
   if (!isAuthenticated) return <Navigate to="/" replace />;
 
