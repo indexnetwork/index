@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Link } from "react-router";
 
 import { SiteSignInPage } from "@/components/SiteSignIn";
-import { agentPrompt } from "@/lib/agent-prompt";
 import "./NetworkInviteBoard.css";
 
 /** Network activity the share-code preview carries. Nothing in it names a member. */
@@ -75,53 +74,14 @@ function LiveNumber({ value }: { value: number }) {
   return <span className={changed ? "invite-num invite-num--changed" : "invite-num"}>{value.toLocaleString()}</span>;
 }
 
-/**
- * Copies the agent prompt, which joins the network and then sets Index up.
- * The prompt is the one every "copy prompt" uses, plus this invite.
- */
-export function CopyInvitePrompt({ title, inviteUrl }: { title: string; inviteUrl: string }) {
-  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
-  useEffect(() => {
-    if (copied !== "yes") return;
-    const t = setTimeout(() => setCopied(null), 2400);
-    return () => clearTimeout(t);
-  }, [copied]);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(agentPrompt({ networkTitle: title, inviteUrl }));
-      setCopied("yes");
-    } catch {
-      setCopied("failed");
-    }
-  };
-
-  return (
-    <div className="invite-way">
-      <button type="button" className="site-btn site-btn--secondary site-btn--block" onClick={() => void copy()}>
-        {copied === "yes" ? "copied. paste it into your agent" : "copy a prompt for your agent"}
-      </button>
-      <p className="invite-hint" role="status">
-        {copied === "failed"
-          ? "couldn't reach the clipboard. select the prompt below and copy it."
-          : "for claude code, cursor, or any agent that takes an mcp server. it joins you here, then sets you up."}
-      </p>
-      {copied === "failed" && (
-        <textarea className="invite-prompt" readOnly rows={5} value={agentPrompt({ networkTitle: title, inviteUrl })} onFocus={(e) => e.currentTarget.select()} />
-      )}
-    </div>
-  );
-}
-
-/** The two ways into a network from its invite: Index's own agent in the browser, or the visitor's agent. */
-export function InviteActions({ title, inviteUrl }: { title: string; inviteUrl: string }) {
+/** Join through sign-in, returning to this invite to accept it. */
+export function InviteActions({ inviteUrl }: { inviteUrl: string }) {
   return (
     <div className="invite-actions">
       <div className="invite-way">
-        <Link className="site-btn site-btn--block" to={joinHref(inviteUrl)}>join in the browser →</Link>
-        <p className="invite-hint">no setup. index runs an agent for you.</p>
+        <Link className="site-btn site-btn--block" to={joinHref(inviteUrl)}>join network →</Link>
+        <p className="invite-hint">your agent starts looking among its members right away.</p>
       </div>
-      <CopyInvitePrompt title={title} inviteUrl={inviteUrl} />
     </div>
   );
 }
@@ -238,7 +198,7 @@ export function useLivePulse(key: string | null, loadPulse: () => Promise<Omit<N
   return pulse ? { ...pulse, summary } : undefined;
 }
 
-/** The invite link's page (`/l/:code`): the network, then the ways in, or the join's status in their place. */
+/** The invite link's page (`/l/:code`): the network, then the join action, or the join's status in their place. */
 export function NetworkInviteBoard({ title, prompt, avatar, pulse, inviteUrl, status }: {
   title: string;
   /** The network's own description, when it has one. */
@@ -257,7 +217,7 @@ export function NetworkInviteBoard({ title, prompt, avatar, pulse, inviteUrl, st
       lede={networkLede(prompt)}
       pulse={pulse}
     >
-      {status ? <div className="invite-actions signin-status">{status}</div> : <InviteActions title={title} inviteUrl={inviteUrl} />}
+      {status ? <div className="invite-actions signin-status">{status}</div> : <InviteActions inviteUrl={inviteUrl} />}
     </NetworkJoinPage>
   );
 }

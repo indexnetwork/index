@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,7 +56,7 @@ describe("NetworkWebInviteLanding", () => {
 
   it("sends a signed-out visitor to sign in, which comes back to the invite", async () => {
     renderLanding();
-    const join = await screen.findByRole("link", { name: /join in the browser/i });
+    const join = await screen.findByRole("link", { name: /join network/i });
     expect(join.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/l/abc")}`);
     expect(acceptInvitation).not.toHaveBeenCalled();
   });
@@ -74,17 +74,12 @@ describe("NetworkWebInviteLanding", () => {
     expect(screen.queryByText("intros agreed")).toBeNull();
   });
 
-  it("copies the same agent prompt as everywhere else, with this invite to join", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  it("matches the network join action while retaining the invitation heading", async () => {
     renderLanding();
-    fireEvent.click(await screen.findByRole("button", { name: /copy a prompt for your agent/i }));
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
-    const prompt = writeText.mock.calls.at(-1)?.[0] as string;
-    expect(prompt).toContain("protocol.index.network/mcp");
-    expect(prompt).toContain("join_network");
-    expect(prompt).toContain("/l/abc");
-    expect(screen.queryByText(/hermes/i)).toBeNull();
+    expect(await screen.findByText("you're invited to")).toBeTruthy();
+    expect(screen.getByText("your agent starts looking among its members right away.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /copy a prompt/i })).toBeNull();
+    expect(screen.queryByText(/no setup\. index runs an agent/)).toBeNull();
   });
 
   it("joins a new account and sends it to onboarding", async () => {
