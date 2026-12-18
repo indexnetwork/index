@@ -1000,7 +1000,7 @@
     const currentView = props.view || "home";
     const user = props.currentUser || null;
     function navTab(id, label, badge, soft) {
-      const on = currentView === id;
+      const on = currentView === id || (id === "intents" && currentView === "new");
       return React.createElement("button", {
         key: id,
         type: "button",
@@ -1191,7 +1191,7 @@
     window.dispatchEvent(new PopStateEvent("popstate"));
   }
 
-  const VALID_VIEWS = { home: true, intents: true, chat: true, networks: true, profile: true, settings: true };
+  const VALID_VIEWS = { home: true, intents: true, chat: true, networks: true, profile: true, settings: true, new: true };
 
   function parseView() {
     const params = pageSearchParams();
@@ -2979,20 +2979,6 @@
     );
   }
 
-  function NewIntentModal(props) {
-    return React.createElement("div", { className: "index-dashboard__profile-overlay", onClick: props.onClose },
-      React.createElement("div", { className: "index-dashboard__profile-panel index-dashboard__intent-modal", onClick: function (e) { e.stopPropagation(); } },
-        React.createElement("div", { className: "index-dashboard__profile-header" },
-          React.createElement("h2", { className: "index-dashboard__profile-title" }, "New intent"),
-          React.createElement("button", { type: "button", className: "index-dashboard__profile-close", "aria-label": "Close", onClick: props.onClose }, "×"),
-        ),
-        React.createElement("div", { className: "index-dashboard__intent-modal-body" },
-          React.createElement(NewIntent, { onDone: props.onDone }),
-        ),
-      ),
-    );
-  }
-
   // A thread's result bucket, as the mac app's negotiation history reads it.
   function negoResult(thread) {
     if (thread.outcome === "agreed") return "won";
@@ -3301,25 +3287,20 @@
     "coming back around",
   ];
 
-  function WorkingDots() {
-    return React.createElement("span", { className: "index-dashboard__dots", "aria-label": "Working" },
-      React.createElement("span", null), React.createElement("span", null), React.createElement("span", null));
-  }
-
   /**
-   * New intent, the mac app's flow: opening → prepare → recovery (once) →
-   * create. The summary only returns when a create fails, to edit and retry. `onDone(intentId, description)` fires once the intent exists.
+   * New intent, as Index Web draws it on a desktop: a page in the main column
+   * (not a modal) with what was said so far, then the step it's on, and what
+   * the agent is picking up docked on the right. Flow: opening → prepare →
+   * recovery (once) → create. The summary only returns when a create fails, to
+   * edit and retry. `onDone(intentId, description)` fires once the intent exists.
    */
   function NewIntent(props) {
     const stageState = React.useState("opening");
     const stage = stageState[0];
     const setStage = stageState[1];
-    const answerState = React.useState("");
-    const answer = answerState[0];
-    const setAnswer = answerState[1];
-    const draftState = React.useState("");
-    const draft = draftState[0];
-    const setDraft = draftState[1];
+    const turnsState = React.useState([]);
+    const turns = turnsState[0];
+    const setTurns = turnsState[1];
     const thinkingState = React.useState(false);
     const thinking = thinkingState[0];
     const setThinking = thinkingState[1];
@@ -3329,15 +3310,18 @@
     const fieldsState = React.useState([]);
     const recoveryFields = fieldsState[0];
     const setRecoveryFields = fieldsState[1];
-    const descriptionState = React.useState("");
-    const description = descriptionState[0];
-    const setDescription = descriptionState[1];
+    const payloadState = React.useState("");
+    const payload = payloadState[0];
+    const setPayload = payloadState[1];
+    const receiptState = React.useState("");
+    const receipt = receiptState[0];
+    const setReceipt = receiptState[1];
+    const recoveryUsedState = React.useState(false);
+    const recoveryUsed = recoveryUsedState[0];
+    const setRecoveryUsed = recoveryUsedState[1];
     const creatingState = React.useState(false);
     const creating = creatingState[0];
     const setCreating = creatingState[1];
-    const payloadRef = React.useRef("");
-    const receiptRef = React.useRef("");
-    const recoveryUsedRef = React.useRef(false);
     const aliveRef = React.useRef(true);
     React.useEffect(function () { return function () { aliveRef.current = false; }; }, []);
 
@@ -3346,63 +3330,63 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-      }).then(function (payload) {
+      }).then(function (result) {
         // No message from the API means no reason to give; the caller says "try again."
-        if (!payload || payload.success === false) throw new Error((payload && payload.error) || "");
-        return payload;
+        if (!result || result.success === false) throw new Error((result && result.error) || "");
+        return result;
       });
     }
 
-    function runPrepare(answers) {
+    function runPrepare(text, answers, turn) {
       setThinking(true);
-      const body = { payload: payloadRef.current };
+      const body = { payload: text };
       if (answers && answers.length) body.answers = answers;
+      if (turn) body.turn = turn;
       post("/intents/prepare", body)
         .then(function (result) {
           if (!aliveRef.current) return;
-          payloadRef.current = result.payload;
-          setDescription(result.payload);
+          setPayload(result.payload);
           // No approval step: a ready draft is created as it stands. Anything
           // else goes back to the questions, since create needs the ready receipt.
           if (result.status === "ready") {
-            receiptRef.current = result.preparationReceipt;
-            create(result.payload);
-          } else {
-            const fields = Array.isArray(result.recovery) ? result.recovery : [];
-            receiptRef.current = "";
-            recoveryUsedRef.current = true;
-            setFeedback(result.feedback || "");
-            setRecoveryFields(fields);
-            setStage(fields.length ? "recovery" : "summary");
+            setReceipt(result.preparationReceipt);
+            setThinking(false);
+            create(result.payload, result.preparationReceipt);
+            return;
           }
+          const fields = Array.isArray(result.recovery) ? result.recovery : [];
+          setReceipt("");
+          setFeedback(result.feedback || "");
+          setRecoveryFields(fields);
+          setRecoveryUsed(true);
+          setStage(fields.length ? "recovery" : "summary");
+          setThinking(false);
         })
-        .catch(function () { if (aliveRef.current) setStage("retry"); })
-        .then(function () { if (aliveRef.current) setThinking(false); });
+        .catch(function () {
+          if (!aliveRef.current) return;
+          setStage("retry");
+          setThinking(false);
+        });
     }
 
     function submitOpening(value) {
-      const text = String(value != null ? value : draft).trim();
+      const text = String(value || "").trim();
       if (!text) return;
-      setAnswer(text);
-      payloadRef.current = text;
-      runPrepare();
+      setTurns([{ id: "intent", prompt: NEW_INTENT_PROMPT, answer: text }]);
+      setPayload(text);
+      runPrepare(text);
     }
 
-    function recheck() {
-      payloadRef.current = description;
-      receiptRef.current = "";
-      runPrepare();
-    }
-
-    function create(text) {
-      if (creating || !text.trim() || text.length > INTENT_MAX) return;
-      const description = text;
+    function create(text, withReceipt) {
+      const description = text != null ? text : payload;
+      const r = withReceipt != null ? withReceipt : receipt;
+      if (creating || !description.trim() || description.length > INTENT_MAX || !r) return;
       setCreating(true);
-      post("/intents", { description: description, preparationReceipt: receiptRef.current })
-        .then(function (created) { if (aliveRef.current) props.onDone(created.intentId, description); })
+      post("/intents", { description: description, preparationReceipt: r })
+        .then(function (made) { if (aliveRef.current) props.onDone(made.intentId, description); })
         .catch(function (err) {
           if (!aliveRef.current) return;
-          receiptRef.current = "";
+          setReceipt("");
           setCreating(false);
           setStage("summary");
           const reason = String((err && err.message) || "").trim();
@@ -3411,190 +3395,251 @@
     }
 
     // Once the follow-up answers are in, the next thing is the intent itself,
-    // so that wait goes straight to the creating card.
-    if (creating || (thinking && recoveryUsedRef.current)) {
-      return React.createElement(SettingUpScreen, { lines: INTENT_CALIBRATING });
+    // so that wait goes straight to the calibrating card.
+    if (creating || (thinking && recoveryUsed)) {
+      return React.createElement("div", { className: "idx-ni-calibrating" },
+        React.createElement(SettingUpScreen, { lines: INTENT_CALIBRATING }));
     }
 
+    // Two steps either way: say what you want, then sharpen it if the agent asks.
     const stepIdx = stage === "opening" ? 1 : 2;
-    const agent = { label: "your agent", id: "" };
+    const stepCount = 2;
+    const me = props.currentUser || null;
+
     let current;
     if (thinking) {
-      current = React.createElement(AgentLine, { speaker: agent }, React.createElement(WorkingDots, null));
+      current = React.createElement(NewIntentSays, { user: me },
+        React.createElement("span", { className: "idx-ni-dim" }, "reading that"),
+        React.createElement("span", { className: "idx-ni-skeleton", "aria-hidden": "true" },
+          React.createElement("span", null), React.createElement("span", null)));
     } else if (stage === "retry") {
-      current = React.createElement(AgentLine, { speaker: agent },
-        React.createElement("p", null, "couldn't reach your agent."),
-        React.createElement("div", null, React.createElement(Button, { type: "button", onClick: function () { runPrepare(); } }, "try again")));
+      current = React.createElement(NewIntentSays, { user: me },
+        "couldn't reach your agent.",
+        React.createElement("div", { className: "idx-ni-actions" },
+          React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: function () { runPrepare(payload); } }, "try again")));
     } else if (stage === "summary") {
-      current = React.createElement(AgentLine, { speaker: agent },
-        React.createElement("p", { className: "index-dashboard__intent-new-strong" }, "Here's your intent."),
-        React.createElement("div", { className: "index-dashboard__intent-new-summary" },
-          React.createElement("textarea", {
-            className: "index-dashboard__textarea",
-            "aria-label": "Intent description",
-            value: description,
-            maxLength: INTENT_MAX,
-            rows: 6,
-            onChange: function (e) {
-              // An edited draft is no longer the one the receipt admitted.
-              if (receiptRef.current && e.target.value !== payloadRef.current) receiptRef.current = "";
-              setDescription(e.target.value);
-            },
-          }),
-          feedback ? React.createElement("p", { className: "index-dashboard__intent-new-note" }, feedback) : null,
-        ),
-        React.createElement("div", null,
-          receiptRef.current
-            ? React.createElement(Button, { type: "button", disabled: !description.trim(), onClick: function () { create(description); } }, "create this intent")
-            : React.createElement(Button, { type: "button", disabled: !description.trim(), onClick: recheck }, "check intent")));
+      current = React.createElement(NewIntentSays, { user: me },
+        receipt ? "here's your intent. change anything you like, then create it." : (feedback || "here's your intent."),
+        React.createElement("textarea", {
+          className: "idx-ni-text",
+          "aria-label": "Intent description",
+          value: payload,
+          rows: 5,
+          maxLength: INTENT_MAX,
+          onChange: function (e) {
+            // An edited draft is no longer the one the receipt admitted.
+            if (receipt && e.target.value !== payload) setReceipt("");
+            setPayload(e.target.value);
+          },
+        }),
+        React.createElement("div", { className: "idx-ni-actions" },
+          receipt
+            ? React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: !payload.trim() || payload.length > INTENT_MAX, onClick: function () { create(); } }, "create this intent")
+            : React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", disabled: !payload.trim(), onClick: function () { runPrepare(payload); } }, "check intent")));
     } else if (stage === "recovery") {
-      current = React.createElement(IntentRecovery, { fields: recoveryFields, feedback: feedback, onSubmit: runPrepare });
+      current = React.createElement(IntentRecovery, {
+        user: me,
+        fields: recoveryFields,
+        feedback: feedback,
+        onSubmit: function (answers) { runPrepare(payload, answers, 2); },
+      });
     } else {
-      current = React.createElement(AgentLine, { speaker: agent },
-        React.createElement("p", { className: "index-dashboard__intent-new-strong" }, NEW_INTENT_PROMPT),
-        React.createElement("form", {
-          className: "index-dashboard__intent-new-compose",
-          onSubmit: function (e) { e.preventDefault(); submitOpening(); },
-        },
-          React.createElement("textarea", {
-            className: "index-dashboard__intent-new-input",
-            autoFocus: true,
-            value: draft,
-            maxLength: INTENT_MAX,
-            rows: 3,
-            placeholder: "type what you're thinking about or tinkering on…",
-            "aria-label": "What you're looking for",
-            onChange: function (e) { setDraft(e.target.value); },
-            onKeyDown: function (e) {
-              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitOpening(); }
-            },
-          }),
-          React.createElement("div", { className: "index-dashboard__intent-new-compose-foot" },
-            React.createElement(Button, { type: "submit", size: "sm", disabled: !draft.trim() }, "send →"))),
-        React.createElement("div", { className: "index-dashboard__agent-q-options" },
-          NEW_INTENT_EXAMPLES.map(function (example) {
-            return React.createElement(Button, { key: example, type: "button", outlined: true, onClick: function () { submitOpening(example); } }, example);
-          })));
+      current = React.createElement(NewIntentOpening, { user: me, onSubmit: submitOpening });
     }
 
-    const previewLines = [
+    const latest = turns.length ? turns[turns.length - 1] : null;
+    const warmLines = [
       "getting a read on what you need…",
-      answer ? "you're after: “" + (answer.length > 40 ? answer.slice(0, 39) + "…" : answer) + "”" : null,
-      stepIdx >= 2 ? "sharpening the edges…" : null,
+      latest ? "you're after: \u201c" + (latest.answer.length > 40 ? latest.answer.slice(0, 39) + "…" : latest.answer) + "\u201d" : null,
+      stepIdx === stepCount ? "sharpening the edges…" : null,
     ].filter(Boolean);
+    const eye = RADAR_IMAGE();
 
-    return React.createElement("div", { className: "index-dashboard__intent-new" },
-      React.createElement("section", { className: "index-dashboard__intent-new-main" },
-        React.createElement("div", { className: "index-dashboard__intent-new-steps" },
-          React.createElement("span", null, "step " + stepIdx + " of 2"),
-          React.createElement("div", { className: "index-dashboard__intent-new-bars" },
-            [0, 1].map(function (i) {
-              const state = i < stepIdx - 1 ? "done" : i === stepIdx - 1 ? "current" : "todo";
-              return React.createElement("span", { key: i, className: "index-dashboard__intent-new-bar index-dashboard__intent-new-bar--" + state });
-            }))),
-        React.createElement("div", { className: "index-dashboard__intent-new-thread" },
-          answer
-            ? React.createElement(React.Fragment, null,
-              React.createElement(AgentLine, { speaker: agent }, React.createElement("p", null, NEW_INTENT_PROMPT)),
-              React.createElement("div", { className: "index-dashboard__agent-mine" },
-                React.createElement("div", { className: "index-dashboard__msg-bubble index-dashboard__msg-bubble--mine" }, answer)))
-            : null,
-          current)),
-      React.createElement("aside", { className: "index-dashboard__intent-new-field" },
-        React.createElement("p", { className: "index-dashboard__intent-new-field-title" }, "warming up"),
-        previewLines.map(function (line, i) {
-          return React.createElement("p", {
-            key: i,
-            className: "index-dashboard__intent-new-field-line" + (i === previewLines.length - 1 ? " index-dashboard__intent-new-field-line--last" : ""),
-          }, React.createElement("span", { "aria-hidden": "true" }, "·"), line);
-        }),
-        answer
-          ? React.createElement("div", { className: "index-dashboard__intent-new-orbit", "aria-hidden": "true" },
-            React.createElement("span", { className: "index-dashboard__intent-new-core" }),
-            [36, 56, 78].map(function (r, i) {
-              return React.createElement("span", { key: r, className: "index-dashboard__intent-new-ring", style: { width: r * 2, height: r * 2, marginLeft: -r, marginTop: -r, animationDuration: (22 + i * 8) + "s" } });
-            }))
-          : null));
+    return React.createElement("div", { className: "idx-ni-wrap" },
+      React.createElement("div", { className: "idx-page-scroll" },
+        React.createElement("div", { className: "idx-page-col" },
+          React.createElement("header", { className: "idx-page-head idx-page-head--stack" },
+            React.createElement("div", { className: "idx-page-head__row" },
+              React.createElement("h1", { className: "idx-page-title" }, "new intent"),
+              React.createElement("button", { type: "button", className: "idx-ni-x", "aria-label": "close", title: "close", onClick: props.onClose }, "\u00d7")),
+            React.createElement("div", { className: "idx-page-sub" },
+              React.createElement("span", { className: "idx-ni-steps" }, "step " + stepIdx + " of " + stepCount,
+                React.createElement("span", { className: "idx-ni-bar", "aria-hidden": "true" },
+                  Array.from({ length: stepCount }, function (_, i) {
+                    return React.createElement("span", { key: i, className: i < stepIdx - 1 ? "done" : i === stepIdx - 1 ? "now" : undefined });
+                  }))))),
+          React.createElement("div", { className: "idx-ni" },
+            turns.map(function (turn) {
+              return React.createElement("div", { key: turn.id, className: "idx-ni-turn" },
+                React.createElement(NewIntentSays, { user: me }, turn.prompt),
+                React.createElement("div", { className: "idx-ni-line idx-ni-line--mine" },
+                  React.createElement("div", { className: "idx-ni-mine" }, turn.answer)));
+            }),
+            current))),
+      React.createElement("aside", { className: "idx-pane idx-ni-warm", "aria-label": "warming up" },
+        React.createElement("div", { className: "idx-ni-warm-head" }, "warming up"),
+        React.createElement("div", { className: "idx-ni-warm-body" },
+          warmLines.map(function (line, i) {
+            return React.createElement("div", {
+              key: line,
+              className: "idx-ni-warm-line" + (i === warmLines.length - 1 ? " idx-ni-warm-line--last" : ""),
+              style: { animationDelay: (i * 60) + "ms" },
+            }, React.createElement("span", { "aria-hidden": "true" }, "\u00b7"), React.createElement("span", null, line));
+          }),
+          turns.length && eye
+            ? React.createElement("img", { className: "idx-ni-eye", src: eye, alt: "", "aria-hidden": "true" })
+            : null)));
   }
 
-  /** The one recovery form prepare may ask for: text, single and multi fields. */
+  /** The agent speaking on the new intent page: avatar, a mono label, then its words, open on the page. */
+  function NewIntentSays(props) {
+    const user = props.user;
+    return React.createElement("div", { className: "idx-ni-line" },
+      React.createElement(UserAvatar, {
+        id: (user && user.id) || "index",
+        name: (user && user.name) || "your agent",
+        avatar: user && user.avatar,
+        size: 36,
+        className: "idx-ni-avatar",
+      }),
+      React.createElement("div", { className: "idx-ni-body" },
+        React.createElement("div", { className: "idx-ni-who" }, "your agent"),
+        props.children));
+  }
+
+  /** The first question: in bold, a box to write in with send inside it, then the starters as rows. */
+  function NewIntentOpening(props) {
+    const draftState = React.useState("");
+    const draft = draftState[0];
+    const setDraft = draftState[1];
+    return React.createElement(NewIntentSays, { user: props.user },
+      React.createElement("div", { className: "idx-ni-q" }, NEW_INTENT_PROMPT),
+      React.createElement("form", {
+        className: "idx-ni-box",
+        onSubmit: function (e) { e.preventDefault(); props.onSubmit(draft); },
+      },
+        React.createElement("textarea", {
+          autoFocus: true,
+          value: draft,
+          maxLength: INTENT_MAX,
+          rows: 3,
+          placeholder: "type what you're thinking about or tinkering on…",
+          "aria-label": "What you're looking for",
+          onChange: function (e) { setDraft(e.target.value); },
+          onKeyDown: function (e) {
+            if (e.key === "Enter" && !e.shiftKey && !(e.nativeEvent && e.nativeEvent.isComposing)) {
+              e.preventDefault();
+              props.onSubmit(draft);
+            }
+          },
+        }),
+        React.createElement("button", { type: "submit", className: "idx-btn-sm idx-btn-sm--go", disabled: !draft.trim() }, "send \u2192")),
+      React.createElement("div", { className: "idx-ni-options" },
+        NEW_INTENT_EXAMPLES.map(function (example) {
+          return React.createElement("button", { key: example, type: "button", onClick: function () { props.onSubmit(example); } }, example);
+        })));
+  }
+
+  /**
+   * The server's follow-up questions, as on Home's questions: radios for one
+   * answer, checkboxes for several, drawn as chips; "something else…" is a
+   * chip you type straight into.
+   */
   function IntentRecovery(props) {
-    const valuesState = React.useState({});
-    const values = valuesState[0];
-    const setValues = valuesState[1];
+    const pickedState = React.useState({});
+    const picked = pickedState[0];
+    const setPicked = pickedState[1];
+    const ownState = React.useState({});
+    const own = ownState[0];
+    const setOwn = ownState[1];
+    // "something else" picked: its line counts toward the answer.
     const writingState = React.useState({});
     const writing = writingState[0];
     const setWriting = writingState[1];
-    function set(map, setMap, key, value) {
-      const next = Object.assign({}, map);
-      next[key] = value;
-      setMap(next);
+
+    function put(setMap, key, value) {
+      setMap(function (current) { const next = Object.assign({}, current); next[key] = value; return next; });
     }
-    function pick(field, label) {
-      const chosen = Array.isArray(values[field.id]) ? values[field.id] : [];
-      if (field.kind === "multi") {
-        set(values, setValues, field.id, chosen.indexOf(label) >= 0 ? chosen.filter(function (l) { return l !== label; }) : chosen.concat([label]));
-      } else {
-        // one answer: picking a chip replaces what was typed
-        set(values, setValues, field.id, chosen[0] === label ? [] : [label]);
-        set(writing, setWriting, field.id, false);
-      }
+    function toggle(field, label) {
+      const now = picked[field.id] || [];
+      const next = now.indexOf(label) >= 0
+        ? now.filter(function (x) { return x !== label; })
+        : field.kind === "single" ? [label] : now.concat([label]);
+      put(setPicked, field.id, next);
+      if (field.kind === "single") put(setWriting, field.id, false);
     }
-    function submit() {
-      const answers = [];
+    function toggleOwn(field) {
+      const next = field.kind === "single" ? true : !writing[field.id];
+      put(setWriting, field.id, next);
+      if (field.kind === "single") put(setPicked, field.id, []);
+    }
+    function answers() {
+      const out = [];
       props.fields.forEach(function (field) {
-        const own = String(values[field.id + ":own"] || "").trim();
-        const chosen = Array.isArray(values[field.id]) ? values[field.id] : [];
-        let text;
-        if (field.kind === "text") text = own;
-        else if (field.kind === "single") text = (writing[field.id] && own) || chosen[0] || "";
-        else text = chosen.concat(writing[field.id] && own ? [own] : []).join(", ");
-        if (text) answers.push({ prompt: field.label, answer: text });
+        const hasOptions = Array.isArray(field.options) && field.options.length > 0;
+        const written = !hasOptions || writing[field.id] ? String(own[field.id] || "").trim() : "";
+        const chosen = field.kind === "single" && written ? [] : (picked[field.id] || []);
+        const answer = chosen.concat(written ? [written] : []).join(", ");
+        if (answer) out.push({ prompt: field.label, answer: answer });
       });
-      props.onSubmit(answers);
+      return out;
     }
-    return React.createElement(AgentLine, { speaker: { label: "your agent", id: "" } },
-      React.createElement("p", { className: "index-dashboard__intent-new-strong" }, props.feedback || "help me understand what you're looking for."),
-      props.fields.map(function (field) {
-        const chosen = Array.isArray(values[field.id]) ? values[field.id] : [];
-        const ownKey = field.id + ":own";
-        const own = values[ownKey] || "";
-        return React.createElement("div", { key: field.id, className: "index-dashboard__intent-new-field-q" },
-          React.createElement("p", { className: "index-dashboard__intent-new-strong" }, field.label),
-          field.kind === "text"
-            ? React.createElement("textarea", {
-              className: "index-dashboard__textarea",
-              rows: 2,
-              value: own,
-              placeholder: field.placeholder || "type your answer…",
-              onChange: function (e) { set(values, setValues, ownKey, e.target.value); },
-            })
-            : React.createElement("div", { className: "index-dashboard__agent-q-options" },
-              (Array.isArray(field.options) ? field.options : []).map(function (option) {
-                const on = chosen.indexOf(option.label) >= 0 && !(field.kind === "single" && writing[field.id]);
-                return React.createElement(Button, {
-                  key: option.label, type: "button", outlined: !on, "aria-pressed": on ? "true" : "false",
-                  onClick: function () { pick(field, option.label); },
-                }, option.label);
+
+    return React.createElement(NewIntentSays, { user: props.user },
+      props.feedback || "help me understand what you're looking for.",
+      React.createElement("div", { className: "idx-ni-fields" },
+        props.fields.map(function (field) {
+          const type = field.kind === "single" ? "radio" : "checkbox";
+          const options = Array.isArray(field.options) ? field.options : [];
+          const value = own[field.id] || "";
+          return React.createElement("div", { key: field.id, className: "idx-ni-field" },
+            React.createElement("div", { className: "idx-ni-label" }, field.label),
+            React.createElement("div", { className: "idx-ni-chips" },
+              options.map(function (option) {
+                return React.createElement("label", { key: option.label },
+                  React.createElement("input", {
+                    type: type,
+                    name: "ni-" + field.id,
+                    checked: (picked[field.id] || []).indexOf(option.label) >= 0,
+                    onChange: function () { toggle(field, option.label); },
+                  }),
+                  option.label);
               }),
-              writing[field.id]
-                ? React.createElement("input", {
-                  className: "index-dashboard__agent-q-input",
-                  autoFocus: true,
-                  value: own,
-                  placeholder: "write your own",
-                  "aria-label": "Write your own answer",
-                  onChange: function (e) { set(values, setValues, ownKey, e.target.value); },
-                  onBlur: function (e) { if (!e.target.value.trim()) set(writing, setWriting, field.id, false); },
-                  onKeyDown: function (e) { if (e.key === "Escape" && !e.target.value.trim()) set(writing, setWriting, field.id, false); },
-                })
-                : React.createElement("button", {
-                  type: "button",
-                  className: "index-dashboard__agent-q-write",
-                  onClick: function () { set(writing, setWriting, field.id, true); },
-                }, "write your own")));
-      }),
-      React.createElement("div", null, React.createElement(Button, { type: "button", onClick: submit }, "create intent")));
+              options.length
+                ? React.createElement("label", { className: "idx-ni-else" },
+                  React.createElement("input", {
+                    type: type,
+                    name: "ni-" + field.id,
+                    checked: !!writing[field.id],
+                    onChange: function () { toggleOwn(field); },
+                    "aria-label": "something else",
+                  }),
+                  React.createElement("input", {
+                    type: "text",
+                    value: value,
+                    maxLength: INTENT_MAX,
+                    placeholder: "something else…",
+                    size: Math.max(15, value.length + 1),
+                    "aria-label": field.label + ": something else",
+                    onFocus: function () { if (field.kind === "single" && !writing[field.id]) toggleOwn(field); },
+                    onChange: function (e) {
+                      const v = e.target.value;
+                      put(setOwn, field.id, v);
+                      if (v.trim() && !writing[field.id]) toggleOwn(field);
+                    },
+                  }))
+                : React.createElement("input", {
+                  type: "text",
+                  className: "idx-ni-answer",
+                  value: value,
+                  maxLength: INTENT_MAX,
+                  placeholder: field.placeholder || "type your answer",
+                  "aria-label": field.label,
+                  onChange: function (e) { put(setOwn, field.id, e.target.value); },
+                })));
+        })),
+      React.createElement("div", { className: "idx-ni-actions" },
+        React.createElement("button", { type: "button", className: "idx-btn-sm idx-btn-sm--go", onClick: function () { props.onSubmit(answers()); } }, "create intent")));
   }
 
   function IntentList(props) {
@@ -7450,9 +7495,8 @@
     const createOpenState = useState(false);
     const createOpen = createOpenState[0];
     const setCreateOpen = createOpenState[1];
-    const newIntentState = useState(false);
-    const newIntentOpen = newIntentState[0];
-    const setNewIntentOpen = newIntentState[1];
+    // New intent is a page, not a modal: closing it returns to the view it was opened from.
+    const newIntentFromRef = useRef("home");
     const editingRequestState = useState(null);
     const editingRequest = editingRequestState[0];
     const setEditingRequest = editingRequestState[1];
@@ -8143,6 +8187,7 @@
     escRef.current = function () {
       if (activePerson && view !== "chat") { setActivePerson(null); return; }
       if (intentAgentOpen) { setIntentAgentOpen(false); return; }
+      if (view === "new") { closeNewIntent(); return; }
       if (selectedId) { goBack(); }
     };
     useEffect(function () {
@@ -8172,8 +8217,7 @@
       : null;
 
     function finishNewIntent(intentId, description) {
-      setNewIntentOpen(false);
-      if (!intentId) { load(true); return; }
+      if (!intentId) { closeNewIntent(); load(true); return; }
       setSummary(function (prev) {
         if (!prev) return prev;
         const rest = (prev.intents || []).filter(function (intent) { return intent.id !== intentId; });
@@ -8184,7 +8228,11 @@
       load(true);
     }
 
-    function startIntent() { setNewIntentOpen(true); }
+    function startIntent() {
+      if (view !== "new") newIntentFromRef.current = selectedId ? "intents" : view;
+      selectView("new");
+    }
+    function closeNewIntent() { selectView(newIntentFromRef.current || "home"); }
     function retryRadar() { if (selectedIdRef.current) loadIntentDetail(selectedIdRef.current); }
     const intentsError = !!(summary && summary.errors && summary.errors.intents);
     const currentUser = (summary && summary.currentUser) || null;
@@ -8245,6 +8293,8 @@
           onSelect: selectIntent,
           onNewIntent: startIntent,
         });
+    } else if (view === "new") {
+      mainView = React.createElement(NewIntent, { currentUser: currentUser, onDone: finishNewIntent, onClose: closeNewIntent });
     } else if (view === "chat") {
       mainView = React.createElement(ConversationsView, {
         conversations: conversations,
@@ -8319,9 +8369,6 @@
           onSelectView: selectView,
           onSignOut: signOut,
         })
-        : null,
-      newIntentOpen
-        ? React.createElement(NewIntentModal, { onDone: finishNewIntent, onClose: function () { setNewIntentOpen(false); } })
         : null,
       createOpen
         ? React.createElement(NetworkCreateModal, { initial: editingRequest, onSubmit: submitNetworkRequest, onClose: closeCreate })
