@@ -177,15 +177,16 @@ export class StewardService {
   ) {}
 
   /**
-   * Switch the steward on for an invite-only network, acting for the caller.
+   * Switch the steward on for a network, public or private, acting for the caller.
+   * In a private network it decides link joins; in a public one, every join.
    * Re-enabling reuses the steward conversation. If anything fails, including
    * registration with the steward service, everything made here is undone and
    * the network's steward settings go back to what they were.
    * @param networkId - The network.
    * @param userId - The caller; must be an owner.
    * @returns The steward conversation.
-   * @throws StewardError when the caller is not an owner, the network is not
-   *   invite-only, the steward is already on, or the steward service fails.
+   * @throws StewardError when the caller is not an owner, the steward is
+   *   already on, or the steward service fails.
    */
   async enable(networkId: string, userId: string): Promise<{ conversationId: string }> {
     const network = await this.db.getNetwork(networkId);
@@ -193,9 +194,6 @@ export class StewardService {
     const owners = await this.db.listOwnerIds(networkId);
     if (!owners.includes(userId)) {
       throw new StewardError('Only an owner of this network can switch its steward on', 403);
-    }
-    if (network.permissions.joinPolicy !== 'invite_only') {
-      throw new StewardError('The steward works only in invite-only networks', 400);
     }
     const previous = network.permissions.steward;
     if (previous?.enabled) throw new StewardError('The steward is already on for this network', 409);
@@ -375,6 +373,14 @@ export class StewardService {
     await this.db.writeSteward(networkId, { ...steward, enabled: false });
     await unregisterSteward(networkId);
     logger.info('Steward disabled', { networkId });
+    // A public network goes back to letting anyone in: whoever was still
+    // waiting on the steward joins now. Blocked people stay out.
+    try {
+      const after = await this.db.getNetwork(networkId);
+      if (after?.permissions.joinPolicy === 'anyone') await chatDatabaseAdapter.admitPendingJoinRequests(networkId);
+    } catch (error: unknown) {
+      logger.error('Failed to admit the waiting queue after the steward switched off', { networkId, error: String(error) });
+    }
   }
 
   /**
@@ -820,7 +826,8 @@ export class StewardService {
    */
   private async emailAdmitted(network: StewardNetworkRow, userId: string, prior: 'pending' | 'waitlisted'): Promise<void> {
     try {
-      if (prior === 'pending' && !takesInviteRequests(network.id, network.permissions)) return;
+      // Someone who asked to join a public network waited on the steward too.
+      if (prior === 'pending' && network.permissions.joinPolicy !== 'anyone' && !takesInviteRequests(network.id, network.permissions)) return;
       const user = await userDatabaseAdapter.findById(userId);
       if (!user?.email || user.deletedAt) return;
       const base = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');

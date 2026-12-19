@@ -174,7 +174,7 @@ export interface UserDatabase {
   }>;
 
   /** Join a public network (validates joinPolicy === 'anyone'). */
-  joinPublicNetwork(networkId: string): Promise<{ success: boolean; alreadyMember?: boolean }>;
+  joinPublicNetwork(networkId: string): Promise<{ success: boolean; alreadyMember?: boolean; status?: 'joined' | 'already_member' | 'pending' | 'waitlisted' }>;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Opportunity Operations (where user is actor)
@@ -287,7 +287,7 @@ export interface SystemDatabase {
   } | null>;
 
   /** Get network with permissions (requires scope). */
-  getNetworkWithPermissions(networkId: string): Promise<{ id: string; title: string; permissions: { joinPolicy: 'anyone' | 'invite_only' } } | null>;
+  getNetworkWithPermissions(networkId: string): Promise<{ id: string; title: string; permissions: { joinPolicy: 'anyone' | 'invite_only'; stewardOn?: boolean } } | null>;
 
   /** Get member count for a network (requires scope). */
   getNetworkMemberCount(networkId: string): Promise<number>;
