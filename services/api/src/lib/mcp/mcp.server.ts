@@ -68,6 +68,8 @@ export async function authenticateMcpRequest(request: Request): Promise<McpPrinc
 
   try {
     const user = await authenticateApiKey(request, apiKey);
+    // A steward key is good only for its network's steward routes, never MCP.
+    if (user.stewardNetworkId !== undefined) return null;
     return {
       userId: user.id,
       authKind: 'api_key',

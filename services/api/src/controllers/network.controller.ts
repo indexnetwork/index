@@ -6,6 +6,7 @@ import { Controller, Delete, Get, Patch, Post, Put, UseGuards } from '../lib/rou
 import { isStaff } from '../lib/staff';
 import { networkInvitationService } from '../services/network-invitation.service';
 import { InviteRequestsClosedError, NetworkKeyError, networkService } from '../services/network.service';
+import { stewardService } from '../services/steward.service';
 
 const logger = log.controller.from('network');
 
@@ -185,6 +186,8 @@ export class NetworkController {
     try {
       const result = await networkService.updateMemberRole(params.id, params.memberId, user.id, role);
       logger.verbose('Member role updated', { networkId: params.id, memberId: params.memberId, role });
+      if (role === 'owner') await stewardService.onOwnerAdded(params.id, params.memberId);
+      else await stewardService.onOwnerLost(params.id, params.memberId);
       return Response.json({ member: result.member, message: 'Role updated' });
     } catch (err: unknown) {
       const msg = errorMessage(err);
@@ -210,6 +213,8 @@ export class NetworkController {
     try {
       await networkService.removeMember(params.id, params.memberId, user.id);
       logger.verbose('Member removed from network', { networkId: params.id, memberId: params.memberId });
+      // Owners can remove other owners; the steward may have acted for them.
+      await stewardService.onOwnerLost(params.id, params.memberId);
       return Response.json({ success: true });
     } catch (err: unknown) {
       const msg = errorMessage(err);

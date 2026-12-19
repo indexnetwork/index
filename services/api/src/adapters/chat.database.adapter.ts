@@ -2163,7 +2163,7 @@ export class ChatDatabaseAdapter {
    * List the people waiting for approval to join a network. Owner-only.
    * @param networkId - The network whose queue to read
    * @param requestingUserId - The caller; must be an owner of the network
-   * @returns Pending requesters with name, email, and when they asked
+   * @returns Pending and waitlisted requesters with name, email, status, and when they asked
    * @throws Error if the caller is not an owner
    */
   async getNetworkJoinRequests(networkId: string, requestingUserId: string) {
@@ -2178,6 +2178,7 @@ export class ChatDatabaseAdapter {
         name: users.name,
         email: users.email,
         avatar: users.avatar,
+        status: networkJoinRequests.status,
         requestedAt: networkJoinRequests.createdAt,
       })
       .from(networkJoinRequests)

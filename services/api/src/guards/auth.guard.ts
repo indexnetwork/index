@@ -3,6 +3,7 @@ import { jwtVerify, createRemoteJWKSet } from 'jose';
 import { API_URL, JWT_AUDIENCE } from '../lib/betterauth/betterauth';
 import { log } from '../lib/log';
 import { getRequestAuthContext, recordRequestAuthContext } from '../lib/request-auth-context';
+import { stewardKeyScope } from '../lib/steward/steward-key';
 
 const logger = log.server.from('auth.guard');
 
@@ -18,6 +19,11 @@ export interface AuthenticatedUser {
   sessionId?: string;
   /** The verified key's id, when the caller authenticated with an API key. */
   apiKeyId?: string;
+  /**
+   * Set when the key is a network steward's key: it is good only for that
+   * network's steward routes and the event stream. See {@link assertStewardRoute}.
+   */
+  stewardNetworkId?: string;
 }
 
 const JWKS = createRemoteJWKSet(
@@ -150,6 +156,12 @@ export async function authenticateApiKey(
     throw new Error('Invalid API key');
   }
 
+  const scope = stewardKeyScope(key);
+  if (scope.kind === 'invalid') {
+    logger.warn('API key rejected', { reason: 'malformed_steward_key', ua });
+    throw new Error('Invalid API key');
+  }
+
   const user = await resolveApiKeyOwner(key.referenceId);
   if (!user) {
     logger.warn('API key rejected', { reason: 'user_not_found', ua });
@@ -157,7 +169,36 @@ export async function authenticateApiKey(
   }
 
   recordRequestAuthContext(req, { kind: 'api_key' });
-  return { ...user, apiKeyId: key.id };
+  return {
+    ...user,
+    apiKeyId: key.id,
+    ...(scope.kind === 'steward' && { stewardNetworkId: scope.networkId }),
+  };
+}
+
+/** Routes live under this prefix in main.ts; the steward rule reads paths without it. */
+const ROUTE_PREFIX = '/api';
+
+/**
+ * Keep a steward key inside its own network: it may call that network's
+ * steward routes and read the event stream, nothing else. Any other caller
+ * passes untouched.
+ *
+ * @param req - The request, read for its path.
+ * @param user - The authenticated caller.
+ * @throws SessionRequiredError (403) when a steward key reaches any other route.
+ */
+export function assertStewardRoute(req: Request, user: AuthenticatedUser): void {
+  if (user.stewardNetworkId === undefined) return;
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const path = pathname.startsWith(`${ROUTE_PREFIX}/`) ? pathname.slice(ROUTE_PREFIX.length) : pathname;
+  const allowed = path.startsWith(`/networks/${user.stewardNetworkId}/steward/`)
+    || path === '/events'
+    || path.startsWith('/events/');
+  if (!allowed) {
+    logger.warn('Steward key refused outside its routes', { path: pathname, networkId: user.stewardNetworkId });
+    throw new SessionRequiredError('This key belongs to a network steward and works only on its own routes');
+  }
 }
 
 async function resolveApiKeyOwner(userId: string): Promise<AuthenticatedUser | null> {
@@ -177,7 +218,7 @@ async function resolveApiKeyOwner(userId: string): Promise<AuthenticatedUser | n
 /**
  * AuthGuard: verifies a bearer session (web JWT or device session token) from
  * the `Authorization` header or `?token=`, else accepts an `x-api-key`
- * credential. Nothing else.
+ * credential. Nothing else. A steward key is held to its own routes.
  */
 export const AuthGuard = async (req: Request): Promise<AuthenticatedUser> => {
   const authHeader = req.headers.get('Authorization');
@@ -192,5 +233,7 @@ export const AuthGuard = async (req: Request): Promise<AuthenticatedUser> => {
     throw new Error('Access token or API key required');
   }
 
-  return authenticateApiKey(req, apiKey);
+  const user = await authenticateApiKey(req, apiKey);
+  assertStewardRoute(req, user);
+  return user;
 };

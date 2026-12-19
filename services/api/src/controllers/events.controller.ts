@@ -1,5 +1,6 @@
 import { AuthGuard, type AuthenticatedUser } from '../guards/auth.guard';
 import { Controller, Get, UseGuards } from '../lib/router/router.decorators';
+import { isStewardFrame, isStewardRawFrame } from '../lib/steward/steward-key';
 import { presentUserEvent, readUserEventPage } from '../lib/user-events';
 import { AgentConversationError, ConversationService } from '../services/conversation.service';
 
@@ -34,7 +35,15 @@ export class EventsController {
     const parsed = raw == null ? 100 : Number(raw);
     const limit = Number.isInteger(parsed) && parsed >= 1 ? Math.min(parsed, 100) : 100;
     try {
-      return Response.json(await readUserEventPage(user.id, after, limit));
+      const page = await readUserEventPage(user.id, after, limit);
+      const stewardNetworkId = user.stewardNetworkId;
+      if (stewardNetworkId === undefined) return Response.json(page);
+      // A steward key reads only its network's events. `next` still comes from
+      // the unfiltered page, so paging moves past what it may not see.
+      return Response.json({
+        events: page.events.filter((frame) => isStewardFrame(frame, stewardNetworkId)),
+        next: page.next,
+      });
     } catch {
       return Response.json({ error: 'Event stream is temporarily unavailable' }, { status: 503 });
     }
@@ -55,11 +64,13 @@ export class EventsController {
   @UseGuards(AuthGuard)
   async subscribe(req: Request, user: AuthenticatedUser) {
     const params = new URL(req.url).searchParams;
+    const stewardNetworkId = user.stewardNetworkId;
     let subscription;
     try {
       subscription = await this.conversationService.openEventStream(user.id, {
         after: req.headers.get('Last-Event-ID') ?? params.get('after') ?? undefined,
         consumer: params.get('consumer') ?? undefined,
+        stewardNetworkId,
       });
     } catch (error: unknown) {
       if (error instanceof AgentConversationError) {
@@ -77,6 +88,9 @@ export class EventsController {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'connected', at: new Date().toISOString() })}\n\n`));
 
         subscription.onMessage(({ id, data }) => {
+          // A steward key sees only its network's events. Skipped entries are
+          // still acknowledged by the stream, so its offset moves past them.
+          if (stewardNetworkId !== undefined && !isStewardRawFrame(data, stewardNetworkId)) return;
           try {
             controller.enqueue(encoder.encode(`id: ${id}\ndata: ${presentUserEvent(id, data)}\n\n`));
           } catch { /* stream closed */ }

@@ -190,9 +190,11 @@ export function createAuth(deps: AuthDeps) {
       // its default of off, so create/list/delete need the owner's own session:
       // a leaked key acts as the user in the product but cannot mint a
       // successor. The plugin's own throttle is disabled — it defaults to 10
-      // requests per key per day.
+      // requests per key per day. Names fit `steward:<network uuid>` (44
+      // characters); the plugin's default cap is 32.
       apiKey({
         defaultKeyLength: 64,
+        maximumNameLength: 64,
         rateLimit: { enabled: false },
       }),
       // Native clients (Mac app, CLI, Hermes) sign in as devices, each holding

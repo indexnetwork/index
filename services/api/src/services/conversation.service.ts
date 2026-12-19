@@ -11,6 +11,7 @@ import { conversationDatabaseAdapter, ConversationDatabaseAdapter } from '../ada
 import { SYSTEM_AGENT_ID } from '../adapters/database.shared';
 import { IntentDatabaseAdapter } from '../adapters/intent.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../adapters/question-groups.database.adapter';
+import { stewardDatabaseAdapter } from '../adapters/steward.database.adapter';
 import { background } from '../lib/background';
 import { queueMessageEmails } from '../lib/email/message-email.job';
 import { log } from '../lib/log';
@@ -611,10 +612,17 @@ export class ConversationService {
    */
   async openEventStream(
     userId: string,
-    options: { after?: string; consumer?: string } = {},
+    options: { after?: string; consumer?: string; stewardNetworkId?: string } = {},
   ): Promise<UserEventSubscription> {
     const group = options.consumer;
-    if (group) {
+    if (group && options.stewardNetworkId !== undefined) {
+      // A steward key may only consume as its own steward, so it can never
+      // acknowledge (and so take) entries meant for the owner's negotiator.
+      const steward = (await stewardDatabaseAdapter.getNetwork(options.stewardNetworkId))?.permissions.steward;
+      if (!steward?.enabled || steward.agentId !== group || steward.ownerUserId !== userId) {
+        throw new AgentConversationError("consumer must name this network's steward.", 404);
+      }
+    } else if (group) {
       const agent = await this.registry.getAgent(group);
       if (!agent || agent.ownerId !== userId) {
         throw new AgentConversationError('consumer must name one of your agents.', 404);

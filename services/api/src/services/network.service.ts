@@ -404,7 +404,7 @@ export class NetworkService {
    * List the people waiting for approval to join a network. Owner-only.
    * @param networkId - The network whose queue to read
    * @param userId - The caller; must be an owner of the network
-   * @returns Pending requesters with name and email
+   * @returns Pending and waitlisted requesters with name, email, and `status`
    * @throws Error if the caller is not an owner
    */
   async getJoinRequests(networkId: string, userId: string) {
@@ -415,6 +415,7 @@ export class NetworkService {
       name: r.name,
       email: r.email,
       avatar: r.avatar,
+      status: r.status,
       requestedAt: r.requestedAt,
     }));
   }
