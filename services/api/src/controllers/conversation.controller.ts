@@ -4,6 +4,7 @@ import { AuthGuard, isSessionAuthenticated, type AuthenticatedUser } from '../gu
 import { RuntimeConflictError } from '../lib/agent/runtime-errors';
 import { Controller, Get, Post, Patch, Delete, UseGuards } from '../lib/router/router.decorators';
 import { log } from '../lib/log';
+import { publishStewardMessage } from '../lib/steward/steward-events';
 import { agentService } from '../services/agent.service';
 import { AGENT_DM_ID, AgentConversationError, ConversationService, type PrincipalMessage } from '../services/conversation.service';
 
@@ -246,6 +247,8 @@ export class ConversationController {
         : await this.conversationService.sendMessage(
           conversationId, user.id, 'user', body.parts, { metadata: body.metadata }
         );
+      // A message in a steward's conversation reaches the steward on its owner's stream.
+      if (!asAgent) void publishStewardMessage(conversationId, (msg as { id: string }).id);
       return Response.json({ message: msg }, { status: 201 });
     } catch (err: unknown) {
       if (err instanceof AgentConversationError) return Response.json({ error: err.message }, { status: err.status });

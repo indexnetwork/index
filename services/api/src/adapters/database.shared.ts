@@ -14,6 +14,7 @@ import type { Conversation, ConversationParticipant, ConversationSession, Messag
 import type { Id } from '../types/common.types';
 import { log } from '../lib/log';
 import { publishUserInvalidation } from '../lib/user-events';
+import { publishIntentsAddedToNetwork } from '../lib/steward/steward-events';
 
 // Re-export the import surface so domain adapter files import everything from one module.
 export { schema, db, traceAppOperation, normalizeEmbedding, normalizeTelegramSocialValue, log };
@@ -256,16 +257,19 @@ type DbExecutor = Pick<typeof db, 'execute'>;
  * @param executor - `db`, or the transaction that created the membership.
  * @param networkId - The network just joined.
  * @param userId - The new member.
+ * @returns The intents newly linked; a caller outside a transaction announces them to the steward.
  */
-export async function linkMemberIntents(executor: DbExecutor, networkId: string, userId: string): Promise<void> {
+export async function linkMemberIntents(executor: DbExecutor, networkId: string, userId: string): Promise<string[]> {
   const eligible = and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false));
-  await executor.execute(sql`
+  const linked = await executor.execute(sql`
     insert into ${schema.intentNetworks} (intent_id, network_id)
     select ${schema.intents.id}, ${networkId}
     from ${schema.intents}
     where ${eligible}
     on conflict (intent_id, network_id) do nothing
+    returning intent_id
   `);
+  return (Array.from(linked) as Array<{ intent_id: string }>).map((row) => row.intent_id);
 }
 
 /**
@@ -474,7 +478,7 @@ export async function upsertIntentNetworkAssignment(
     assignmentMetadata?: import('@indexnetwork/protocol').NetworkAssignmentMetadata,
     visibility?: import('../schemas/database.schema').AssignmentVisibility,
   ): Promise<void> {
-    await db.insert(intentNetworks)
+    const [row] = await db.insert(intentNetworks)
       .values({
         intentId,
         networkId,
@@ -489,5 +493,8 @@ export async function upsertIntentNetworkAssignment(
           ...(assignmentMetadata !== undefined ? { assignmentMetadata } : {}),
           ...(visibility !== undefined ? { visibility } : {}),
         },
-      });
+      })
+      .returning({ inserted: sql<boolean>`(xmax = 0)` });
+    // Only a new link is news to a steward; re-assigning an existing one is not.
+    if (row?.inserted) void publishIntentsAddedToNetwork(networkId, [intentId]);
   }

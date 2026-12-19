@@ -1,4 +1,5 @@
 import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
+import { publishIntentsAddedToNetwork, publishStewardEvent } from '../lib/steward/steward-events';
 import { takesInviteRequests } from '../lib/index-early';
 
 import { EnrichmentDatabaseAdapter } from './enrichment.database.adapter';
@@ -1747,7 +1748,12 @@ export class ChatDatabaseAdapter {
 
     // A repeat call (sign-in, already a member) must not restore intents the
     // member removed. Only a newly created membership imports existing ones.
-    if (result.length > 0) await linkMemberIntents(db, networkId, userId);
+    if (result.length > 0) {
+      const linked = await linkMemberIntents(db, networkId, userId);
+      // Fire-and-forget: the steward hears of the join and of each intent that came with it.
+      void publishStewardEvent(networkId, 'network.member_joined', { userId });
+      void publishIntentsAddedToNetwork(networkId, linked, userId);
+    }
 
     // Joining Index Early — not any other network — is what marks someone an
     // Index member in the Loops audience. Fire-and-forget: the sync never
@@ -2062,9 +2068,11 @@ export class ChatDatabaseAdapter {
     }
 
     if (network.requireAdminApproval) {
-      await db.insert(networkJoinRequests)
+      const inserted = await db.insert(networkJoinRequests)
         .values({ networkId: network.id, userId, source: 'link' })
-        .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] });
+        .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] })
+        .returning({ userId: networkJoinRequests.userId });
+      if (inserted.length > 0) void publishStewardEvent(network.id, 'network.join_requested', { userId, source: 'link' });
 
       return { status: 'pending' as const, network, membership: null };
     }
@@ -2140,9 +2148,11 @@ export class ChatDatabaseAdapter {
   async requestNetworkInvite(networkId: string, userId: string): Promise<'member' | 'pending' | 'waitlisted' | 'declined'> {
     const standing = await this.getJoinStanding(networkId, userId);
     if (standing !== 'none') return standing;
-    await db.insert(networkJoinRequests)
+    const inserted = await db.insert(networkJoinRequests)
       .values({ networkId, userId })
-      .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] });
+      .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] })
+      .returning({ userId: networkJoinRequests.userId });
+    if (inserted.length > 0) void publishStewardEvent(networkId, 'network.join_requested', { userId, source: 'request' });
     // A concurrent request or approval may have landed first; report what is there.
     const after = await this.getJoinStanding(networkId, userId);
     return after === 'none' ? 'pending' : after;
@@ -2431,6 +2441,7 @@ export class ChatDatabaseAdapter {
       throw new Error('Member not found');
     }
     await this.unlinkMemberIntents(networkId, memberUserId);
+    void publishStewardEvent(networkId, 'network.member_left', { userId: memberUserId });
   }
 
   /**
@@ -2474,6 +2485,7 @@ export class ChatDatabaseAdapter {
       throw new Error('You are not a member of this network');
     }
     await this.unlinkMemberIntents(networkId, userId);
+    void publishStewardEvent(networkId, 'network.member_left', { userId });
   }
 
   /**
@@ -2735,7 +2747,9 @@ export class ChatDatabaseAdapter {
       prompt: memberPrompt,
       autoAssign: false,
     }));
-    await db.insert(schema.networkMembers).values(values).onConflictDoNothing();
+    const inserted = await db.insert(schema.networkMembers).values(values).onConflictDoNothing()
+      .returning({ userId: schema.networkMembers.userId });
+    for (const row of inserted) void publishStewardEvent(networkId, 'network.member_joined', { userId: row.userId });
   }
 
   /**

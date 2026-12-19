@@ -51,6 +51,12 @@ export type UserEventType =
   | 'intent.updated'
   | 'agent.configuration'
   | 'agent.status'
+  | 'network.join_requested'
+  | 'network.member_joined'
+  | 'network.member_left'
+  | 'network.intent_added'
+  | 'network.steward_message'
+  | 'user.deleted'
   | 'message';
 
 /**
@@ -398,6 +404,11 @@ export async function publishUserInvalidation(
 ): Promise<void> {
   try {
     await publishUserEvent(userId, { type, id: crypto.randomUUID(), title: '', body: '', data: { intentId } });
+    // A waitlisted applicant's intent never joins the network, so the steward hears it here.
+    if (intentId && (type === 'intent.created' || type === 'intent.updated')) {
+      // Loaded on demand: this module stays free of database imports for the lightweight consumers of the stream.
+      void import('./steward/steward-events').then((m) => m.publishWaitlistedApplicantIntent(userId, intentId)).catch(() => undefined);
+    }
   } catch (error: unknown) {
     log.lib.from('user-events').error('Failed to publish user invalidation', { userId, intentId, type, error: String(error) });
   }

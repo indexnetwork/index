@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm/sql';
 
 import db from '../lib/drizzle/drizzle';
 import { linkMemberIntents } from '../adapters/database.shared';
+import { publishIntentsAddedToNetwork, publishStewardEvent } from '../lib/steward/steward-events';
 import { log } from '../lib/log';
 import * as schema from '../schemas/database.schema';
 import { networkInvitationTemplate } from '../lib/email/templates/network-invitation.template';
@@ -190,7 +191,11 @@ class NetworkInvitationService {
       .returning({ userId: schema.networkMembers.userId });
 
     // A newly invited member's existing intents join the network with them.
-    if (inserted.length > 0) await linkMemberIntents(db, networkId, userId);
+    if (inserted.length > 0) {
+      const linked = await linkMemberIntents(db, networkId, userId);
+      void publishStewardEvent(networkId, 'network.member_joined', { userId });
+      void publishIntentsAddedToNetwork(networkId, linked, userId);
+    }
 
     // An owner adding someone settles any request they had waiting.
     await db

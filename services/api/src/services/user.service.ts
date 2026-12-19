@@ -1,4 +1,5 @@
 import { log } from '../lib/log';
+import { publishUserDeletedToStewards } from '../lib/steward/steward-events';
 import { handleDatabaseAdapter, isUniqueViolation } from '../adapters/handle.database.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { userDatabaseAdapter, chatDatabaseAdapter } from '../adapters/database.adapter';
@@ -90,6 +91,8 @@ export class UserService {
 
     async softDelete(userId: string) {
         logger.verbose('Soft deleting user', { userId });
+        // Stewards hear of it while the user's requests and memberships still exist.
+        await publishUserDeletedToStewards(userId);
         await this.db.deleteUserSessions(userId);
         await this.db.softDelete(userId);
         return true;
