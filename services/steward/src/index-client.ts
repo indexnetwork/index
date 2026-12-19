@@ -22,7 +22,7 @@ export interface JoinRequest {
 
 /** Who an applicant would meet here, one plain line each. */
 export interface TrialMatchResult {
-  matches: { reason: string }[];
+  matches: { reason: string; intentId: string; counterpartUserId: string; counterpartIntentId: string }[];
   intentCount: number;
   /** ISO time the check started; the next recheck's `since`. */
   checkedAt: string;

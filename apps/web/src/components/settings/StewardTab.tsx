@@ -21,6 +21,36 @@ function textOf(message: StewardChatMessage): string {
   return message.parts?.find((p) => p.text)?.text ?? '';
 }
 
+const DECIDED: Record<string, string> = { admit: 'let in', waitlist: 'waitlisted', block: 'kept out' };
+
+/** Long intents read as their first line or so. */
+function clip(text: string, max = 180): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+}
+
+/**
+ * A steward decision, said in full: who, what was decided, and either who
+ * here they match and on what, or why not.
+ */
+function DecisionLine({ about, viewerId }: { about: NonNullable<StewardChatMessage['about']>; viewerId?: string }) {
+  const decided = about.decision === 'admit' && about.reason === 'A match arrived'
+    ? 'let in from the waitlist'
+    : DECIDED[about.decision ?? ''] ?? about.decision;
+  const muted = { color: 'var(--ink-2)' } as const;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <span><strong style={{ fontWeight: 600 }}>{about.name}</strong>{decided && <span style={muted}> · {decided}</span>}</span>
+      {about.matches.length > 0 ? about.matches.map((match, index) => (
+        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span><span style={muted}>wants </span>{clip(match.wants)}</span>
+          <span><span style={muted}>matches {match.with.userId === viewerId ? 'you' : match.with.name}: </span>{clip(match.theirs)}</span>
+        </div>
+      )) : about.reason && <span style={muted}>{about.reason.charAt(0).toLowerCase() + about.reason.slice(1)}</span>}
+    </div>
+  );
+}
+
 /**
  * The steward's chat with the network's owners. Undo and yes/no happen by
  * replying here in words, so there are no buttons besides send.
@@ -128,13 +158,12 @@ export default function StewardTab({ networkId, networkService, error }: Steward
                   fontFamily: 'var(--mac-sans)', fontSize: 13, lineHeight: 1.4,
                   boxShadow: isOwn ? 'none' : 'inset 1px 1px 0 #fff, inset -1px -1px 0 var(--ink-3)',
                 }}>
-                  {message.about && <strong style={{ display: 'block', fontWeight: 600 }}>{message.about.name}</strong>}
-                  <ReactMarkdown
+                  {message.about ? <DecisionLine about={message.about} viewerId={user?.id} /> : <ReactMarkdown
                     remarkPlugins={[remarkGfm]}
                     components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}
                   >
                     {textOf(message)}
-                  </ReactMarkdown>
+                  </ReactMarkdown>}
                 </div>
               </div>
             );

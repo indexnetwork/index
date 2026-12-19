@@ -41,8 +41,15 @@ export interface StewardChatMessage {
   role: 'user' | 'agent';
   parts: { kind: string; text?: string }[];
   createdAt: string;
-  /** On a steward decision line: the person it is about, while their account exists. */
-  about?: { userId: string; name: string };
+  /** On a steward decision line: who it is about and why, while their account exists. */
+  about?: {
+    userId: string;
+    name: string;
+    decision: string | null;
+    reason: string | null;
+    /** Who here they match, on what: their intent, the member, and the member's intent. */
+    matches: { wants: string; with: { userId: string; name: string }; theirs: string }[];
+  };
 }
 
 export interface JoinRequest {

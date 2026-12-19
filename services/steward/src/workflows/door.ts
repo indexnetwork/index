@@ -1,4 +1,4 @@
-import { IndexApiError, IndexClient } from '../index-client';
+import { IndexApiError, IndexClient, type TrialMatchResult } from '../index-client';
 import { recordChecked, remember } from '../memory';
 import type { StewardHandler } from '../intake';
 import type { Registration } from '../registrations';
@@ -9,6 +9,13 @@ export type DoorDecision = 'admit' | 'waitlist' | 'block';
 
 function matchesLine(count: number): string {
   return `would match ${count} ${count === 1 ? 'person' : 'people'} here`;
+}
+
+/** Matches shown on a chat line: ids only; the API puts names and words to them when the chat is read. */
+export const CHAT_MATCHES = 3;
+
+export function matchRefs(matches: TrialMatchResult['matches']): Array<{ intentId: string; counterpartUserId: string; counterpartIntentId: string }> {
+  return matches.slice(0, CHAT_MATCHES).map(({ intentId, counterpartUserId, counterpartIntentId }) => ({ intentId, counterpartUserId, counterpartIntentId }));
 }
 
 /**
@@ -32,6 +39,8 @@ export async function door(reg: Registration, applicantId: string, signal: Abort
   let how: string;
   /** When the trial match ran, if it did: the next recheck screens only counterparts linked after it. */
   let trialCheckedAt: string | undefined;
+  /** The trial match, when one ran. */
+  let trial: TrialMatchResult | null = null;
 
   const verdict = await spamCheck(applicant, signal);
   if (verdict.spam) {
@@ -40,7 +49,6 @@ export async function door(reg: Registration, applicantId: string, signal: Abort
     line = 'Kept someone out: looked like spam.';
     how = 'Quietly blocked at the door: looked like spam';
   } else {
-    let trial: Awaited<ReturnType<IndexClient['trialMatch']>> | null = null;
     try {
       trial = await client.trialMatch(applicantId, {}, signal);
     } catch (error: unknown) {
@@ -83,7 +91,7 @@ export async function door(reg: Registration, applicantId: string, signal: Abort
   if (signal.aborted) return;
   await remember(reg.networkId, applicantId, `Door: ${decision}. ${how}.`, { facts: { joined: decision === 'admit', how }, signal });
   if (signal.aborted) return;
-  await client.postChat(line, { kind: 'decision', userId: applicantId, decision }, signal);
+  await client.postChat(line, { kind: 'decision', userId: applicantId, decision, reason, matches: matchRefs(trial?.matches ?? []) }, signal);
 }
 
 /** Handler for `network.join_requested`. */

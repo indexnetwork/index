@@ -2,7 +2,7 @@ import { IndexApiError, IndexClient, type TrialMatchResult } from '../index-clie
 import { lastCheckedAt, recordChecked, remember } from '../memory';
 import type { StewardHandler } from '../intake';
 import { getRegistration, type Registration } from '../registrations';
-import { door } from './door';
+import { door, matchRefs } from './door';
 
 /** Quiet time after the first join or intent before a network is rechecked. */
 export const RECHECK_DEBOUNCE_MS = 60_000;
@@ -114,7 +114,7 @@ async function recheckOne(reg: Registration, client: IndexClient, userId: string
     signal,
   });
   if (signal.aborted) return;
-  await client.postChat('Let in someone from the waitlist: a match arrived.', { kind: 'decision', userId, decision: 'admit' }, signal);
+  await client.postChat('Let in someone from the waitlist: a match arrived.', { kind: 'decision', userId, decision: 'admit', reason: 'A match arrived', matches: matchRefs(trial.matches) }, signal);
 }
 
 /** Start the run now if none is going and something is waiting. */

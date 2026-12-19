@@ -54,6 +54,11 @@ export interface StewardActor {
 /** One person the applicant would meet here, in one plain line. */
 export interface TrialMatch {
   reason: string;
+  /** The applicant's intent that matched. */
+  intentId: string;
+  /** The member it matched, and their intent. */
+  counterpartUserId: string;
+  counterpartIntentId: string;
 }
 
 export interface TrialMatchResult {
@@ -512,7 +517,7 @@ export class StewardService {
     work.forEach(({ intent, userId, counterpart }, index) => {
       if (verdicts[index] !== 'match' || matched.has(userId)) return;
       matched.add(userId);
-      matches.push({ reason: trialMatchReason(intent.statement, counterpart.statement) });
+      matches.push({ reason: trialMatchReason(intent.statement, counterpart.statement), intentId: intent.id, counterpartUserId: userId, counterpartIntentId: counterpart.id });
     });
 
     logger.info('Trial match', { networkId, intentCount: intents.length, screens: work.length, finished, failed, matches: matches.length, incremental: since !== undefined });
@@ -648,8 +653,10 @@ export class StewardService {
   }
 
   /**
-   * Read the steward chat. A decision line carries `about: { userId, name }`
-   * while its person's account exists.
+   * Read the steward chat. A decision line carries `about: { userId, name,
+   * decision, reason, matches: { wants, with, theirs }[] }` while its
+   * person's account exists; a match shows while both people and both
+   * intents do.
    * @param actor - From {@link authorize}.
    * @param after - Only messages after this one, oldest first.
    * @throws StewardError 409 when the network has no steward chat.
@@ -657,17 +664,47 @@ export class StewardService {
   async getChat(actor: StewardActor, after?: string) {
     const conversationId = this.chatId(actor);
     const messages = await this.conversations.getMessages(conversationId, after ? { after, limit: 100 } : { limit: CHAT_PAGE });
-    // A decision line names its person when read, not when written, so a
-    // deleted account's lines lose the name with the account.
-    const aboutId = (message: (typeof messages)[number]): string | null => {
-      const id = (message.metadata as { kind?: unknown; userId?: unknown } | null)?.userId;
-      return (message.metadata as { kind?: unknown } | null)?.kind === 'decision' && typeof id === 'string' ? id : null;
+    // A decision line names its person, and who they matched, when read, not
+    // when written: a deleted account or intent drops out of the chat with it.
+    type Meta = { kind?: unknown; userId?: unknown; decision?: unknown; reason?: unknown; matches?: unknown };
+    const decisionOf = (message: (typeof messages)[number]) => {
+      const meta = message.metadata as Meta | null;
+      if (meta?.kind !== 'decision' || typeof meta.userId !== 'string') return null;
+      const matches = Array.isArray(meta.matches)
+        ? (meta.matches as Array<Record<string, unknown>>).filter((m) =>
+          typeof m?.intentId === 'string' && typeof m.counterpartUserId === 'string' && typeof m.counterpartIntentId === 'string') as Array<{ intentId: string; counterpartUserId: string; counterpartIntentId: string }>
+        : [];
+      return {
+        userId: meta.userId,
+        decision: typeof meta.decision === 'string' ? meta.decision : null,
+        reason: typeof meta.reason === 'string' ? meta.reason : null,
+        matches,
+      };
     };
-    const names = await this.db.namesOf([...new Set(messages.map(aboutId).filter((id): id is string => !!id))]);
-    return messages.map((message) => {
-      const id = aboutId(message);
-      const name = id ? names.get(id) : undefined;
-      return name ? { ...message, about: { userId: id!, name } } : message;
+    const decisions = messages.map(decisionOf);
+    const userIds = new Set<string>();
+    const intentIds = new Set<string>();
+    for (const d of decisions) {
+      if (!d) continue;
+      userIds.add(d.userId);
+      for (const m of d.matches) {
+        userIds.add(m.counterpartUserId);
+        intentIds.add(m.intentId);
+        intentIds.add(m.counterpartIntentId);
+      }
+    }
+    const [names, statements] = await Promise.all([this.db.namesOf([...userIds]), this.db.statementsOf([...intentIds])]);
+    return messages.map((message, index) => {
+      const d = decisions[index];
+      const name = d ? names.get(d.userId) : undefined;
+      if (!d || !name) return message;
+      const matches = d.matches.flatMap((m) => {
+        const withName = names.get(m.counterpartUserId);
+        const wants = statements.get(m.intentId);
+        const theirs = statements.get(m.counterpartIntentId);
+        return withName && wants && theirs ? [{ wants, with: { userId: m.counterpartUserId, name: withName }, theirs }] : [];
+      });
+      return { ...message, about: { userId: d.userId, name, decision: d.decision, reason: d.reason, matches } };
     });
   }
 

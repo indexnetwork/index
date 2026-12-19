@@ -389,6 +389,20 @@ export class StewardDatabaseAdapter {
   }
 
   /**
+   * Intent statements by id, for the steward chat's match lines. A deleted or
+   * archived intent has none here, so its match drops out.
+   * @param intentIds - The intents.
+   */
+  async statementsOf(intentIds: string[]): Promise<Map<string, string>> {
+    if (intentIds.length === 0) return new Map();
+    const rows = await db
+      .select({ id: schema.intents.id, payload: schema.intents.payload, summary: schema.intents.summary })
+      .from(schema.intents)
+      .where(and(inArray(schema.intents.id, intentIds), isNull(schema.intents.archivedAt)));
+    return new Map(rows.map((row) => [row.id, row.summary?.trim() || row.payload]));
+  }
+
+  /**
    * The intents joining would share into a network: active, own and not
    * private (the rule `linkMemberIntents` applies), with a stored embedding.
    * @param userId - The applicant.
