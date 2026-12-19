@@ -1,0 +1,192 @@
+import { env } from './env';
+import type { Registration } from './registrations';
+
+export type StewardEventType =
+  | 'network.join_requested'
+  | 'network.member_joined'
+  | 'network.member_left'
+  | 'network.intent_added'
+  | 'network.steward_message'
+  | 'user.deleted';
+
+/** An event the steward hears about its network. */
+export type StewardEvent = {
+  type: StewardEventType;
+  data: { networkId: string } & Record<string, unknown>;
+  /** The API's stream id, when the frame carried one. */
+  eventId?: string;
+};
+
+const STEWARD_EVENT_TYPES: ReadonlySet<string> = new Set<StewardEventType>([
+  'network.join_requested',
+  'network.member_joined',
+  'network.member_left',
+  'network.intent_added',
+  'network.steward_message',
+  'user.deleted',
+]);
+
+export type StewardHandler = (reg: Registration, e: StewardEvent) => Promise<void>;
+
+/** What the steward does per event type. Tasks 7–10 fill this in; a type with no handler is ignored. */
+export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {};
+
+/** Run the handler for an event, if there is one. Never throws. */
+export async function dispatch(reg: Registration, e: StewardEvent): Promise<void> {
+  const handler = handlers[e.type];
+  if (!handler) return;
+  try {
+    await handler(reg, e);
+  } catch (error: unknown) {
+    console.error('[steward] handler failed', { networkId: reg.networkId, type: e.type, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+/** Backoff between reconnects: doubles from the first value up to the second. */
+const BACKOFF_MIN_MS = 1_000;
+const BACKOFF_MAX_MS = 60_000;
+/** The API sends a keepalive every 15s; this long without a byte means the stream is dead. */
+const IDLE_TIMEOUT_MS = 45_000;
+/** Event ids remembered to drop a frame seen twice (catch-up and stream can overlap). */
+const SEEN_LIMIT = 500;
+
+/** A frame from the stream or the log, as a StewardEvent; null for anything else. */
+function toStewardEvent(frame: unknown, networkId: string): StewardEvent | null {
+  if (!frame || typeof frame !== 'object') return null;
+  const { type, data, eventId } = frame as { type?: unknown; data?: unknown; eventId?: unknown };
+  if (typeof type !== 'string' || !STEWARD_EVENT_TYPES.has(type)) return null;
+  if (!data || typeof data !== 'object' || (data as { networkId?: unknown }).networkId !== networkId) return null;
+  return {
+    type: type as StewardEventType,
+    data: data as StewardEvent['data'],
+    ...(typeof eventId === 'string' && { eventId }),
+  };
+}
+
+/** Thrown to stop intake for good: the key no longer works. */
+class Unauthorized extends Error {}
+
+/**
+ * Listen to one network's events: SSE `GET /events?consumer=<agentId>` with
+ * the steward's key. The API keeps the consumer's offset. Events are handed to
+ * `onEvent` one at a time, in order, so a network's handlers never race.
+ *
+ * The stream reconnects with backoff when it drops or goes quiet. After a
+ * drop, frames after the last one seen are read from `GET /events/log` first,
+ * since the API acknowledges a frame once it is written to the stream. A 401
+ * means the key was revoked; intake stops for good.
+ * @returns Stop function.
+ */
+export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Promise<void>): () => void {
+  let stopped = false;
+  let controller: AbortController | undefined;
+  let lastEventId: string | undefined;
+  let tail: Promise<void> = Promise.resolve();
+  const seen = new Set<string>();
+  const headers = { 'x-api-key': reg.apiKey };
+  const tag = { networkId: reg.networkId };
+
+  const accept = (frame: unknown): void => {
+    const e = toStewardEvent(frame, reg.networkId);
+    const eventId = (frame as { eventId?: unknown } | null)?.eventId;
+    if (typeof eventId === 'string') lastEventId = eventId;
+    if (!e) return;
+    if (e.eventId) {
+      if (seen.has(e.eventId)) return;
+      seen.add(e.eventId);
+      if (seen.size > SEEN_LIMIT) seen.delete(seen.values().next().value!);
+    }
+    tail = tail.then(() => onEvent(e)).catch((error: unknown) => {
+      console.error('[steward] event failed', { ...tag, type: e.type, error: error instanceof Error ? error.message : String(error) });
+    });
+  };
+
+  /** Read what was written after `lastEventId`, page by page. */
+  const catchUp = async (signal: AbortSignal): Promise<void> => {
+    let after = lastEventId;
+    while (after && !stopped) {
+      const response = await fetch(`${env.INDEX_API_URL}/events/log?after=${encodeURIComponent(after)}&limit=100`, { headers, signal });
+      if (response.status === 401) throw new Unauthorized();
+      if (!response.ok) throw new Error(`events log answered ${response.status}`);
+      const page = (await response.json()) as { events: unknown[]; next: string | null };
+      for (const frame of page.events) accept(frame);
+      after = page.next ?? undefined;
+      if (page.next) lastEventId = page.next;
+    }
+  };
+
+  /** One connection: open, read frames until it ends. Resolves when the stream closes. */
+  const connect = async (): Promise<void> => {
+    controller = new AbortController();
+    const { signal } = controller;
+    await catchUp(signal);
+    const url = `${env.INDEX_API_URL}/events?consumer=${encodeURIComponent(reg.agentId)}`;
+    const response = await fetch(url, { headers: { ...headers, accept: 'text/event-stream' }, signal });
+    if (response.status === 401) throw new Unauthorized();
+    if (!response.ok || !response.body) throw new Error(`events answered ${response.status}`);
+    console.info('[steward] intake connected', tag);
+
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const armIdle = () => {
+      if (idle) clearTimeout(idle);
+      idle = setTimeout(() => controller?.abort(), IDLE_TIMEOUT_MS);
+    };
+    armIdle();
+    try {
+      while (!stopped) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        armIdle();
+        buffer += value.replace(/\r\n/g, '\n');
+        let cut: number;
+        while ((cut = buffer.indexOf('\n\n')) !== -1) {
+          const block = buffer.slice(0, cut);
+          buffer = buffer.slice(cut + 2);
+          const data = block
+            .split('\n')
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).replace(/^ /, ''))
+            .join('\n');
+          if (!data) continue; // keepalive comment or id-only block
+          try {
+            accept(JSON.parse(data));
+          } catch { /* not JSON; ignore */ }
+        }
+      }
+    } finally {
+      if (idle) clearTimeout(idle);
+      reader.releaseLock();
+    }
+  };
+
+  void (async () => {
+    let backoff = BACKOFF_MIN_MS;
+    while (!stopped) {
+      const startedAt = Date.now();
+      try {
+        await connect();
+        if (!stopped) console.warn('[steward] intake stream ended', tag);
+      } catch (error: unknown) {
+        if (stopped) break;
+        if (error instanceof Unauthorized) {
+          console.warn('[steward] intake stopped: the key was refused', tag);
+          stopped = true;
+          break;
+        }
+        console.warn('[steward] intake connection failed', { ...tag, error: error instanceof Error ? error.message : String(error) });
+      }
+      if (stopped) break;
+      // A connection that held for a while starts the backoff over.
+      if (Date.now() - startedAt > BACKOFF_MAX_MS) backoff = BACKOFF_MIN_MS;
+      await Bun.sleep(backoff);
+      backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
+    }
+  })();
+
+  return () => {
+    stopped = true;
+    controller?.abort();
+  };
+}

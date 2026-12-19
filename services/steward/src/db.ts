@@ -1,0 +1,45 @@
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { pgSchema, text, timestamp } from 'drizzle-orm/pg-core';
+import postgres from 'postgres';
+
+import { env } from './env';
+
+/** The steward's own schema; it never reads or writes Index's tables. */
+export const stewardSchema = pgSchema('steward');
+
+/** One row per network whose steward is on. */
+export const stewardRegistrations = stewardSchema.table('steward_registrations', {
+  networkId: text('network_id').primaryKey(),
+  ownerUserId: text('owner_user_id').notNull(),
+  agentId: text('agent_id').notNull(),
+  /** The steward's API key, AES-GCM sealed with STEWARD_KEY_SECRET (see registrations.ts). */
+  apiKeyEnc: text('api_key_enc').notNull(),
+  conversationId: text('conversation_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const sql = postgres(env.DATABASE_URL, { max: 5 });
+export const db = drizzle(sql, { schema: { stewardRegistrations } });
+
+/**
+ * Create the schema and table when missing. Safe to run on every boot; there
+ * is no migrations framework for this service.
+ */
+export async function bootstrapDb(): Promise<void> {
+  await sql`CREATE SCHEMA IF NOT EXISTS steward`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS steward.steward_registrations (
+      network_id text PRIMARY KEY,
+      owner_user_id text NOT NULL,
+      agent_id text NOT NULL,
+      api_key_enc text NOT NULL,
+      conversation_id text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+}
+
+/** Close the pool, on shutdown. */
+export async function closeDb(): Promise<void> {
+  await sql.end({ timeout: 5 });
+}
