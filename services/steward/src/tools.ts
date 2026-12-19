@@ -74,13 +74,76 @@ function hasWord(text: string, word: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(word)}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
 }
 
-/** True when the message names this person: their full name, or one of its words as a whole word. */
-export function namesPerson(text: string, person: Person): boolean {
-  const name = person.name.trim();
-  if (!name) return false;
-  if (text.toLowerCase().includes(name.toLowerCase())) return true;
-  return name.split(/\s+/).filter((word) => word.length >= 2).some((word) => hasWord(text, word));
+/** Lower case, whitespace collapsed. */
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').trim();
 }
+
+function firstName(person: Person): string {
+  return normalize(person.name).split(' ')[0] ?? '';
+}
+
+/** Who a message names, among members and requesters. */
+export interface Named {
+  /** Everyone the message names: by full name, or by a first name only one person here has. */
+  matches: Person[];
+  /** A first name the message uses that several people here share, as written in their name; null when none. */
+  ambiguous: string | null;
+}
+
+/**
+ * Who an owner's message names. A full name counts (case-insensitive,
+ * whitespace collapsed, as whole words). A first name alone counts only when
+ * exactly one member or requester has it; a first name several share, with
+ * none of them named in full, is reported as ambiguous.
+ */
+export function resolveNamed(text: string, people: Map<string, Person>): Named {
+  const said = normalize(text);
+  const everyone = [...people.values()].filter((person) => normalize(person.name));
+  const matches = new Map<string, Person>();
+  for (const person of everyone) if (hasWord(said, normalize(person.name))) matches.set(person.userId, person);
+
+  const byFirst = new Map<string, Person[]>();
+  for (const person of everyone) {
+    const first = firstName(person);
+    if (first.length >= 2) byFirst.set(first, [...(byFirst.get(first) ?? []), person]);
+  }
+  let ambiguous: string | null = null;
+  for (const [first, holders] of byFirst) {
+    if (!hasWord(said, first)) continue;
+    if (holders.length === 1) matches.set(holders[0]!.userId, holders[0]!);
+    else if (!holders.some((holder) => matches.has(holder.userId))) ambiguous ??= holders[0]!.name.trim().split(/\s+/)[0] ?? first;
+  }
+  return { matches: [...matches.values()], ambiguous };
+}
+
+/** True when two people carry the same full name. */
+function sameName(a: Person, b: Person): boolean {
+  return normalize(a.name) === normalize(b.name);
+}
+
+/** People here, other than `person`, with the same full name. */
+function namesakes(person: Person, people: Map<string, Person>): Person[] {
+  return [...people.values()].filter((other) => other.userId !== person.userId && sameName(other, person));
+}
+
+/**
+ * Whether an owner's message names exactly this person.
+ * - `named`: it names them, and nobody else (namesakes with the same full name aside: the words can't tell them apart).
+ * - `ambiguous`: it names them or a shared first name along with someone else; act on nobody.
+ * - `other`: it names someone, but not them.
+ * - `none`: it names nobody.
+ */
+function naming(said: string, person: Person, people: Map<string, Person>): { kind: 'named' | 'ambiguous' | 'other' | 'none'; name: string } {
+  const { matches, ambiguous } = resolveNamed(said, people);
+  if (ambiguous) return { kind: 'ambiguous', name: ambiguous };
+  if (matches.length === 0) return { kind: 'none', name: person.name };
+  if (!matches.some((match) => match.userId === person.userId)) return { kind: 'other', name: matches[0]!.name };
+  if (matches.some((match) => match.userId !== person.userId && !sameName(match, person))) return { kind: 'ambiguous', name: person.name };
+  return { kind: 'named', name: person.name };
+}
+
+const whichOne = (name: string) => `Which one? There's more than one ${name} here.`;
 
 /** An owner asking to remove someone. */
 const REMOVE_ASK = /\b(remove|kick|block)|\btake\b.{0,40}\bout\b/i;
@@ -161,6 +224,8 @@ export interface Person {
   standing: Standing;
   /** Set for members. */
   role?: 'owner' | 'admin' | 'member';
+  /** Day a member joined, `YYYY-MM-DD`. */
+  joinedOn?: string;
 }
 
 /** Members and everyone with an open or refused join request, by id; and the network's title. */
@@ -172,7 +237,7 @@ export async function loadPeople(client: IndexClient, signal: AbortSignal): Prom
   ]);
   const people = new Map<string, Person>();
   for (const request of [...keptOut, ...open]) people.set(request.userId, { userId: request.userId, name: request.name, standing: standingOf(request.status) });
-  for (const member of members) people.set(member.userId, { userId: member.userId, name: member.name, standing: 'member', role: member.role });
+  for (const member of members) people.set(member.userId, { userId: member.userId, name: member.name, standing: 'member', role: member.role, joinedOn: member.joinedAt.slice(0, 10) });
   return { networkTitle, people };
 }
 
@@ -239,6 +304,10 @@ export async function confirmRemoval(ctx: TurnContext, memberId: string): Promis
   if (verdict !== 'yes') return refuse(ASK_AGAIN);
 
   const block = pending.action === 'remove_and_block';
+  // Roles can change while the turn runs: the yes still has to come from a current owner or admin.
+  const { members } = await client.members(signal);
+  const sender = members.find((member) => member.userId === answer.senderId);
+  if (sender?.role !== 'owner' && sender?.role !== 'admin') return refuse(ASK_AGAIN);
   stopIfAborted(signal);
   try {
     await client.removeMember(memberId, { block, reason: 'Removed at the owner’s request' }, signal);
@@ -298,9 +367,16 @@ export function stewardTools(ctx: TurnContext) {
     inputSchema: z.object({ userId: z.string().min(1) }),
     execute: async ({ userId }) => {
       // Only on the owner's own ask in this message, about this person or the newest decision line.
+      // Named in this message, or (no name at all) the newest decision line's person.
+      if (!UNDO_ASK.test(said)) return { ok: false, message: 'Tell me who to undo.' };
       const person = people.get(userId);
-      const meant = (person && namesPerson(said, person)) || userId === lastDecisionTarget(ctx);
-      if (!UNDO_ASK.test(said) || !meant) return { ok: false, message: 'Tell me who to undo.' };
+      const named = person ? naming(said, person, people) : { kind: resolveNamed(said, people).matches.length ? 'other' : 'none', name: '' };
+      if (named.kind === 'ambiguous') return { ok: false, message: whichOne(named.name) };
+      if (named.kind === 'other') return { ok: false, message: 'Tell me who to undo.' };
+      if (named.kind === 'none' && userId !== lastDecisionTarget(ctx)) return { ok: false, message: 'Tell me who to undo.' };
+      if (named.kind === 'named' && person && namesakes(person, people).length > 0 && userId !== lastDecisionTarget(ctx)) {
+        return { ok: false, message: whichOne(person.name) };
+      }
       stopIfAborted(signal);
       try {
         await client.undo(userId, signal);
@@ -334,9 +410,10 @@ export function stewardTools(ctx: TurnContext) {
       if (!person || person.standing !== 'member') return { ok: false, message: 'They are not a member here.' };
       if (person.role === 'owner' || person.role === 'admin') return { ok: false, message: 'Owners and admins can’t be removed from here.' };
       // The owner's own words decide: a removal verb and this person's name, in this message.
-      if (!REMOVE_ASK.test(said) || !namesPerson(said, person)) {
-        return { ok: false, message: 'I only ask about removing someone when you ask me to remove them by name.' };
-      }
+      if (!REMOVE_ASK.test(said)) return { ok: false, message: 'I only ask about removing someone when you ask me to remove them by name.' };
+      const named = naming(said, person, people);
+      if (named.kind === 'ambiguous') return { ok: false, message: whichOne(named.name) };
+      if (named.kind !== 'named') return { ok: false, message: 'I only ask about removing someone when you ask me to remove them by name.' };
       const pending = await getPendingQuestion(reg.networkId);
       if (pending && pending.memberId !== userId) {
         stopIfAborted(signal);
@@ -344,9 +421,11 @@ export function stewardTools(ctx: TurnContext) {
         return { ok: false, message: 'An earlier removal question about someone else was still open; I dropped it. Tell me again who to remove.' };
       }
       const action: RemoveAction = BLOCK_ASK.test(said) ? 'remove_and_block' : 'remove';
+      // Two people with one name: the join day tells the owner which one is meant.
+      const who = namesakes(person, people).length > 0 && person.joinedOn ? `${person.name} (joined ${person.joinedOn})` : person.name;
       const text = action === 'remove_and_block'
-        ? `Remove ${person.name} from ${ctx.networkTitle} and keep them out? They won't be told why.`
-        : `Remove ${person.name} from ${ctx.networkTitle}? They won't be told why.`;
+        ? `Remove ${who} from ${ctx.networkTitle} and keep them out? They won't be told why.`
+        : `Remove ${who} from ${ctx.networkTitle}? They won't be told why.`;
       stopIfAborted(signal);
       const { messageId } = await client.postChat(text, { kind: 'question', action, userId, replyTo: trigger.id }, signal);
       ctx.posted = true;
@@ -372,11 +451,15 @@ export function stewardTools(ctx: TurnContext) {
       why: z.string().max(200).optional(),
     }),
     execute: async ({ userId, decision, why }) => {
-      // Only from the owner's own message: it names them, or follows the decision line about them.
-      // Keeping someone out needs the word "block" and their name in that message.
+      // Only from the owner's own message, which names exactly this person.
+      // Keeping someone out also needs the word "block" in it.
       const person = people.get(userId);
-      const named = Boolean(person && namesPerson(said, person));
-      if (decision === 'block' ? !(named && BLOCK_ASK.test(said)) : !(named || userId === lastDecisionTarget(ctx))) {
+      if (!person) return { ok: false, message: 'Not recorded: tell me who, by name, in your message.' };
+      const named = naming(said, person, people);
+      if (named.kind === 'ambiguous' || (named.kind === 'named' && namesakes(person, people).length > 0)) {
+        return { ok: false, message: whichOne(named.name) };
+      }
+      if (named.kind !== 'named' || (decision === 'block' && !BLOCK_ASK.test(said))) {
         return { ok: false, message: 'Not recorded: tell me who, by name, in your message.' };
       }
       stopIfAborted(signal);

@@ -245,13 +245,14 @@ export class StewardDatabaseAdapter {
   }
 
   /**
-   * Current members of a network, by name, with their role: who they are, nothing about what they do. Deleted accounts are left out.
+   * Current members of a network, by name, with their role and the day they
+   * joined: who they are, nothing about what they do. Deleted accounts are left out.
    * @param networkId - The network.
-   * @returns Their user ids, names and roles, by name.
+   * @returns Their user ids, names, roles and join times, by name.
    */
-  async listMemberNames(networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member' }[]> {
+  async listMemberNames(networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member'; joinedAt: Date }[]> {
     const rows = await db
-      .select({ userId: schema.networkMembers.userId, name: schema.users.name, permissions: schema.networkMembers.permissions })
+      .select({ userId: schema.networkMembers.userId, name: schema.users.name, permissions: schema.networkMembers.permissions, joinedAt: schema.networkMembers.createdAt })
       .from(schema.networkMembers)
       .innerJoin(schema.users, eq(schema.users.id, schema.networkMembers.userId))
       .where(and(
@@ -260,9 +261,10 @@ export class StewardDatabaseAdapter {
         isNull(schema.users.deletedAt),
       ))
       .orderBy(schema.users.name);
-    return rows.map(({ userId, name, permissions }) => ({
+    return rows.map(({ userId, name, permissions, joinedAt }) => ({
       userId,
       name,
+      joinedAt,
       role: permissions?.includes('owner') ? 'owner' as const : permissions?.includes('admin') ? 'admin' as const : 'member' as const,
     }));
   }

@@ -377,13 +377,14 @@ export class StewardService {
   }
 
   /**
-   * Current members by name, so the steward can tell who an owner means, and
-   * whether a chat message comes from a current owner or admin. Only ids,
-   * names and roles: nothing about what anyone does here.
+   * Current members by name, so the steward can tell who an owner means (the
+   * join day tells two people with one name apart), and whether a chat message
+   * comes from a current owner or admin. Only ids, names, roles and join days:
+   * nothing about what anyone does here.
    * @param actor - From {@link authorize}.
    * @returns The network's title and its members.
    */
-  async listMembers(actor: StewardActor): Promise<{ networkTitle: string; members: { userId: string; name: string; role: 'owner' | 'admin' | 'member' }[] }> {
+  async listMembers(actor: StewardActor): Promise<{ networkTitle: string; members: { userId: string; name: string; role: 'owner' | 'admin' | 'member'; joinedAt: Date }[] }> {
     const members = await this.db.listMemberNames(actor.network.id);
     return { networkTitle: actor.network.title, members };
   }

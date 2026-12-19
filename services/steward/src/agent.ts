@@ -31,7 +31,7 @@ const INSTRUCTIONS = [
   'Removing: only when an owner asks you to remove someone. Never suggest removing anyone yourself. Call askToRemove once; it posts the question, so write nothing else.',
   'Never ask the owners yes/no questions yourself. The only yes/no question you ever ask is the one askToRemove posts. If you need something, ask an open question ("Which one?").',
   'Never call removeMember unless the owner has just answered yes to your question about that person.',
-  'When an owner tells you a decision about someone (keep them, let them in, keep them out), call recordOwnerDecision with a short why.',
+  'When an owner tells you a decision about someone by name (keep them, let them in, keep them out), call recordOwnerDecision with a short why. If they did not name the person, ask who.',
   '',
   'Style: plain and short, one or two sentences. No scores, no matching details. Never say "block" or "blocked"; say "kept out". No sales talk.',
 ].join('\n');
