@@ -75,7 +75,10 @@ async function recheckOne(reg: Registration, client: IndexClient, userId: string
     throw error;
   }
   if (signal.aborted) return;
-  await remember(reg.networkId, userId, 'Rechecked from the waitlist: let in, a match arrived.');
+  await remember(reg.networkId, userId, 'Rechecked from the waitlist: let in, a match arrived.', {
+    facts: { joined: true, how: 'Let in from the waitlist: a match arrived' },
+    signal,
+  });
   if (signal.aborted) return;
   await client.postChat('Let in someone from the waitlist: a match arrived.', { kind: 'decision', userId, decision: 'admit' }, signal);
 }

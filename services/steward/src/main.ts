@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { bootstrapDb, closeDb } from './db';
 import { env } from './env';
 import { dispatch, startIntake, type StopIntake } from './intake';
-import { forgetNetwork, mastra } from './mastra';
+import { mastra } from './mastra';
+import { closeMemory, forgetNetwork } from './memory';
 import { startDailySweep, stopDailySweep } from './schedule';
 import { cancelAllRechecks, cancelRecheck } from './workflows/recheck';
 import { deleteRegistration, listRegistrations, upsertRegistration, type Registration } from './registrations';
@@ -130,6 +131,7 @@ const shutdown = async () => {
   const running = [...intakes.values()];
   intakes.clear();
   await Promise.all(running.map((stopIntake) => stopIntake({ drain: true, timeoutMs: 10_000 })));
+  await closeMemory().catch(() => {});
   await mastra.shutdown?.();
   await closeDb();
   process.exit(0);

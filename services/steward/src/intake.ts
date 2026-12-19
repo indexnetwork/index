@@ -1,6 +1,7 @@
 import { env } from './env';
 import { setLastEventId, type Registration } from './registrations';
 import { onJoinRequested } from './workflows/door';
+import { onMemberLeft, onUserDeleted } from './workflows/forget';
 import { onWaitlistChanged } from './workflows/recheck';
 
 export type StewardEventType =
@@ -42,6 +43,8 @@ export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {
   'network.join_requested': onJoinRequested,
   'network.member_joined': onWaitlistChanged,
   'network.intent_added': onWaitlistChanged,
+  'network.member_left': onMemberLeft,
+  'user.deleted': onUserDeleted,
 };
 
 /** Run the handler for an event, if there is one. Never throws. */
