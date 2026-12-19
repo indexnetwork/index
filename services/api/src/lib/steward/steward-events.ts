@@ -1,5 +1,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
+import { conversationParticipants } from '../../schemas/conversation.schema';
+
 import db from '../drizzle/drizzle';
 import { log } from '../log';
 import * as schema from '../../schemas/database.schema';
@@ -65,7 +67,8 @@ export async function publishStewardEvent(
 
 /**
  * Publish `network.intent_added` for intents just linked into a network.
- * One steward lookup covers the whole batch.
+ * The steward config is read once for the whole batch and the events are
+ * published directly from it.
  * @param networkId - The network the intents joined.
  * @param intentIds - The intents newly linked.
  * @param userId - Their owner, when the caller knows it; otherwise it is read.
@@ -90,7 +93,13 @@ export async function publishIntentsAddedToNetwork(
     for (const intentId of intentIds) {
       const owner = userId ?? owners.get(intentId);
       if (!owner) continue;
-      await publishStewardEvent(networkId, 'network.intent_added', { intentId, userId: owner });
+      await publishUserEvent(steward.ownerUserId, {
+        type: 'network.intent_added',
+        id: crypto.randomUUID(),
+        title: '',
+        body: '',
+        data: { networkId, intentId, userId: owner },
+      });
     }
   } catch (error: unknown) {
     logger.error('Failed to publish intent_added', { networkId, error: String(error) });
@@ -100,24 +109,20 @@ export async function publishIntentsAddedToNetwork(
 /**
  * A person the steward has waitlisted wrote or changed an intent. They are not
  * in the network, so the intent is not linked; the steward still reads it to
- * decide. One lookup: does this user hold a waitlisted request in a network
- * with an enabled steward. Never throws.
+ * decide. Gated on the user holding a waitlisted request at all; each such
+ * network's steward is then checked by {@link publishStewardEvent}. Never throws.
  * @param userId - The applicant who wrote the intent.
  * @param intentId - The intent created or updated.
  */
 export async function publishWaitlistedApplicantIntent(userId: string, intentId: string): Promise<void> {
   try {
-    const rows = await db
+    // Gate: one small read of the user's waitlisted requests. Most people have none, and stop here.
+    const waiting = await db
       .select({ networkId: schema.networkJoinRequests.networkId })
       .from(schema.networkJoinRequests)
-      .innerJoin(schema.networks, eq(schema.networks.id, schema.networkJoinRequests.networkId))
-      .where(and(
-        eq(schema.networkJoinRequests.userId, userId),
-        eq(schema.networkJoinRequests.status, 'waitlisted'),
-        isNull(schema.networks.deletedAt),
-        sql`${schema.networks.permissions}->'steward'->>'enabled' = 'true'`,
-      ));
-    for (const { networkId } of rows) {
+      .where(and(eq(schema.networkJoinRequests.userId, userId), eq(schema.networkJoinRequests.status, 'waitlisted')));
+    if (waiting.length === 0) return;
+    for (const { networkId } of waiting) {
       await publishStewardEvent(networkId, 'network.intent_added', { intentId, applicantId: userId });
     }
   } catch (error: unknown) {
@@ -180,6 +185,13 @@ export async function stewardNetworkIdForConversation(conversationId: string): P
  */
 export async function publishStewardMessage(conversationId: string, messageId: string): Promise<void> {
   try {
+    // Ordinary DMs have no agent seat; skip the networks scan for them.
+    const [agentSeat] = await db
+      .select({ id: conversationParticipants.participantId })
+      .from(conversationParticipants)
+      .where(and(eq(conversationParticipants.conversationId, conversationId), eq(conversationParticipants.participantType, 'agent')))
+      .limit(1);
+    if (!agentSeat) return;
     const networkId = await stewardNetworkIdForConversation(conversationId);
     if (!networkId) return;
     await publishStewardEvent(networkId, 'network.steward_message', { conversationId, messageId });

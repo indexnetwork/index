@@ -406,8 +406,12 @@ export async function publishUserInvalidation(
     await publishUserEvent(userId, { type, id: crypto.randomUUID(), title: '', body: '', data: { intentId } });
     // A waitlisted applicant's intent never joins the network, so the steward hears it here.
     if (intentId && (type === 'intent.created' || type === 'intent.updated')) {
-      // Loaded on demand: this module stays free of database imports for the lightweight consumers of the stream.
-      void import('./steward/steward-events').then((m) => m.publishWaitlistedApplicantIntent(userId, intentId)).catch(() => undefined);
+      // Dynamic import: breaks the cycle with steward-events and keeps this module free of DB imports.
+      void import('./steward/steward-events')
+        .then((m) => m.publishWaitlistedApplicantIntent(userId, intentId))
+        .catch((error: unknown) => {
+          log.lib.from('user-events').error('Failed to load steward events', { userId, intentId, error: String(error) });
+        });
     }
   } catch (error: unknown) {
     log.lib.from('user-events').error('Failed to publish user invalidation', { userId, intentId, type, error: String(error) });

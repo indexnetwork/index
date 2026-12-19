@@ -1792,6 +1792,7 @@ export class ChatDatabaseAdapter {
       .delete(networkMembers)
       .where(and(eq(networkMembers.networkId, networkId), eq(networkMembers.userId, userId)));
     await this.unlinkMemberIntents(networkId, userId);
+    void publishStewardEvent(networkId, 'network.member_left', { userId });
 
     return { success: true };
   }
