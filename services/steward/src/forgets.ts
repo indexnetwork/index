@@ -56,6 +56,7 @@ export async function forgetNetworkForPending(networkId: string, created: string
   await forgetNetwork(networkId);
   await sql.begin(async (tx) => {
     await tx`DELETE FROM steward.forgotten_members WHERE network_id = ${networkId}`;
+    await tx`DELETE FROM steward.pending_questions WHERE network_id = ${networkId}`;
     await tx`DELETE FROM steward.pending_forgets WHERE network_id = ${networkId} AND user_id <> ${WHOLE_NETWORK}`;
     await tx`DELETE FROM steward.pending_forgets WHERE network_id = ${networkId} AND user_id = ${WHOLE_NETWORK} AND created_at::text = ${created}`;
   });

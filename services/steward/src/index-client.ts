@@ -71,6 +71,11 @@ export class IndexClient {
     return this.joinRequests('waitlisted', signal);
   }
 
+  /** Current members by name, and the network's title. Ids and names only. */
+  members(signal?: AbortSignal): Promise<{ networkTitle: string; members: { userId: string; name: string }[] }> {
+    return this.call('GET', '/members', undefined, signal);
+  }
+
   /** Who an applicant would meet here. Persists nothing. */
   trialMatch(userId: string, signal?: AbortSignal): Promise<TrialMatchResult> {
     return this.call('POST', '/trial-match', { userId }, signal);

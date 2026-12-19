@@ -95,6 +95,21 @@ export class StewardController {
   }
 
   /**
+   * GET /networks/:id/steward/members — current members, by name.
+   * @returns `{ networkTitle, members: { userId, name }[] }`.
+   */
+  @Get('/:id/steward/members')
+  @UseGuards(AuthGuard)
+  async members(_req: Request, user: AuthenticatedUser, params: Record<string, string>) {
+    try {
+      const actor = await actorFor(user, params.id);
+      return Response.json(await stewardService.listMembers(actor));
+    } catch (err: unknown) {
+      return stewardErrorResponse(err);
+    }
+  }
+
+  /**
    * POST /networks/:id/steward/trial-match `{ userId }` — who an applicant
    * would meet here. Persists nothing.
    * @returns `{ matches: { reason }[], intentCount }`.

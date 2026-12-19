@@ -59,6 +59,16 @@ export async function bootstrapDb(): Promise<void> {
       PRIMARY KEY (network_id, user_id)
     )
   `;
+  // The owner chat's open removal question, one per network: who, what, and the message that asked it.
+  await sql`
+    CREATE TABLE IF NOT EXISTS steward.pending_questions (
+      network_id text PRIMARY KEY,
+      member_id text NOT NULL,
+      action text NOT NULL,
+      asked_message_id text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
 }
 
 /** Close the pool, on shutdown. */

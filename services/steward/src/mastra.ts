@@ -5,7 +5,10 @@ import { storage } from './storage';
 
 export { storage };
 
-/** The steward's Mastra instance. Tasks 7–10 register workflows, memory and the chat agent here. */
+/**
+ * The steward's Mastra instance. The owner chat agent (`agent.ts`) is deliberately
+ * not registered here: standalone, it has no memory and persists nothing of a run.
+ */
 export const mastra = new Mastra({
   storage,
   memory: { steward: memory },

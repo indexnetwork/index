@@ -245,6 +245,24 @@ export class StewardDatabaseAdapter {
   }
 
   /**
+   * Current members of a network, by name: who they are, nothing else. Deleted accounts are left out.
+   * @param networkId - The network.
+   * @returns Their user ids and names, by name.
+   */
+  async listMemberNames(networkId: string): Promise<{ userId: string; name: string }[]> {
+    return db
+      .select({ userId: schema.networkMembers.userId, name: schema.users.name })
+      .from(schema.networkMembers)
+      .innerJoin(schema.users, eq(schema.users.id, schema.networkMembers.userId))
+      .where(and(
+        eq(schema.networkMembers.networkId, networkId),
+        isNull(schema.networkMembers.deletedAt),
+        isNull(schema.users.deletedAt),
+      ))
+      .orderBy(schema.users.name);
+  }
+
+  /**
    * Join requests in the given states, newest first. Deleted accounts are left out.
    * @param networkId - The network.
    * @param statuses - Which states to list.

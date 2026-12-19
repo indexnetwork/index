@@ -1,3 +1,4 @@
+import { onStewardMessage } from './agent';
 import { env } from './env';
 import { setLastEventId, type Registration } from './registrations';
 import { onJoinRequested } from './workflows/door';
@@ -44,6 +45,7 @@ export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {
   'network.member_joined': onWaitlistChanged,
   'network.intent_added': onWaitlistChanged,
   'network.member_left': onMemberLeft,
+  'network.steward_message': onStewardMessage,
   'user.deleted': onUserDeleted,
 };
 

@@ -377,6 +377,17 @@ export class StewardService {
   }
 
   /**
+   * Current members by name, so the steward can tell who an owner means.
+   * Only ids and names: nothing about what anyone does here.
+   * @param actor - From {@link authorize}.
+   * @returns The network's title and its members.
+   */
+  async listMembers(actor: StewardActor): Promise<{ networkTitle: string; members: { userId: string; name: string }[] }> {
+    const members = await this.db.listMemberNames(actor.network.id);
+    return { networkTitle: actor.network.title, members };
+  }
+
+  /**
    * Who an applicant would meet here, without anything happening. Each of the
    * applicant's shareable intents is searched against this network's
    * network-visible intents; the nearest five people per intent are screened

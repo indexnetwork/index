@@ -354,6 +354,7 @@ async function forgetMemberLocked(networkId: string, userId: string): Promise<vo
   const threadIds = [...new Set([notesThreadId(networkId, userId), ...(await threadsOf([resourceId]))])];
   await deleteThreads(threadIds);
   await sweep([resourceId], threadIds);
+  await sql`DELETE FROM steward.pending_questions WHERE network_id = ${networkId} AND member_id = ${userId}`;
 }
 
 /**
