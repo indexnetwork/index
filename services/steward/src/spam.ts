@@ -41,7 +41,8 @@ const SYSTEM = [
  * model call judges the intents. A failed call is never spam.
  */
 export async function spamCheck(applicant: SpamApplicant, signal?: AbortSignal): Promise<SpamVerdict> {
-  if (applicant.shadowbanned) return { spam: true, why: 'Account is shadowbanned' };
+  // Owners read `why`: it never says how the account was flagged.
+  if (applicant.shadowbanned) return { spam: true, why: 'Looked like spam' };
   const bio = applicant.bio?.trim() ?? '';
   if (applicant.accountAgeDays < 1 && !bio && applicant.intents.length === 0) {
     return { spam: true, why: 'Brand-new account with no bio and no intents' };

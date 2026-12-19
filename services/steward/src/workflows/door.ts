@@ -1,5 +1,5 @@
 import { IndexApiError, IndexClient } from '../index-client';
-import { remember } from '../memory';
+import { recordChecked, remember } from '../memory';
 import type { StewardHandler } from '../intake';
 import type { Registration } from '../registrations';
 import { spamCheck } from '../spam';
@@ -16,7 +16,9 @@ function matchesLine(count: number): string {
  * A plain async function rather than a Mastra workflow: the steward's API key
  * and the handler's abort signal would otherwise travel through workflow
  * state, which Mastra persists. Replays are harmless: a request that is no
- * longer pending is left alone.
+ * longer pending is left alone, and a decide someone else got to first is done.
+ * A trial match that fails in any way (timeout, 5xx, network) waitlists with
+ * "No match yet", so no request stays pending.
  */
 export async function door(reg: Registration, applicantId: string, signal: AbortSignal): Promise<void> {
   const client = new IndexClient(reg.networkId, reg.apiKey);
@@ -28,21 +30,25 @@ export async function door(reg: Registration, applicantId: string, signal: Abort
   let line: string;
   /** What the steward keeps: the decision and its reason, never the applicant's words. */
   let how: string;
+  /** When the trial match ran, if it did: the next recheck screens only counterparts linked after it. */
+  let trialCheckedAt: string | undefined;
 
   const verdict = await spamCheck(applicant, signal);
   if (verdict.spam) {
     decision = 'block';
     reason = verdict.why;
-    line = 'Waitlisted someone: looked like spam.';
+    line = 'Kept someone out: looked like spam.';
     how = 'Quietly blocked at the door: looked like spam';
   } else {
     let trial: Awaited<ReturnType<IndexClient['trialMatch']>> | null = null;
     try {
-      trial = await client.trialMatch(applicantId, signal);
+      trial = await client.trialMatch(applicantId, {}, signal);
     } catch (error: unknown) {
       if (signal.aborted) throw error;
-      if (!(error instanceof IndexApiError && error.status === 503)) throw error;
+      // Fail closed: no trial, no match. The waitlist rechecks them later.
+      console.error('[steward] trial match failed at the door; waitlisting', { networkId: reg.networkId, error: error instanceof Error ? error.message : String(error) });
     }
+    trialCheckedAt = trial?.checkedAt;
     const count = trial?.matches.length ?? 0;
     if (count > 0) {
       decision = 'admit';
@@ -63,7 +69,17 @@ export async function door(reg: Registration, applicantId: string, signal: Abort
   }
 
   if (signal.aborted) return;
-  await client.decide(applicantId, decision, reason, signal);
+  // Decided meanwhile (by an owner, or a recheck running the door): leave it.
+  if (!(await client.joinRequests('pending', signal)).some((request) => request.userId === applicantId)) return;
+  if (signal.aborted) return;
+  try {
+    await client.decide(applicantId, decision, reason, signal);
+  } catch (error: unknown) {
+    if (error instanceof IndexApiError && error.status === 409) return; // already decided: done
+    throw error;
+  }
+  if (signal.aborted) return;
+  if (trialCheckedAt) await recordChecked(reg.networkId, applicantId, trialCheckedAt, signal);
   if (signal.aborted) return;
   await remember(reg.networkId, applicantId, `Door: ${decision}. ${how}.`, { facts: { joined: decision === 'admit', how }, signal });
   if (signal.aborted) return;

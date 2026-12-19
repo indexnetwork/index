@@ -161,6 +161,34 @@ function withResourceLock<T>(resourceId: string, work: () => Promise<T>): Promis
 }
 
 /**
+ * When an applicant was last trial-matched here (ISO), the next recheck's
+ * `since`: a recheck screens only counterparts it has not screened before.
+ * Undefined when never checked.
+ */
+export async function lastCheckedAt(networkId: string, userId: string): Promise<string | undefined> {
+  const [row] = await sql<{ at: Date }[]>`
+    SELECT checked_at AS at FROM steward.applicant_checks WHERE network_id = ${networkId} AND user_id = ${userId}
+  `;
+  return row ? new Date(row.at).toISOString() : undefined;
+}
+
+/**
+ * Record that an applicant was trial-matched as of `at` (the API's `checkedAt`).
+ * Never moves back, and writes nothing for a deleted account or once `signal` has aborted.
+ */
+export async function recordChecked(networkId: string, userId: string, at: string, signal?: AbortSignal): Promise<void> {
+  await withResourceLock(memberResourceId(networkId, userId), async () => {
+    if (signal?.aborted) return;
+    await sql`
+      INSERT INTO steward.applicant_checks AS c (network_id, user_id, checked_at)
+      SELECT ${networkId}, ${userId}, ${at}::timestamptz
+      WHERE NOT EXISTS (SELECT 1 FROM steward.forgotten_members WHERE network_id = ${networkId} AND user_id = ${userId})
+      ON CONFLICT (network_id, user_id) DO UPDATE SET checked_at = GREATEST(c.checked_at, EXCLUDED.checked_at)
+    `;
+  });
+}
+
+/**
  * Append a dated note to a member's notes and update their working memory.
  * `note` says what was decided and why, never what the person wrote or did.
  * Nothing is written once `signal` has aborted.
@@ -362,6 +390,7 @@ async function forgetMemberLocked(networkId: string, userId: string): Promise<vo
   await deleteThreads(threadIds);
   await sweep([resourceId], threadIds);
   await sql`DELETE FROM steward.pending_questions WHERE network_id = ${networkId} AND member_id = ${userId}`;
+  await sql`DELETE FROM steward.applicant_checks WHERE network_id = ${networkId} AND user_id = ${userId}`;
 }
 
 /**
@@ -417,6 +446,7 @@ export async function forgetNetwork(networkId: string): Promise<void> {
   const threads = [...threadIds];
   await deleteThreads(threads);
   await sweep(resources, threads, networkId);
+  await sql`DELETE FROM steward.applicant_checks WHERE network_id = ${networkId}`;
 }
 
 /** Wait for memory's background work and close the vector pool, on shutdown. */

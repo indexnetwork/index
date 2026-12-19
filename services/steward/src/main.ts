@@ -8,7 +8,7 @@ import { mastra } from './mastra';
 import { finishPendingNetworkForget, forgetNetworkForPending, queueNetworkForget, startForgetRetries, stopForgetRetries } from './forgets';
 import { closeMemory } from './memory';
 import { startDailySweep, stopDailySweep } from './schedule';
-import { cancelAllRechecks, cancelRecheck } from './workflows/recheck';
+import { cancelAllRechecks, cancelRecheck, scheduleRecheck } from './workflows/recheck';
 import { deleteRegistration, listRegistrations, upsertRegistration, type Registration } from './registrations';
 
 /** Running intakes, one per network. */
@@ -99,6 +99,8 @@ async function handle(req: Request): Promise<Response> {
       await finishPendingNetworkForget(parsed.data.networkId);
       const reg = await upsertRegistration(parsed.data);
       await run(reg);
+      // A backlog waiting when the steward is switched on (or moved to another owner) gets decided.
+      scheduleRecheck(reg.networkId, undefined, { full: true, freshPending: true });
     });
     console.info('[steward] registered', { networkId: parsed.data.networkId });
     return Response.json({ ok: true }, { status: 201 });

@@ -69,6 +69,15 @@ export async function bootstrapDb(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `;
+  // When each applicant was last trial-matched: a recheck screens only counterparts linked since.
+  await sql`
+    CREATE TABLE IF NOT EXISTS steward.applicant_checks (
+      network_id text NOT NULL,
+      user_id text NOT NULL,
+      checked_at timestamptz NOT NULL,
+      PRIMARY KEY (network_id, user_id)
+    )
+  `;
 }
 
 /** Close the pool, on shutdown. */

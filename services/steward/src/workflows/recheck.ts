@@ -1,7 +1,8 @@
-import { IndexApiError, IndexClient } from '../index-client';
-import { remember } from '../memory';
+import { IndexApiError, IndexClient, type TrialMatchResult } from '../index-client';
+import { lastCheckedAt, recordChecked, remember } from '../memory';
 import type { StewardHandler } from '../intake';
 import { getRegistration, type Registration } from '../registrations';
+import { door } from './door';
 
 /** Quiet time after the first join or intent before a network is rechecked. */
 export const RECHECK_DEBOUNCE_MS = 60_000;
@@ -10,14 +11,31 @@ export const RECHECK_RUN_TIMEOUT_MS = 5 * 60_000;
 /** People checked at the same time within one run. */
 const CONCURRENCY = 3;
 
+/** A pending request older than this is run through the door by a recheck: its own door run failed or never came. */
+export const STUCK_PENDING_MS = 5 * 60_000;
+
 /** Per network: what is waiting to be checked, and whether a run is going. */
 interface NetworkState {
   /** Debounce timer, set while a run is waiting to start. */
   timer?: ReturnType<typeof setTimeout>;
   /** Waiting people; `'all'` means every waitlisted person. */
   pending?: Set<string> | 'all';
+  /** People to check against everyone (their own intents changed); `'all'` for a full check of everyone. */
+  full?: Set<string> | 'all';
+  /** Run the door for every pending request, however new (a backlog at enable). */
+  freshPending?: boolean;
   /** The run in progress, if any. */
   running?: AbortController;
+}
+
+/** What one recheck run covers. */
+export interface RecheckScope {
+  /** Only these people; empty means everyone waiting. */
+  applicantIds: string[];
+  /** Who is checked against every counterpart; the rest only against counterparts linked since their last check. */
+  full: Set<string> | 'all';
+  /** Pending requests of any age go through the door, not only those older than {@link STUCK_PENDING_MS}. */
+  freshPending: boolean;
 }
 
 const states = new Map<string, NetworkState>();
@@ -35,20 +53,29 @@ function alreadyActedOn(error: unknown): boolean {
 
 /**
  * Check waitlisted people against the network again; let in anyone who would
- * now match someone. `applicantIds` limits the check to those people; an empty
- * list checks everyone waitlisted. Blocked people are never considered. Safe to
- * repeat: someone already let in is left alone.
+ * now match someone. Each person is screened only against counterparts linked
+ * since their last check, unless `scope.full` names them (or is `'all'`).
+ * Pending requests older than {@link STUCK_PENDING_MS} (any age with
+ * `scope.freshPending`) go through the door, so none stays stuck. Blocked
+ * people are never considered. Safe to repeat: someone already let in is left alone.
  */
-export async function recheckWorkflow(reg: Registration, applicantIds: string[], signal: AbortSignal): Promise<void> {
+export async function recheckWorkflow(reg: Registration, scope: RecheckScope, signal: AbortSignal): Promise<void> {
   const client = new IndexClient(reg.networkId, reg.apiKey);
-  const only = applicantIds.length > 0 ? new Set(applicantIds) : null;
-  const people = (await client.waitlist(signal)).filter((person) => person.status === 'waitlisted' && (!only || only.has(person.userId)));
+  const only = scope.applicantIds.length > 0 ? new Set(scope.applicantIds) : null;
+  const now = Date.now();
+  const requests = (await client.joinRequests(undefined, signal)).filter((person) => !only || only.has(person.userId));
+  const stuck = requests.filter((person) => person.status === 'pending'
+    && (scope.freshPending || now - new Date(person.createdAt).getTime() >= STUCK_PENDING_MS));
+  const waiting = requests.filter((person) => person.status === 'waitlisted');
 
-  const queue = [...people];
+  const queue: Array<() => Promise<void>> = [
+    ...stuck.map((person) => () => door(reg, person.userId, signal)),
+    ...waiting.map((person) => () => recheckOne(reg, client, person.userId, scope.full === 'all' || scope.full.has(person.userId), signal)),
+  ];
   const worker = async (): Promise<void> => {
-    for (let person = queue.shift(); person && !signal.aborted; person = queue.shift()) {
+    for (let job = queue.shift(); job && !signal.aborted; job = queue.shift()) {
       try {
-        await recheckOne(reg, client, person.userId, signal);
+        await job();
       } catch (error: unknown) {
         if (signal.aborted) return;
         console.error('[steward] recheck of one person failed', { networkId: reg.networkId, error: error instanceof Error ? error.message : String(error) });
@@ -58,15 +85,20 @@ export async function recheckWorkflow(reg: Registration, applicantIds: string[],
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
 }
 
-async function recheckOne(reg: Registration, client: IndexClient, userId: string, signal: AbortSignal): Promise<void> {
-  let matches: number;
+async function recheckOne(reg: Registration, client: IndexClient, userId: string, full: boolean, signal: AbortSignal): Promise<void> {
+  const since = full ? undefined : await lastCheckedAt(reg.networkId, userId);
+  let trial: TrialMatchResult;
   try {
-    matches = (await client.trialMatch(userId, signal)).matches.length;
+    trial = await client.trialMatch(userId, since ? { since } : {}, signal);
   } catch (error: unknown) {
     if (error instanceof IndexApiError && error.status === 503) return; // matching unavailable: skip this person this run
     throw error;
   }
-  if (matches === 0 || signal.aborted) return;
+  if (signal.aborted) return;
+  if (trial.matches.length === 0) {
+    await recordChecked(reg.networkId, userId, trial.checkedAt, signal);
+    return;
+  }
 
   try {
     await client.decide(userId, 'admit', 'A match arrived', signal);
@@ -74,6 +106,8 @@ async function recheckOne(reg: Registration, client: IndexClient, userId: string
     if (alreadyActedOn(error)) return; // someone else got there first
     throw error;
   }
+  if (signal.aborted) return;
+  await recordChecked(reg.networkId, userId, trial.checkedAt, signal);
   if (signal.aborted) return;
   await remember(reg.networkId, userId, 'Rechecked from the waitlist: let in, a match arrived.', {
     facts: { joined: true, how: 'Let in from the waitlist: a match arrived' },
@@ -88,7 +122,11 @@ async function startRun(networkId: string): Promise<void> {
   const state = states.get(networkId);
   if (!state || state.running || !state.pending) return;
   const pending = state.pending;
+  const full = state.full ?? new Set<string>();
+  const freshPending = state.freshPending === true;
   state.pending = undefined;
+  state.full = undefined;
+  state.freshPending = undefined;
   state.timer = undefined;
 
   const reg = await getRegistration(networkId).catch((error: unknown) => {
@@ -103,7 +141,7 @@ async function startRun(networkId: string): Promise<void> {
   state.running = abort;
   const deadline = setTimeout(() => abort.abort(new Error('recheck timed out')), RECHECK_RUN_TIMEOUT_MS);
   try {
-    await recheckWorkflow(reg, pending === 'all' ? [] : [...pending], abort.signal);
+    await recheckWorkflow(reg, { applicantIds: pending === 'all' ? [] : [...pending], full, freshPending }, abort.signal);
   } catch (error: unknown) {
     if (!abort.signal.aborted) console.error('[steward] recheck failed', { networkId, error: error instanceof Error ? error.message : String(error) });
   } finally {
@@ -122,11 +160,20 @@ async function startRun(networkId: string): Promise<void> {
  * the first one share a single run; with `applicantId` only that person is
  * rechecked, unless another call in the window asked for everyone. One run per
  * network at a time: calls that land during a run queue one follow-up.
+ *
+ * Without `full`, a waitlisted person is screened only against counterparts
+ * linked since their last check. A named `applicantId` is always checked in
+ * full (their own intents changed). `full` checks everyone in full (the daily
+ * sweep, a new registration); `freshPending` also runs the door for pending
+ * requests of any age (a backlog when the steward is switched on).
  */
-export function scheduleRecheck(networkId: string, applicantId?: string): void {
+export function scheduleRecheck(networkId: string, applicantId?: string, options: { full?: boolean; freshPending?: boolean } = {}): void {
   const state = stateOf(networkId);
   if (applicantId === undefined || state.pending === 'all') state.pending = 'all';
   else (state.pending instanceof Set ? state.pending : (state.pending = new Set())).add(applicantId);
+  if (options.full || state.full === 'all') state.full = 'all';
+  else if (applicantId !== undefined) (state.full instanceof Set ? state.full : (state.full = new Set())).add(applicantId);
+  if (options.freshPending) state.freshPending = true;
 
   if (state.timer || state.running) return; // a run is already coming, or the follow-up starts when this one ends
   state.timer = setTimeout(() => void startRun(networkId), RECHECK_DEBOUNCE_MS);

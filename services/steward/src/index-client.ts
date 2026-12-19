@@ -24,6 +24,8 @@ export interface JoinRequest {
 export interface TrialMatchResult {
   matches: { reason: string }[];
   intentCount: number;
+  /** ISO time the check started; the next recheck's `since`. */
+  checkedAt: string;
 }
 
 /** One message of the steward chat. */
@@ -50,6 +52,8 @@ export class IndexApiError extends Error {
 
 /** How long one API call may take. */
 const TIMEOUT_MS = 30_000;
+/** How long a trial match may take: longer than the API's own 20s screening budget. */
+const TRIAL_MATCH_TIMEOUT_MS = 45_000;
 
 /**
  * The Index API as one network's steward sees it: its own key, its own
@@ -76,9 +80,12 @@ export class IndexClient {
     return this.call('GET', '/members', undefined, signal);
   }
 
-  /** Who an applicant would meet here. Persists nothing. */
-  trialMatch(userId: string, signal?: AbortSignal): Promise<TrialMatchResult> {
-    return this.call('POST', '/trial-match', { userId }, signal);
+  /**
+   * Who an applicant would meet here. Persists nothing. With `since`, only
+   * counterpart intents created or linked into the network after it are screened.
+   */
+  trialMatch(userId: string, options: { since?: string } = {}, signal?: AbortSignal): Promise<TrialMatchResult> {
+    return this.call('POST', '/trial-match', options.since ? { userId, since: options.since } : { userId }, signal, TRIAL_MATCH_TIMEOUT_MS);
   }
 
   /** Admit, waitlist or block an applicant. */
@@ -108,7 +115,7 @@ export class IndexClient {
     return this.call('POST', '/chat', metadata === undefined ? { text } : { text, metadata }, signal);
   }
 
-  private async call<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  private async call<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal, timeoutMs = TIMEOUT_MS): Promise<T> {
     const url = `${env.INDEX_API_URL}/networks/${encodeURIComponent(this.networkId)}/steward${path}`;
     const response = await fetch(url, {
       method,
@@ -117,7 +124,7 @@ export class IndexClient {
         ...(body !== undefined && { 'content-type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
       const detail = await response.json().then((j) => { const e = (j as { error?: unknown } | null)?.error; return typeof e === 'string' ? e : ''; }, () => '');
