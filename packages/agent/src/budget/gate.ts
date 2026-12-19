@@ -5,9 +5,9 @@ import { z } from "zod";
 
 import type { NegotiateHook } from "../host.ts";
 import type { Model } from "../model.ts";
-import type { NegotiateInput, NegotiationAction } from "../types.ts";
+import type { NegotiateInput, NegotiateResult, NegotiationAction } from "../types.ts";
 
-import { FLOOR, pace, verdictFor, type Pace, type Verdict } from "./pace.ts";
+import { FLOOR, inboxFull, pace, verdictFor, type Pace, type Verdict } from "./pace.ts";
 
 // Mastra reports usage to PostHog unless told not to, and reads it at send
 // time. Index decides what leaves its servers, so it is off unless the host set it.
@@ -188,6 +188,20 @@ export function isPaidTurn(_input: NegotiateInput, action: string): boolean {
   return action === "accept";
 }
 
+/**
+ * A proposal, if accepted, lands one more introduction on its owner. While
+ * their own inbox is full it waits, so a flooded owner's agent stops
+ * refilling it. A budget that cannot be read never holds a turn.
+ *
+ * @returns The hold, or null when the turn goes ahead.
+ */
+async function heldProposal(input: NegotiateInput, result: NegotiateResult | { held: string }, options: BudgetGateOptions): Promise<{ held: string } | null> {
+  if (!("turn" in result) || result.turn.action !== "propose") return null;
+  const budget = await options.readBudget(input.user.id).catch(() => null);
+  const full = budget ? inboxFull(budget) : null;
+  return full ? { held: full } : null;
+}
+
 /** @returns The decline that passes on a pair not worth paying for. It names no budget: the counterpart's agent reads it. */
 function passMessage(input: NegotiateInput): string {
   const name = input.user.name ?? "my principal";
@@ -207,6 +221,8 @@ export function createBudgetGate(options: BudgetGateOptions, inner?: NegotiateHo
   const log = options.log ?? (() => {});
   return async (input, next) => {
     const result = inner ? await inner(input, next) : await next();
+    const full = await heldProposal(input, result, options);
+    if (full) return full;
     if (!("turn" in result) || !isPaidTurn(input, result.turn.action)) return result;
     const verdict = await decide(input, result.turn.message);
     log(`  spend ${verdict.kind} on ${input.opportunity.id}: ${verdict.reason}`);
@@ -271,6 +287,8 @@ export function createBudgetPlanner(options: BudgetGateOptions, inner?: Negotiat
 
   const hook: NegotiateHook = async (input, next) => {
     const result = inner ? await inner(input, next) : await next();
+    const full = await heldProposal(input, result, options);
+    if (full) return full;
     if (!("turn" in result) || !isPaidTurn(input, result.turn.action)) return result;
     const canDecline = (input.opportunity.actions ?? ["decline"]).includes("decline");
     let judged: { value: number; reason: string };

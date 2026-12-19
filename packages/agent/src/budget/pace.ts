@@ -41,6 +41,19 @@ export type Pace =
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 /**
+ * The owner's own inbox, never anyone else's: while they are more than
+ * {@link INBOX_DAYS} days of reviews behind, nothing new should reach them.
+ *
+ * @param budget - The owner's budget as Index reports it.
+ * @returns Why new introductions wait, or null when the owner is keeping up.
+ */
+export function inboxFull(budget: AgentBudget): string | null {
+  if (!budget.enabled || budget.waiting === undefined) return null;
+  if (budget.waiting <= INBOX_DAYS * Math.max(1, budget.reviewsPerDay ?? 1)) return null;
+  return `${budget.waiting} introductions are already waiting on the owner; new ones wait until they catch up.`;
+}
+
+/**
  * @param budget - The owner's budget as Index reports it.
  * @param intentId - The intent this accept stands on.
  * @param now - The clock.
@@ -48,10 +61,8 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
  */
 export function pace(budget: AgentBudget, intentId: string, now: Date): Pace {
   if (!budget.enabled) return { kind: "free" };
-  // The owner's own inbox, never anyone else's: new introductions wait while they are behind.
-  if (budget.waiting !== undefined && budget.waiting > INBOX_DAYS * Math.max(1, budget.reviewsPerDay ?? 1)) {
-    return { kind: "defer", reason: `${budget.waiting} introductions are already waiting on the owner; new ones wait until they catch up.` };
-  }
+  const full = inboxFull(budget);
+  if (full) return { kind: "defer", reason: full };
   const cost = budget.acceptCents;
   const remaining = budget.monthlyCents - budget.spentCents;
   if (remaining < cost) return { kind: "defer", reason: `This month's budget is spent; it renews ${budget.periodEnd.slice(0, 10)}.` };
