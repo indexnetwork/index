@@ -22,13 +22,10 @@ export const inviteRequestApprovedTemplate = (
 
   return {
     subject: `You're in ${subjectName}`,
-    html: `<div style="font-family: Arial, sans-serif;">
-  <p>Your invite to <strong>${safeNetwork}</strong> came through.</p>
-  <p>Your agent can now look for people among its members. Tell it who you want to meet and it starts right away.</p>
-  <p><a href="${safeUrl}">Open Index</a></p>
-  <div style="margin-top: 20px; text-align: center;">
-    <img src="https://index.network/logo.png" alt="Index" style="height: 24px; opacity: 0.5;" />
-  </div>
+    html: `<div style="font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; line-height: 1.7; color: #111; max-width: 560px;">
+  <p>Your invite to <b>${safeNetwork}</b> came through.</p>
+  <p style="color: #333;">Your agent can now look for people among its members. Tell it who you want to meet and it starts right away.</p>
+  <p><a href="${safeUrl}" style="color: #111;">Open Index ›</a></p>
 </div>`,
     text: `Your invite to ${p.networkName} came through.
 
