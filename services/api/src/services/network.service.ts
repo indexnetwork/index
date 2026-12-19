@@ -54,6 +54,11 @@ function standingShown(standing: 'member' | 'pending' | 'declined' | 'none'): In
   return standing === 'declined' ? 'pending' : standing;
 }
 
+/** The part of a network's invite card a join page shows. */
+function inviteCardShown(card: { id: string; title: string; key: string | null; imageUrl: string | null }): NonNullable<IndexEarlyAccess['network']> {
+  return { id: card.id, title: card.title, key: card.key ?? null, imageUrl: card.imageUrl ?? null };
+}
+
 /** Asked for an invite where none can be asked for. */
 export class InviteRequestsClosedError extends Error {
   constructor() {
@@ -366,21 +371,25 @@ export class NetworkService {
   }
 
   /**
-   * Index Early as someone without an invitation sees it: the network to ask,
-   * and where their request stands. Index Early is invite-only, so signing in
-   * no longer joins it; a person asks, and its owners let them in.
+   * The network someone in no network is held at, and where they stand with it.
+   * A network they already asked to join (by its link or a request) comes first,
+   * so they wait on that one. Otherwise it is Index Early, which is invite-only:
+   * a person asks, and its owners let them in.
    *
    * @param userId - Who is asking.
-   * @returns `network: null` when there is nothing to ask for (Index Early is
-   *   not configured, or is not taking requests) and the person is not in it.
+   * @returns `network: null` when there is nothing to wait on or ask for (Index
+   *   Early is not configured, or is not taking requests) and the person is not in it.
    */
   async getIndexEarlyAccess(userId: string): Promise<IndexEarlyAccess> {
     const networkId = indexEarlyNetworkId();
     const card = networkId ? await this.adapter.getNetworkInviteCard(networkId) : null;
-    if (!card) return { network: null, status: 'none' };
-    const status = standingShown(await this.adapter.getJoinStanding(card.id, userId));
-    if (status !== 'member' && !takesInviteRequests(card.id, card.permissions)) return { network: null, status: 'none' };
-    return { network: { id: card.id, title: card.title, key: card.key ?? null, imageUrl: card.imageUrl ?? null }, status };
+    const status = card ? standingShown(await this.adapter.getJoinStanding(card.id, userId)) : 'none';
+    const takes = !!card && takesInviteRequests(card.id, card.permissions);
+    if (card && (status === 'member' || (status === 'pending' && takes))) return { network: inviteCardShown(card), status };
+    const waiting = await this.adapter.getWaitingNetworkCard(userId);
+    if (waiting) return { network: inviteCardShown(waiting), status: 'pending' };
+    if (!card || !takes) return { network: null, status: 'none' };
+    return { network: inviteCardShown(card), status };
   }
 
   /**
@@ -435,14 +444,14 @@ export class NetworkService {
   }
 
   /**
-   * Someone who asked for an invite hears nothing until an owner decides, so
-   * the approval reaches them by email. Only for a network that takes
-   * requests: a link joiner is told on the invite page. Never fails the review.
+   * Someone waiting to be let in (by a request or an invitation link) hears
+   * nothing until an owner decides, so the approval reaches them by email.
+   * Never fails the review.
    */
   private async emailApprovedInviteRequest(networkId: string, userId: string): Promise<void> {
     try {
       const card = await this.adapter.getNetworkInviteCard(networkId);
-      if (!card || !takesInviteRequests(card.id, card.permissions)) return;
+      if (!card) return;
       const user = await userDatabaseAdapter.findById(userId);
       if (!user?.email || user.deletedAt) return;
       const homeUrl = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');

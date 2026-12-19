@@ -46,6 +46,33 @@
 .invite-actions .site-p { margin: 0; }
 .invite-actions .site-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* Waiting to be let in: one line in a plain card, and a dot that breathes. Still under reduced motion. */
+.invite-waiting {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line, rgba(0, 0, 0, .12));
+  border-radius: 8px;
+}
+.invite-waiting-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--flow-accent, #ff8a00);
+  animation: invite-waiting-breathe 2s ease-in-out infinite;
+}
+.invite-waiting-body { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink); }
+.invite-waiting .invite-waiting-dot { transform: translateY(-1px); }
+@keyframes invite-waiting-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .invite-waiting-dot { animation: none; }
+}
+
 /* ---------- what's going on inside ---------- */
 .invite-stats {
   margin: 0;

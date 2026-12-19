@@ -26,7 +26,7 @@ vi.mock("@/services/networks", () => ({
 import NetworkGate, { useHeldAtRequest } from "./NetworkGate";
 
 const at = (path = "/") => render(<MemoryRouter initialEntries={[path]}><NetworkGate><p>the app</p></NetworkGate></MemoryRouter>);
-const ASK = "request to join Index Early Birds →";
+const ASK = "join Index Early Birds →";
 
 describe("the gate for someone in no network", () => {
   beforeEach(() => {
@@ -43,7 +43,7 @@ describe("the gate for someone in no network", () => {
   it("shows the request in place of the app, and the wait once it is sent", async () => {
     at();
     fireEvent.click(await screen.findByRole("button", { name: ASK }));
-    expect(await screen.findByRole("button", { name: "request sent ✓" })).toBeTruthy();
+    expect(await screen.findByText(/evaluating whether their users/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: ASK })).toBeNull();
     expect(screen.queryByText("the app")).toBeNull();
   });
@@ -51,7 +51,7 @@ describe("the gate for someone in no network", () => {
   it("sends the request by itself for someone who asked on the network's page before signing up", async () => {
     localStorage.setItem("index.afterFirstRun", JSON.stringify({ path: "/index-early-birds?request=1", at: Date.now() }));
     at("/onboarding");
-    expect(await screen.findByRole("button", { name: "request sent ✓" })).toBeTruthy();
+    expect(await screen.findByText(/evaluating whether their users/)).toBeTruthy();
     expect(api.requestIndexEarlyInvite).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("index.afterFirstRun")).toBeNull();
   });
@@ -66,7 +66,7 @@ describe("the gate for someone in no network", () => {
   it("keeps showing the wait on a later visit", async () => {
     api.getIndexEarlyAccess.mockResolvedValue({ network: EARLY, status: "pending" });
     at("/i/new");
-    expect(await screen.findByRole("button", { name: "request sent ✓" })).toBeTruthy();
+    expect(await screen.findByText(/evaluating whether their users/)).toBeTruthy();
     expect(screen.queryByText("the app")).toBeNull();
   });
 
