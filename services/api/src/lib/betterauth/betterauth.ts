@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink, bearer, jwt, deviceAuthorization, mcp } from "better-auth/plugins";
 import { apiKey } from "@better-auth/api-key";
 
@@ -76,30 +76,6 @@ export interface AuthDeps {
   onEdgeCitySignIn?: (userId: string) => Promise<void>;
   /** Runs after every successful Bonfires sign-in (e.g. network auto-join). */
   onBonfiresSignIn?: (userId: string) => Promise<void>;
-  /**
-   * Runs after an Index session is created (web, Mac, Hermes). Not Edge City or Bonfires.
-   * `callbackURL` is the app URL the sign-in flow returns to, when the flow
-   * carries one — it tells the handler which page the user signed in from.
-   */
-  onIndexSignIn?: (userId: string, callbackURL?: string) => Promise<void>;
-}
-
-/**
- * The app URL a sign-in flow returns to. Email sign-in/up carries it in the
- * body, magic-link verify in the query, and a social OAuth callback inside the
- * stored state. Undefined for flows without one (e.g. device authorization).
- */
-async function resolveSignInCallbackURL(context?: { body?: unknown; query?: unknown } | null): Promise<string | undefined> {
-  const fromRequest = readCallbackURL(context?.body) ?? readCallbackURL(context?.query);
-  if (fromRequest) return fromRequest;
-  const oauthState = await getOAuthState().catch(() => null);
-  return oauthState?.callbackURL;
-}
-
-function readCallbackURL(source: unknown): string | undefined {
-  if (!source || typeof source !== "object") return undefined;
-  const value = (source as { callbackURL?: unknown }).callbackURL;
-  return typeof value === "string" && value ? value : undefined;
 }
 
 /**
@@ -111,7 +87,7 @@ function readCallbackURL(source: unknown): string | undefined {
  * REVIEWER_EMAIL — everyone else uses magic link or social OAuth.
  */
 export function createAuth(deps: AuthDeps) {
-  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn, onIndexSignIn } = deps;
+  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn } = deps;
 
   return betterAuth({
     baseURL: API_URL,
@@ -146,16 +122,6 @@ export function createAuth(deps: AuthDeps) {
       enabled: false,
     },
     emailAndPassword: { enabled: emailPasswordEnabled },
-    databaseHooks: {
-      session: {
-        create: {
-          after: async (session, context) => {
-            if (!onIndexSignIn || context?.path === "/sign-in/edge-city" || context?.path === "/sign-in/bonfires") return;
-            await onIndexSignIn(session.userId, await resolveSignInCallbackURL(context));
-          },
-        },
-      },
-    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // A bound email link is spent only by the browser that asked for it,

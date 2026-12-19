@@ -826,12 +826,12 @@ export class IntentDatabaseAdapter {
    *
    * @param _intentId - The searching intent. Kept so callers stay stable.
    * @param candidateIntentIds - Candidate intent ids from vector retrieval.
-   * @returns One row per candidate, with its statement and owner.
+   * @returns One row per candidate, with its statement, owner, and whether that owner has joined Index.
    */
   async listCounterpartyCandidates(
     _intentId: string,
     candidateIntentIds: string[],
-  ): Promise<{ id: string; userId: string; name: string; bio: string | null; location: string | null; statement: string }[]> {
+  ): Promise<{ id: string; userId: string; name: string; bio: string | null; location: string | null; statement: string; joined: boolean }[]> {
     if (candidateIntentIds.length === 0) return [];
 
     return db.select({
@@ -841,6 +841,7 @@ export class IntentDatabaseAdapter {
       bio: schema.users.intro,
       location: schema.users.location,
       statement: schema.intents.payload,
+      joined: schema.users.emailVerified,
     })
       .from(schema.intents)
       .innerJoin(schema.users, eq(schema.users.id, schema.intents.userId))

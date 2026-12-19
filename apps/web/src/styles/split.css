@@ -166,15 +166,13 @@
 .sv-pact { flex: none; display: flex; align-items: center; gap: 8px; }
 .sv-pact .sv-btn { display: inline-flex; align-items: center; }
 .sv-ph > .sv-pid:last-child { padding-bottom: 18px; }
-/* your own profile's agent analytics: four tiles in a ruled row */
-.sv-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--sv-ink); background: var(--sv-ink); }
-.sv-stat { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 8px 10px; background: var(--sv-paper); }
-.sv-stat b { font: 600 16px var(--sv-sans); }
-.sv-stat span { font: 400 11px var(--sv-mono); color: var(--sv-ink2); }
+/* your own profile's one stat: home's face strip, set inside the profile body */
+.sv a.sv-peer-strip { padding: 12px 0; border-top: 1px solid var(--sv-line); color: var(--sv-ink); text-decoration: none; }
+.sv a.sv-peer-strip:hover { background: none; }
+.sv a.sv-peer-strip:focus-visible { outline: 2px solid var(--sv-ink); outline-offset: 2px; }
 @media (max-width: 720px) {
   .sv-pid:has(.sv-pact) { flex-wrap: wrap; }
   .sv-pid .sv-pact { width: 100%; padding-left: 62px; }
-  .sv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .sv-pn { font: 600 20px var(--sv-sans); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-pn a { text-decoration: none; }

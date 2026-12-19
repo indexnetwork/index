@@ -2001,7 +2001,12 @@ def prepare_intent(body: dict[str, Any] | None = Body(default=None)) -> dict[str
     if not payload_text:
         return {"success": False, "error": "Say what you're looking for first."}
     answers = body.get("answers") if isinstance(body.get("answers"), list) else []
-    return tools._api_request("POST", "/intents/prepare", {"payload": payload_text, "answers": answers})
+    request: dict[str, Any] = {"payload": payload_text, "answers": answers}
+    # Follow-up answers go in as a second pass, as Index Web sends them.
+    turn = body.get("turn")
+    if isinstance(turn, int) and not isinstance(turn, bool) and 1 <= turn <= 2:
+        request["turn"] = turn
+    return tools._api_request("POST", "/intents/prepare", request)
 
 
 @full_router.post("/intents")

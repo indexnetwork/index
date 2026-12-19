@@ -11,8 +11,9 @@ export class HandleController {
    * GET /handles/:handle — whose page a root link opens.
    *
    * @returns `{ kind: 'user', id }`, or `{ kind: 'network', id, title,
-   *   imageUrl, joinPolicy }` (the title is shown even for invite-only
-   *   networks; nothing else about them is), or 404.
+   *   imageUrl, joinPolicy, takesRequests }` (the title is shown even for
+   *   invite-only networks, with whether one can be asked for an invite;
+   *   nothing else about them is), or 404.
    */
   @Get('/:handle')
   async resolve(_req: Request, _user: unknown, params: { handle: string }) {

@@ -155,6 +155,39 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
   return scroll ? <div className="invite-scroll">{page}</div> : page;
 }
 
+/**
+ * Asking to join an invite-only network that takes requests, the same on the
+ * network's own page and on the page someone in no network gets in place of
+ * the app. Once sent, the button stays where it was and says so.
+ */
+export function RequestToJoin({ title, sent, requesting, failed, onRequest }: {
+  title: string;
+  /** A request is on file and waiting for approval. */
+  sent: boolean;
+  requesting: boolean;
+  failed: boolean;
+  onRequest: () => void;
+}) {
+  return (
+    <div className="invite-way">
+      {sent ? (
+        <button type="button" className="site-btn site-btn--secondary site-btn--block" disabled>request sent ✓</button>
+      ) : (
+        <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={onRequest}>
+          {requesting ? "sending…" : `request to join ${title} →`}
+        </button>
+      )}
+      <p className="invite-hint" role="status">
+        {sent
+          ? "your request is in. we'll let you know by email as soon as you're in."
+          : failed
+            ? "couldn't send your request right now. try again in a moment."
+            : "invite-only. we'll let you know by email. have an invitation link? open that link instead and you're in right away."}
+      </p>
+    </div>
+  );
+}
+
 /** What a network is, in its own words when it has some. */
 export function networkLede(prompt?: string | null): string {
   return prompt?.trim() || "a network where your agent finds the people you're looking for, and introduces you only when it's mutual.";

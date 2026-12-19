@@ -6,8 +6,7 @@ import { sendVerificationEmail } from '../email/verification.handler';
 import { sendMagicLinkEmail } from '../email/magic-link.handler';
 import { isRedisConfigured } from '../redis-env';
 
-import { createAuth, WEB_APP_URL, type AuthSecondaryStorage } from './betterauth';
-import { isInviteLanding } from './invite-landing';
+import { createAuth, type AuthSecondaryStorage } from './betterauth';
 
 const authDb = new AuthDatabaseAdapter();
 
@@ -40,7 +39,6 @@ const secondaryStorage: AuthSecondaryStorage | undefined = isRedisConfigured()
 
 const edgeCityNetworkId = process.env.EDGE_CITY_NETWORK_ID;
 const bonfiresNetworkId = process.env.BONFIRES_NETWORK_ID?.trim();
-const indexEarlyNetworkId = process.env.INDEX_EARLY_NETWORK_ID?.trim();
 const networkDb = new ChatDatabaseAdapter();
 
 export const auth = createAuth({
@@ -58,19 +56,6 @@ export const auth = createAuth({
   onBonfiresSignIn: bonfiresNetworkId
     ? async (userId) => {
         await networkDb.addMemberToNetwork(bonfiresNetworkId, userId, 'member');
-      }
-    : undefined,
-  onIndexSignIn: indexEarlyNetworkId
-    ? async (userId, callbackURL) => {
-        // Index Early is for people who arrive at Index on their own. A
-        // sign-in on an invite landing, or an existing tie to another network
-        // (invited by link or email earlier), keeps them out of it.
-        if (isInviteLanding(callbackURL, WEB_APP_URL)) return;
-        const invited = await networkDb
-          .hasNetworkTieOutside(userId, indexEarlyNetworkId)
-          .catch(() => true);
-        if (invited) return;
-        await networkDb.addMemberToNetwork(indexEarlyNetworkId, userId, 'member').catch(() => {});
       }
     : undefined,
 });

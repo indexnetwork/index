@@ -1,6 +1,6 @@
 import type { Counterparty, CounterpartyPick, Index } from "@indexnetwork/client";
 
-import { BRIEF_LIMIT, BRIEF_PROMPT, DECISIONS, principalFacts, principalOnly, recordBrief, screens } from "./brief.ts";
+import { BRIEF_LIMIT, BRIEF_PROMPT, DECISIONS, principalFacts, principalOnly, recordBrief, screens, type Screen } from "./brief.ts";
 import { run } from "./loop.ts";
 import { tool, type Tool } from "./tool.ts";
 import type { ConversationEntry, Decision, Intent, Opportunity, WakeAction, WakeInput, WakeResult } from "./types.ts";
@@ -134,13 +134,14 @@ export function unansweredPrincipalMessage(conversation: ConversationEntry[]): {
  * a negotiation with this one. A negotiation on some other pair does not
  * count. A person holding several matching intents keeps one seat, at their
  * strongest. Discovery that is not a since-catch-up tops an intent up to
- * {@link MIN_NEGOTIATIONS} with the strongest candidates the screen skipped.
+ * {@link MIN_NEGOTIATIONS} with the strongest candidates the screen skipped,
+ * never with one it found to be the owner's own duplicate account.
  *
  * @param client - Index for this owner.
  * @param intent - The intent to open from.
  * @param queries - Each direction to discover separately.
  * @param since - When set, only people whose intent arrived after this ISO time.
- * @param keep - When set, only the people it keeps are opened.
+ * @param keep - When set, only the people it reaches are opened; a skip may be let back in, a duplicate never.
  * @returns How many distinct people were found, how many were picked, and the opportunities opened.
  */
 export async function reach(
@@ -148,7 +149,7 @@ export async function reach(
   intent: Intent,
   queries: string[],
   since?: string,
-  keep?: (candidate: Counterparty) => Promise<boolean>,
+  keep?: (candidate: Counterparty) => Promise<Screen>,
 ): Promise<{ found: number; picked: number; opened: string[] }> {
   // Each angle asks for as many as one call may open, so a single query is
   // never the reason only a handful are reached.
@@ -166,16 +167,16 @@ export async function reach(
     .filter((counterparty) => !started.has(counterparty.intentId))
     .sort((left, right) => right.score - left.score)
     .slice(0, OPEN_LIMIT);
-  const kept = keep ? await Promise.all(ranked.map(keep)) : ranked.map(() => true);
+  const screened: Screen[] = keep ? await Promise.all(ranked.map(keep)) : ranked.map(() => "reach");
   // Ranked is strongest first, so the skipped ones let back in are the strongest skipped.
-  let shortfall = since ? 0 : MIN_NEGOTIATIONS - negotiations.length - kept.filter(Boolean).length;
+  let shortfall = since ? 0 : MIN_NEGOTIATIONS - negotiations.length - screened.filter((screen) => screen === "reach").length;
   for (let i = 0; i < ranked.length && shortfall > 0; i++) {
-    if (kept[i]) continue;
-    kept[i] = true;
+    if (screened[i] !== "skip") continue;
+    screened[i] = "reach";
     shortfall--;
   }
   const picks: CounterpartyPick[] = ranked
-    .filter((_, i) => kept[i])
+    .filter((_, i) => screened[i] === "reach")
     .map((counterparty) => ({ intentId: counterparty.intentId, networkId: counterparty.networkId }));
   if (!picks.length) return { found: found.size, picked: 0, opened: [] };
 

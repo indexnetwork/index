@@ -1,0 +1,13 @@
+.peers-title { font: inherit; margin: 0; }
+.peers-search { width: 100%; padding: 8px 10px; border: 1px solid var(--sv-line); background: white; color: var(--sv-ink); font: 400 13px var(--sv-sans); }
+.peers-meta { margin-top: 8px; font-size: 11px; color: var(--ink-2); line-height: 1.5; }
+.peers-row-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
+.peers-back { display: inline-block; margin: 0 20px 16px; font-size: 12px; color: var(--ink-2); }
+.peers-person { display: flex; gap: 14px; align-items: center; padding: 24px 20px; border-bottom: 1px solid var(--wb-hairline); }
+.peers-negotiation { padding: 22px 20px; border-bottom: 1px solid var(--wb-hairline); }
+.peers-negotiation p { font-size: 13px; margin: 10px 0; overflow-wrap: anywhere; }
+.peers-negotiation blockquote { margin: 12px 0; padding-left: 14px; border-left: 2px solid var(--wb-hairline); color: var(--ink-2); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.peers-negotiation button { margin-top: 12px; }
+.peers-exchange { margin-top: 16px; border-top: 1px solid var(--wb-hairline); }
+.peers-turn { padding: 10px 0; }
+.peers-turn p { white-space: pre-wrap; }

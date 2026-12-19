@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@indexnetwork/client": "workspace:*",
+    "@mastra/core": "1.91.0",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "ai": "7.0.141",
     "zod": "4.6.7"

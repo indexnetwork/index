@@ -17,7 +17,7 @@ const RESERVED_KEYS = new Set([
   // Top-level web routes (apps/web/src/routes.tsx) and public folders.
   'connect', 'intents', 'about', 'agents', 'blog', 'chat', 'cli-auth', 'communities', 'download',
   'for-networks', 'found-in-translation',
-  'hermes', 'mcp', 'negotiations', 'networks', 'onboarding', 'opportunities', 'pages',
+  'hermes', 'mcp', 'negotiations', 'networks', 'onboarding', 'opportunities', 'pages', 'peers',
   'protocol', 'setup', 'waitlist', 'site', 'landing', 'logos', 'media', 'fonts',
   'dataroom', 'dataroom-demo', 'dataroom-overview', 'overview', 'roadmap', 'edge-city-metrics',
   '9db20a5fbe',

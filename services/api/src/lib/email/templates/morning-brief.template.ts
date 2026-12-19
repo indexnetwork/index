@@ -9,8 +9,11 @@ export interface MorningBriefParams {
   opening: string;
   /** `org` is named beside them in the subject. */
   waiting: { opportunityId: string; userId: string; name: string; context: string | null; fresh: boolean; org?: string | null }[];
-  /** Waiting on the owner, but with someone they are already connected to. Listed apart; never sent for on their own. */
-  connected?: { userId: string; name: string; context: string | null; hasChat: boolean; noReply: boolean }[];
+  /**
+   * Waiting on the owner, but with someone they already said yes to. `mutual`
+   * when that person said yes too. Listed apart; never sent for on their own.
+   */
+  connected?: { userId: string; name: string; context: string | null; hasChat: boolean; noReply: boolean; mutual: boolean }[];
   /** Question groups not emailed before, each linked to Home with /q/<id>. */
   questions: { text: string; url: string }[];
   appUrl: string;
@@ -65,7 +68,7 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
     context: person.context ? clip(person.context, 90) : null,
     url: person.hasChat ? `${appLink('u', person.userId)}/chat` : appLink('u', person.userId),
     label: person.hasChat ? 'open chat ›' : 'view profile',
-    status: `You're already connected.${person.noReply ? ' Their last message has no reply yet.' : ''}`,
+    status: `${person.mutual ? "You're already connected." : 'You already said yes to them.'}${person.noReply ? ' Their last message has no reply yet.' : ''}`,
   }));
   const questions = p.questions.slice(0, MAX_QUESTIONS);
 
@@ -90,7 +93,7 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
   ${opening ? `<p>${escapeHtml(opening)}</p>` : ''}
   ${waiting.map((person) => `<p style="margin: 0 0 14px;"><a href="${href(person.profile)}" style="color: #111; font-weight: bold; text-decoration: none;">${escapeHtml(person.name)}</a>${person.context ? `<span style="color: #666;">: ${escapeHtml(person.context)}</span>` : ''}<br />${act(person.accept, 'accept')} <span style="color: #ccc;">·</span> ${act(person.pass, 'pass')}</p>`).join('\n  ')}
   ${more ? `<p>${small(p.appUrl, 'and more')}</p>` : ''}
-  ${connected.length ? `<p>From someone you're already connected with:</p>
+  ${connected.length ? `<p>From someone you already said yes to:</p>
   ${connected.map((person) => `<p style="margin: 0 0 14px;"><b>${escapeHtml(person.name)}</b>${person.context ? `<span style="color: #666;">: ${escapeHtml(person.context)}</span>` : ''}<br /><span style="color: #666; font-size: 12px;">${escapeHtml(person.status)}</span> ${act(person.url, escapeHtml(person.label))}</p>`).join('\n  ')}` : ''}
   <p>${p.replyable ? 'Reply to this email to answer me. ' : ''}I'll keep going in the background.<br />Your agent</p>
   <p style="color: #999; font-size: 11px; margin-top: 28px;">I only write when I need you. <a href="${href(offUrl)}" style="color: #999;">Turn off the daily brief</a></p>
@@ -102,7 +105,7 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
     ...(opening ? ['', opening] : []),
     ...waiting.flatMap((person) => ['', `${person.name}${person.context ? `: ${person.context}` : ''}`, `Accept: ${person.accept}`, `Pass: ${person.pass}`]),
     ...(more ? ['', `and more: ${p.appUrl}`] : []),
-    ...(connected.length ? ['', "From someone you're already connected with:", ...connected.flatMap((person) => ['', `${person.name}${person.context ? `: ${person.context}` : ''}`, person.status, `${person.label}: ${person.url}`])] : []),
+    ...(connected.length ? ['', 'From someone you already said yes to:',...connected.flatMap((person) => ['', `${person.name}${person.context ? `: ${person.context}` : ''}`, person.status, `${person.label}: ${person.url}`])] : []),
     '',
     `${p.replyable ? 'Reply to this email to answer me. ' : ''}I'll keep going in the background.`,
     'Your agent',

@@ -8,6 +8,7 @@ import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm/sq
 import { OPENROUTER_EMBEDDING_BASE_URL, OPENROUTER_EMBEDDING_DIMENSIONS, OPENROUTER_EMBEDDING_MODEL } from '../lib/embedding/embedding.config';
 import { embeddingConfigurationFingerprint } from '../lib/embedding/embedding.identity';
 import { traceAppOperation } from '../lib/sentry-performance';
+import { canonicalEmailSql } from '../lib/canonical-email';
 import * as schema from '../schemas/database.schema';
 // ─────────────────────────────────────────────────────────────────────────────
 // Local types (structurally aligned with lib/protocol/interfaces/embedder.interface)
@@ -186,7 +187,7 @@ export class EmbedderAdapter {
     throw new Error(`Unknown collection: ${collection}`);
   }
 
-  /** Search only real intent embeddings of verified owners, with current lifecycle, broadcast and membership eligibility. */
+  /** Search member intent embeddings, including unclaimed ghosts, with current lifecycle, broadcast and membership eligibility. */
   async searchIntentCandidates(embedding: number[], options: IntentSearchOptions): Promise<IntentCandidate[]> {
     options.signal?.throwIfAborted();
     return traceAppOperation({
@@ -209,6 +210,11 @@ export class EmbedderAdapter {
       eq(intents.isPrivate, false),
       ...(filter.excludeUserId ? [ne(intents.userId, filter.excludeUserId)] : []),
       ...(filter.excludeUserId ? [sql`not exists (
+        select 1 from ${schema.users} self_user
+        where self_user.id = ${filter.excludeUserId}
+          and ${canonicalEmailSql(sql`self_user.email`)} = ${canonicalEmailSql(schema.users.email)}
+      )`] : []),
+      ...(filter.excludeUserId ? [sql`not exists (
         select 1 from ${schema.intentExclusions}
         where ${schema.intentExclusions.intentId} = ${intents.id}
           and ${schema.intentExclusions.excludedUserId} = ${filter.excludeUserId}
@@ -222,7 +228,6 @@ export class EmbedderAdapter {
       isNull(intents.archivedAt),
       or(isNull(intents.status), eq(intents.status, 'active')),
       isNull(schema.users.deletedAt),
-      eq(schema.users.emailVerified, true),
       isNull(schema.networkMembers.deletedAt),
       isNull(schema.networks.deletedAt),
       isNotNull(intents.embedding),

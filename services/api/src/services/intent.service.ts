@@ -81,6 +81,8 @@ export interface DiscoveredCounterparty {
   bio: string | null;
   location: string | null;
   statement: string;
+  /** Whether they have joined Index. One who has not is a ghost profile: their intent was written for them, not by them. */
+  joined: boolean;
   networkId: string;
   score: number;
 }
@@ -548,7 +550,9 @@ export class IntentService {
     if (!intent) return { kind: 'not_found' };
     if (intent.archivedAt || (intent.status != null && intent.status !== 'active')) return { kind: 'inactive' };
 
-    const networkScope = await chatDatabaseAdapter.getNetworkIdsForIntent(intentId);
+    // Only networks the searcher still belongs to: a member reaches people,
+    // ghosts included, only where they joined.
+    const networkScope = await chatDatabaseAdapter.getNetworkIdsForIntent(intentId, userId);
     if (networkScope.length === 0) return { kind: 'ok', counterparties: [] };
 
     const limit = input.limit ?? DISCOVER_LIMIT;
@@ -587,6 +591,7 @@ export class IntentService {
           bio: row.bio,
           location: row.location,
           statement: row.statement,
+          joined: row.joined,
           networkId: hit.networkId,
           score: hit.score,
         };

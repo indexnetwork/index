@@ -13,11 +13,19 @@ import { reach, unansweredPrincipalMessage, wake } from "./wake.ts";
 /**
  * Runs before the built-in negotiator on one turn. `next` is that negotiator.
  * Return its result, or a turn or stall of your own. The host submits the turn.
+ * `held` takes no turn and writes nothing: the turn stays this seat's, for a
+ * later run (the budget gate defers an accept it cannot pay for yet).
  */
 export type NegotiateHook = (
   input: NegotiateInput,
   next: () => Promise<NegotiateResult>,
-) => Promise<NegotiateResult>;
+) => Promise<NegotiateResult | { held: string }>;
+
+/** @returns Whether Index refused a turn because the owner's agent budget cannot pay for it. */
+function budgetRefused(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 402 || (error instanceof Error && error.message.includes("budget_exhausted"));
+}
 
 /** What every run needs beyond Index: a model, a clock, a way to be cancelled, and somewhere to report. */
 export interface Runtime {
@@ -728,8 +736,15 @@ export async function runNegotiate(
     .map((row) => row.statement);
   const input: NegotiateInput = { user, intent, brief, opportunity, privateContext, model, now, signal };
   const result = runtime.negotiate ? await runtime.negotiate(input, () => negotiate(input)) : await negotiate(input);
+  if ("held" in result) return result;
   if ("turn" in result) {
-    await client.submitTurn(opportunityId, result.turn);
+    try {
+      await client.submitTurn(opportunityId, result.turn);
+    } catch (error) {
+      // The cap is Index's to enforce; an accept it refused waits for the budget like a deferred one.
+      if (budgetRefused(error)) return { held: "Index refused the accept: the monthly budget cannot cover it." };
+      throw error;
+    }
     return result;
   }
 
