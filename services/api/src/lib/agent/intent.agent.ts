@@ -11,12 +11,13 @@ import { negotiationScope, opportunityFromScope } from '@indexnetwork/client';
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { closeInitiation, encodeActions, expireUnanswered, owedWork, runMorning, runNegotiate, runReport, runWake, type Decide, type Intent, type Model } from '@indexnetwork/agent';
+import { closeInitiation, createBudgetPlanner, encodeActions, expireUnanswered, owedWork, runMorning, runNegotiate, runReport, runWake, type Decide, type BudgetPlanner, type Intent, type Model } from '@indexnetwork/agent';
 
 import { AgentDatabaseAdapter } from '../../adapters/agent.database.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../../adapters/question-groups.database.adapter';
 import { createRedisClient, getRedisClient } from '../../adapters/cache.adapter';
+import { budgetEnabled } from '../../services/agent-budget.service';
 import { intentService } from '../../services/intent.service';
 import { introducerService } from '../../services/introducer.service';
 import { log } from '../log';
@@ -56,7 +57,17 @@ export class IntentAgent {
   private reader?: ReturnType<typeof createRedisClient>;
   private running = false;
 
+  /** Collects each owner's paid turns and spends them best-first each morning, when Index charges for them. */
+  private readonly planner?: BudgetPlanner;
+
   constructor(private readonly model: Model, private readonly decide?: Decide) {
+    if (budgetEnabled()) {
+      this.planner = createBudgetPlanner({
+        model,
+        readBudget: (userId) => new HostedIndex(userId).getBudget(),
+        log: (line) => { logger.verbose(line.trim()); },
+      });
+    }
     this.session = new HostedSession({
       running: () => this.running,
       holdsSeat: (userId) => this.holdsSeat(userId),
@@ -95,11 +106,39 @@ export class IntentAgent {
    */
   async morningWake(userId: string, intent: Intent, since: Date | null): Promise<void> {
     if (!this.running || !await this.holdsSeat(userId)) return;
-    await runMorning(new HostedIndex(userId), intent, {
+    const index = new HostedIndex(userId);
+    await this.spendQueued(userId, index);
+    await runMorning(index, intent, {
       ...this.runtime(),
       ...(since ? { since: since.toISOString() } : {}),
       onNegotiate: (opportunityId) => this.session.run(this.session.negotiate(userId, intent.id, opportunityId)),
     });
+    // An accept the budget deferred left its turn untaken, and nothing else
+    // will move it: a new day's budget is the moment to try it again.
+    if (this.planner) {
+      for (const opportunityId of (await owedWork(index, intent)).negotiate) {
+        if (this.planner.isQueued(userId, opportunityId)) continue;
+        this.session.run(this.session.negotiate(userId, intent.id, opportunityId));
+      }
+    }
+  }
+
+  /**
+   * Spend the owner's queued paid turns, best first, once per morning: the
+   * first intent's morning does it, and the rest find the queue empty.
+   */
+  private async spendQueued(userId: string, index: HostedIndex): Promise<void> {
+    if (!this.planner?.queued(userId)) return;
+    const result = await this.planner.spend(userId, async (opportunityId, turn) => {
+      try {
+        await index.submitTurn(opportunityId, turn);
+        return true;
+      } catch (error) {
+        logger.verbose('Queued turn not taken', { userId, opportunityId, error: error instanceof Error ? error.message : String(error) });
+        return false;
+      }
+    });
+    logger.verbose('Morning spend', { userId, ...result });
   }
 
   /**
@@ -307,6 +346,7 @@ export class IntentAgent {
     return {
       model: this.model,
       ...(this.decide ? { decide: this.decide } : {}),
+      ...(this.planner ? { negotiate: this.planner.hook } : {}),
       signal: this.abort.signal,
       log: (line: string) => { logger.verbose(line.trim()); },
     };

@@ -9,6 +9,7 @@ import { opportunityFromScope } from '@indexnetwork/client';
 
 import { activeIntentLifecycleWhere, and, asc, count, db, desc, eq, inArray, intentNetworks, intents, isNull, logger, negotiations, negotiationTurns, networkMembers, opportunities, or, schema, sql, users } from './database.shared';
 
+import { AgentBudgetDatabaseAdapter, budgetEnabled, HOSTED_AGENT_ID } from './agent-budget.database.adapter';
 import { AgentSessionDatabaseAdapter, type AgentExecution } from './agent-session.database.adapter';
 
 import { applyOpportunityEvent, seedOpportunityLog } from '../lib/opportunity/opportunity.command';
@@ -129,7 +130,9 @@ export interface NegotiationState {
 }
 export type NegotiationRejection = 'not_found' | 'not_a_seat' | 'already_settled' | 'intent_inactive'
   | 'not_your_turn' | 'raced' | 'invalid_turn'
-  | 'counter_is_first' | 'accept_without_offer' | 'propose_over_offer';
+  | 'counter_is_first' | 'accept_without_offer' | 'propose_over_offer'
+  /** The accept would take the caller past their agent's monthly budget. */
+  | 'budget_exhausted';
 export interface NegotiationOpening {
   userA: string;
   userB: string;
@@ -634,6 +637,28 @@ export class NegotiationDatabaseAdapter {
         const state = negotiation ? await this.state(tx, negotiation, true) : null;
         const decision = decide(state);
         if (!decision.ok || !negotiation) return decision;
+        // An agreement costs each side $0.50, from each side's own agent's
+        // budget. A proposal is the commitment to pay if it is accepted, so it
+        // is reserved against the proposer's cap when made; the accept then
+        // charges both, and only the accepting side can be refused at that
+        // point. Charges come before the turn, so a refusal leaves no turn.
+        if (budgetEnabled()) {
+          const callerAgent = execution && 'agentId' in execution ? execution.agentId : HOSTED_AGENT_ID;
+          const callerIsInitiator = negotiation.initiatorUserId === callerUserId;
+          const callerIntent = callerIsInitiator ? negotiation.initiatorIntentId : negotiation.responderIntentId;
+          if (turn.action === 'propose' && decision.outcome !== 'agreed'
+            && !await AgentBudgetDatabaseAdapter.canPropose(tx, callerUserId, callerAgent, opportunityId)) {
+            return { ok: false, rejection: 'budget_exhausted' };
+          }
+          if (decision.outcome === 'agreed' && turn.action === 'accept') {
+            if (!await AgentBudgetDatabaseAdapter.chargeAccept(tx, callerUserId, callerAgent, opportunityId, callerIntent)) {
+              return { ok: false, rejection: 'budget_exhausted' };
+            }
+            const proposer = callerIsInitiator ? negotiation.responderUserId : negotiation.initiatorUserId;
+            const proposerIntent = callerIsInitiator ? negotiation.responderIntentId : negotiation.initiatorIntentId;
+            await AgentBudgetDatabaseAdapter.chargeProposer(tx, proposer, await AgentBudgetDatabaseAdapter.executorOf(tx, proposer), opportunityId, proposerIntent);
+          }
+        }
         await tx.insert(negotiationTurns).values({
           negotiationId: negotiation.id, turnIndex: decision.turnIndex,
           seatUserId: callerUserId, action: turn.action, message: turn.message.trim(),

@@ -48,6 +48,7 @@ const REJECTION_RESPONSES: Record<SubmitTurnRejection, { status: number; error: 
   intent_inactive: { status: 409, error: 'An intent in this negotiation is paused or removed' },
   invalid_turn: { status: 400, error: 'Invalid negotiation action or message' },
   raced: { status: 409, error: 'The other seat moved first; re-read the negotiation' },
+  budget_exhausted: { status: 402, error: "Your agent's monthly budget cannot cover another accept" },
 };
 
 /** How each refusal to resume reads on the wire. */

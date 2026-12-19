@@ -25139,6 +25139,9 @@ class IndexClient {
     const { negotiation } = await this.request("GET", `/opportunities/${encodeURIComponent(id)}/negotiation`);
     return negotiation;
   }
+  async getBudget() {
+    return this.request("GET", this.fence("/agent-budget"));
+  }
   async submitTurn(id, turn) {
     const { negotiation } = await this.request("POST", this.fence(`/opportunities/${encodeURIComponent(id)}/negotiation/turns`), turn);
     return negotiation;
@@ -36937,27 +36940,41 @@ var SKIP_CONFIDENCE = 0.8;
 async function screens(input2, candidate) {
   const { decide } = input2;
   if (!decide)
-    return true;
+    return "reach";
   const said = principalOnly(input2.principalConversation).filter((entry) => entry.kind === "user" || entry.kind === "answer").map((entry) => entry.text);
   const answer = await decide({
     state: {
+      principal_name: input2.user.name ?? null,
       principal_intent: input2.intent.statement,
       principal_profile: principalFacts(input2.user),
       ...said.length ? { principal_said: said } : {},
-      candidate: { seeks: candidate.statement, bio: candidate.bio, location: candidate.location }
+      candidate: {
+        name: candidate.name ?? null,
+        seeks: candidate.statement,
+        bio: candidate.bio,
+        location: candidate.location,
+        ...candidate.joined === undefined ? {} : {
+          has_joined_index: candidate.joined,
+          seeks_written_by: candidate.joined ? "them" : "someone else, from public information about them; they have not confirmed it"
+        }
+      }
     },
-    question: "Should this principal be introduced to this candidate? Reach only if the candidate wants what the principal offers or seeks; skip a clear mismatch.",
+    question: "Should this principal be introduced to this candidate? First ask: is this candidate a duplicate profile of the principal — the same person on another account? If so, choose duplicate. Otherwise reach only if the candidate wants what the principal offers or seeks; skip a clear mismatch.",
     options: {
-      reach: "What the candidate asks for is what this intent offers or seeks, and nothing they state contradicts its requirements. Facts they leave unsaid are unknown.",
-      skip: "The candidate asks for something other than what this intent offers or seeks, or contradicts one of its requirements such as role, domain, stage or location."
+      reach: "A different person from the principal. What the candidate asks for is what this intent offers or seeks, and nothing they state contradicts its requirements. Facts they leave unsaid are unknown.",
+      skip: "A different person from the principal who asks for something other than what this intent offers or seeks, or contradicts one of its requirements such as role, domain, stage or location.",
+      duplicate: "The candidate is the principal themselves on another account: the same name, or the same person described by their bio, seeking what the principal seeks. Two different people who share a first name, field or city are not duplicates."
     },
     ...input2.signal ? { signal: input2.signal } : {}
   }).catch(() => {
     return;
   });
   if (!answer)
-    return true;
-  return (answer.probabilities?.skip ?? (answer.choice === "skip" ? 1 : 0)) < SKIP_CONFIDENCE;
+    return "reach";
+  const probability = (option) => answer.probabilities?.[option] ?? (answer.choice === option ? 1 : 0);
+  if (probability("duplicate") >= SKIP_CONFIDENCE)
+    return "duplicate";
+  return probability("skip") + probability("duplicate") >= SKIP_CONFIDENCE ? "skip" : "reach";
 }
 
 // ../agent/src/negotiate.ts
@@ -37234,15 +37251,15 @@ async function reach(client, intent, queries, since, keep) {
   const negotiations = await client.listIntentNegotiations(intent.id);
   const started = new Set(negotiations.map((negotiation) => negotiation.counterparty.intentId));
   const ranked = [...found.values()].filter((counterparty) => !started.has(counterparty.intentId)).sort((left, right) => right.score - left.score).slice(0, OPEN_LIMIT);
-  const kept = keep ? await Promise.all(ranked.map(keep)) : ranked.map(() => true);
-  let shortfall = since ? 0 : MIN_NEGOTIATIONS - negotiations.length - kept.filter(Boolean).length;
+  const screened = keep ? await Promise.all(ranked.map(keep)) : ranked.map(() => "reach");
+  let shortfall = since ? 0 : MIN_NEGOTIATIONS - negotiations.length - screened.filter((screen) => screen === "reach").length;
   for (let i = 0;i < ranked.length && shortfall > 0; i++) {
-    if (kept[i])
+    if (screened[i] !== "skip")
       continue;
-    kept[i] = true;
+    screened[i] = "reach";
     shortfall--;
   }
-  const picks = ranked.filter((_, i) => kept[i]).map((counterparty) => ({ intentId: counterparty.intentId, networkId: counterparty.networkId }));
+  const picks = ranked.filter((_, i) => screened[i] === "reach").map((counterparty) => ({ intentId: counterparty.intentId, networkId: counterparty.networkId }));
   if (!picks.length)
     return { found: found.size, picked: 0, opened: [] };
   const created = await client.createOpportunities(intent.id, picks);
@@ -37688,6 +37705,10 @@ ${MORNING}` : WAKE_PROMPT,
 }
 
 // ../agent/src/host.ts
+function budgetRefused(error62) {
+  const status = error62?.status;
+  return status === 402 || error62 instanceof Error && error62.message.includes("budget_exhausted");
+}
 var TO_ASK = `
 
 To ask: `;
@@ -38117,8 +38138,16 @@ async function runNegotiate(client, opportunityId, intent, runtime) {
   const privateContext = owned.filter((row) => row.isPrivate && row.id !== intent.id && row.status === "active").map((row) => row.statement);
   const input2 = { user, intent, brief, opportunity, privateContext, model, now: now2, signal };
   const result = runtime.negotiate ? await runtime.negotiate(input2, () => negotiate(input2)) : await negotiate(input2);
+  if ("held" in result)
+    return result;
   if ("turn" in result) {
-    await client.submitTurn(opportunityId, result.turn);
+    try {
+      await client.submitTurn(opportunityId, result.turn);
+    } catch (error62) {
+      if (budgetRefused(error62))
+        return { held: "Index refused the accept: the monthly budget cannot cover it." };
+      throw error62;
+    }
     return result;
   }
   const text2 = result.stall.suggestedAsk ? `${result.stall.reason}${TO_ASK}${result.stall.suggestedAsk}` : result.stall.reason;

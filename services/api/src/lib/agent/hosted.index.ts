@@ -7,7 +7,7 @@
  * have called. The owner is fixed at construction, where the key's identity
  * would otherwise stand.
  */
-import type { ConnectedEvent, ConversationMessage, Counterparty, CounterpartyPick, Index, IntentStatus, IntentSummary, Me, Negotiation, NegotiationAction, NegotiationDetail, PrincipalMessage, UserEvent } from '@indexnetwork/client';
+import type { AgentBudget, ConnectedEvent, ConversationMessage, Counterparty, CounterpartyPick, Index, IntentStatus, IntentSummary, Me, Negotiation, NegotiationAction, NegotiationDetail, PrincipalMessage, UserEvent } from '@indexnetwork/client';
 
 import { ConversationDatabaseAdapter } from '../../adapters/conversation.database.adapter';
 import { readUserEventPage } from '../user-events';
@@ -15,6 +15,7 @@ import { UserDatabaseAdapter } from '../../adapters/user.database.adapter';
 import { ConversationService } from '../../services/conversation.service';
 import { intentService } from '../../services/intent.service';
 import { introducerService } from '../../services/introducer.service';
+import { agentBudgetService, HOSTED_AGENT_ID } from '../../services/agent-budget.service';
 import { negotiationService, type NegotiationDetail as StoredNegotiation, type NegotiationView } from '../../services/negotiation.service';
 import { opportunityService } from '../../services/opportunity.service';
 
@@ -188,6 +189,11 @@ export class HostedIndex implements Index {
     const result = await negotiationService.submitTurn(id, this.userId, turn);
     if ('rejection' in result) throw new Error(result.rejection);
     return toNegotiationDetail(result);
+  }
+
+  /** @returns The hosted seat's budget: the system negotiator's, for this owner. */
+  async getBudget(): Promise<AgentBudget> {
+    return agentBudgetService.status(this.userId, HOSTED_AGENT_ID);
   }
 
   /** @param id - Opportunity id. @returns The negotiation with this seat holding the first turn of a new round. @throws When Index refuses. */
