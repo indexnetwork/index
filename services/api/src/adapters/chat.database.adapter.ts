@@ -1543,6 +1543,11 @@ export class ChatDatabaseAdapter {
           ));
           switchedOffSteward = true;
         }
+        // While the steward is on, link joins must wait for it: approval stays
+        // required. The request is not refused; the web app shows it locked.
+        if (nextPerms.steward?.enabled && nextPerms.requireAdminApproval !== true) {
+          nextPerms.requireAdminApproval = true;
+        }
         updateData.permissions = nextPerms;
       }
       if (data.metadata !== undefined) updateData.metadata = data.metadata;
