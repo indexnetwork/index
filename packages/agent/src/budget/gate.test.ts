@@ -150,6 +150,17 @@ describe("daily ranking", () => {
     expect(sent).toEqual(["decline"]);
   });
 
+  test("a flooded owner's proposals wait; a readable, caught-up inbox lets them out", async () => {
+    const propose: NegotiateResult = { turn: { action: "propose", message: "p" } };
+    const flooded = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => ({ ...BUDGET, waiting: 12, reviewsPerDay: 1 }), now: NOW });
+    expect(await flooded.hook(forCounterpart("a", "Ann"), async () => propose)).toMatchObject({ held: expect.stringContaining("12 introductions") });
+    expect(flooded.queued("u1")).toBe(0);
+    const caughtUp = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => ({ ...BUDGET, waiting: 3, reviewsPerDay: 1 }), now: NOW });
+    expect(await caughtUp.hook(forCounterpart("a", "Ann"), async () => propose)).toBe(propose);
+    const unreadable = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => { throw new Error("down"); }, now: NOW });
+    expect(await unreadable.hook(forCounterpart("a", "Ann"), async () => propose)).toBe(propose);
+  });
+
   test("only an accept is queued; counters and proposals go straight out", async () => {
     const planner = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => BUDGET, now: NOW });
     const counter: NegotiateResult = { turn: { action: "counter", message: "q" } };
