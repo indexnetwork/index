@@ -1,5 +1,6 @@
 import { env } from './env';
 import { setLastEventId, type Registration } from './registrations';
+import { onJoinRequested } from './workflows/door';
 
 export type StewardEventType =
   | 'network.join_requested'
@@ -36,7 +37,9 @@ export type StewardHandler = (reg: Registration, e: StewardEvent, signal: AbortS
  * What the steward does per event type. Tasks 7–10 fill this in; a type with no handler is ignored.
  * Handlers must be idempotent: replay after a restart or reconnect can deliver an event twice.
  */
-export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {};
+export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {
+  'network.join_requested': onJoinRequested,
+};
 
 /** Run the handler for an event, if there is one. Never throws. */
 export async function dispatch(reg: Registration, e: StewardEvent, signal: AbortSignal): Promise<void> {

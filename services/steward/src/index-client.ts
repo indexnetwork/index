@@ -14,6 +14,10 @@ export interface JoinRequest {
   reason: string | null;
   /** ISO timestamp. */
   createdAt: string;
+  accountAgeDays: number;
+  shadowbanned: boolean;
+  /** The applicant's network-shareable, non-private intent statements. */
+  intents: string[];
 }
 
 /** Who an applicant would meet here, one plain line each. */

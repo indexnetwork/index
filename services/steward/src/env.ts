@@ -11,6 +11,8 @@ const EnvSchema = z.object({
    */
   STEWARD_KEY_SECRET: z.string().min(32),
   OPENROUTER_API_KEY: z.string().min(1),
+  /** The OpenRouter model for the spam check; defaults to the personal agent's first model. */
+  STEWARD_MODEL: z.string().min(1).default('google/gemini-3.7-flash'),
   PORT: z.coerce.number().int().positive().default(3003),
 });
 

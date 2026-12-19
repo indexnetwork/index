@@ -360,7 +360,9 @@ export class StewardService {
   async listJoinRequests(networkId: string, status?: NetworkJoinRequestStatus) {
     const statuses: NetworkJoinRequestStatus[] = status ? [status] : ['pending', 'waitlisted'];
     const rows = await this.db.listJoinRequests(networkId, statuses);
-    return rows.map((row) => ({
+    const now = Date.now();
+    const intents = await Promise.all(rows.map((row) => this.db.listShareableStatements(row.userId)));
+    return rows.map((row, index) => ({
       userId: row.userId,
       name: row.name,
       bio: row.bio,
@@ -368,6 +370,9 @@ export class StewardService {
       source: row.source,
       reason: row.reason,
       createdAt: row.createdAt,
+      accountAgeDays: Math.max(0, Math.floor((now - row.accountCreatedAt.getTime()) / 86_400_000)),
+      shadowbanned: row.shadowbanned,
+      intents: intents[index] ?? [],
     }));
   }
 

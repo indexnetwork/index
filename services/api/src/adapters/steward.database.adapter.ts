@@ -11,6 +11,11 @@ export class StewardAlreadyOnError extends Error {
   }
 }
 
+/** Which of a person's intents joining a network would share: their own live, non-private ones with an embedding. */
+function shareableIntentsWhere(userId: string) {
+  return and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false), isNotNull(schema.intents.embedding));
+}
+
 /** A join request as the steward reads it: who asked, and where it stands. */
 export interface StewardJoinRequestRow {
   userId: string;
@@ -20,6 +25,10 @@ export interface StewardJoinRequestRow {
   source: 'request' | 'link';
   reason: string | null;
   createdAt: Date;
+  /** When the person's account was made. */
+  accountCreatedAt: Date;
+  /** Whether staff have shadowbanned the account. */
+  shadowbanned: boolean;
 }
 
 /** An applicant's intent that joining would share into the network. */
@@ -251,6 +260,8 @@ export class StewardDatabaseAdapter {
         source: schema.networkJoinRequests.source,
         reason: schema.networkJoinRequests.reason,
         createdAt: schema.networkJoinRequests.createdAt,
+        accountCreatedAt: schema.users.createdAt,
+        shadowbannedAt: schema.users.shadowbannedAt,
       })
       .from(schema.networkJoinRequests)
       .innerJoin(schema.users, eq(schema.users.id, schema.networkJoinRequests.userId))
@@ -259,7 +270,8 @@ export class StewardDatabaseAdapter {
         inArray(schema.networkJoinRequests.status, statuses),
         isNull(schema.users.deletedAt),
       ))
-      .orderBy(desc(schema.networkJoinRequests.createdAt));
+      .orderBy(desc(schema.networkJoinRequests.createdAt))
+      .then((rows) => rows.map(({ shadowbannedAt, ...row }) => ({ ...row, shadowbanned: shadowbannedAt !== null })));
   }
 
   /**
@@ -339,11 +351,26 @@ export class StewardDatabaseAdapter {
     const rows = await db
       .select({ id: schema.intents.id, payload: schema.intents.payload, summary: schema.intents.summary, embedding: schema.intents.embedding })
       .from(schema.intents)
-      .where(and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false), isNotNull(schema.intents.embedding)))
+      .where(shareableIntentsWhere(userId))
       .orderBy(desc(schema.intents.createdAt));
     return rows
       .map((row) => ({ id: row.id, statement: row.summary?.trim() || row.payload, embedding: normalizeEmbedding(row.embedding) }))
       .filter((row) => row.embedding.length > 0);
+  }
+
+  /**
+   * The statements of {@link listShareableIntents}, newest first, without the embeddings.
+   * @param userId - The applicant.
+   */
+  async listShareableStatements(userId: string): Promise<string[]> {
+    const rows = await db
+      .select({ payload: schema.intents.payload, summary: schema.intents.summary, embedding: schema.intents.embedding })
+      .from(schema.intents)
+      .where(shareableIntentsWhere(userId))
+      .orderBy(desc(schema.intents.createdAt));
+    return rows
+      .filter((row) => normalizeEmbedding(row.embedding).length > 0)
+      .map((row) => row.summary?.trim() || row.payload);
   }
 
   /**
