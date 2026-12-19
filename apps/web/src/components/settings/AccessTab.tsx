@@ -42,6 +42,9 @@ export default function AccessTab({
 
   const [anyoneCanJoin, setAnyoneCanJoin] = useState(network.permissions?.joinPolicy === 'anyone');
   const [requireApproval, setRequireApproval] = useState(network.permissions?.requireAdminApproval === true);
+  const stewardOn = network.permissions?.steward?.enabled === true;
+  const [stewardBusy, setStewardBusy] = useState(false);
+  const [stewardError, setStewardError] = useState<string | null>(null);
   const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
@@ -152,6 +155,25 @@ export default function AccessTab({
     } catch (err) {
       logger.error('Error updating permissions', { error: err });
       error('Failed to update permissions');
+    }
+  };
+
+  const handleToggleSteward = async () => {
+    if (stewardBusy) return;
+    setStewardBusy(true);
+    setStewardError(null);
+    try {
+      if (stewardOn) await networkService.disableSteward(networkId);
+      else await networkService.enableSteward(networkId);
+      const updatedNetwork = await networkService.getNetwork(networkId);
+      onUpdated(updatedNetwork);
+      setRequireApproval(updatedNetwork.permissions?.requireAdminApproval === true);
+      await refreshNetworks();
+    } catch (err) {
+      logger.error('Error switching the steward', { error: err });
+      setStewardError(err instanceof Error && err.message ? err.message : 'Failed to switch the steward');
+    } finally {
+      setStewardBusy(false);
     }
   };
 
@@ -295,7 +317,11 @@ export default function AccessTab({
         <div>
           <RuleLabel>Approval</RuleLabel>
           <div style={{ marginTop: 12 }}>
-            <Toggle on={requireApproval} onClick={() => void handleUpdateApproval(!requireApproval)} title="Require admin approval" blurb="Require an admin to approve new members joining via the group link." />
+            <Toggle on={requireApproval || stewardOn} locked={stewardOn} onClick={() => void handleUpdateApproval(!requireApproval)} title="Require admin approval" blurb="Require an admin to approve new members joining via the group link." />
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <Toggle on={stewardOn} locked={stewardBusy} onClick={() => void handleToggleSteward()} title="Let a steward handle requests" blurb="It lets people in when they'd match someone here, and waitlists the rest. You can undo anything in the steward chat." />
+            {stewardError && <div role="alert" style={{ marginTop: 6, fontFamily: "var(--mac-sans)", fontSize: 12, color: "var(--ink-warn)" }}>{stewardError}</div>}
           </div>
         </div>
       )}
@@ -434,9 +460,9 @@ export default function AccessTab({
   );
 }
 
-function Toggle({ on, onClick, title, blurb }: { on: boolean; onClick: () => void; title: string; blurb: string }) {
+function Toggle({ on, onClick, title, blurb, locked = false }: { on: boolean; onClick: () => void; title: string; blurb: string; locked?: boolean }) {
   return (
-    <button type="button" onClick={onClick} role="switch" aria-checked={on} style={{ display: "flex", gap: 11, alignItems: "flex-start", justifyContent: "flex-start", textAlign: "left", width: "100%", padding: "10px 12px", cursor: "pointer", border: "1px solid #e6e6e6", borderRadius: 2, background: "#fff", boxShadow: "none" }}>
+    <button type="button" onClick={onClick} disabled={locked} role="switch" aria-checked={on} style={{ display: "flex", gap: 11, alignItems: "flex-start", justifyContent: "flex-start", textAlign: "left", width: "100%", padding: "10px 12px", cursor: locked ? "default" : "pointer", border: "1px solid #e6e6e6", borderRadius: 2, background: "#fff", boxShadow: "none" }}>
       <span style={{ flex: "0 0 auto", width: 16, height: 16, marginTop: 1, border: "1px solid #000", background: on ? "#FF8A00" : "#EDEAE1", boxShadow: on ? "inset 1px 1px 0 #8A4500, inset -1px -1px 0 #FFD7A0" : "inset 1px 1px 0 #fff, inset -1px -1px 0 var(--ink-3)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--mac-mono)", fontSize: 11, fontWeight: 700 }}>{on ? "✓" : ""}</span>
       <span>
         <span style={{ display: "block", fontFamily: "var(--mac-mono)", fontSize: 12, fontWeight: 600 }}>{title}</span>

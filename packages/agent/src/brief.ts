@@ -207,7 +207,7 @@ export type Screen = "reach" | "skip" | "duplicate";
  * @returns Whether to reach them, skip them, or drop them as the principal's own duplicate. No decision model, or one that fails, reaches them.
  */
 export async function screens(
-  input: Omit<BriefInput, "opportunity">,
+  input: Pick<BriefInput, "user" | "intent" | "principalConversation" | "decide" | "signal">,
   candidate: Pick<Counterparty, "statement" | "bio" | "location"> & { name?: string | null; joined?: boolean },
 ): Promise<Screen> {
   const { decide } = input;

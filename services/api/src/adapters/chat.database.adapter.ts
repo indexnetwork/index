@@ -1,4 +1,7 @@
-import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
+import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, ne, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
+import { publishIntentsAddedToNetwork, publishStewardEvent } from '../lib/steward/steward-events';
+import { unregisterSteward } from '../lib/steward/steward-service-client';
+import { STEWARD_KEY_NAME_PREFIX } from '../lib/steward/steward-key';
 import { takesInviteRequests } from '../lib/index-early';
 
 import { EnrichmentDatabaseAdapter } from './enrichment.database.adapter';
@@ -8,7 +11,7 @@ import { IntentEvents } from '../events/intent.event';
 import { publishUserInvalidation } from '../lib/user-events';
 import { syncMemberToLoops } from '../lib/loops';
 import { canApplyExpectedIntentUpdate, computeIntentFingerprint } from '../lib/intent/intent.fingerprint';
-import { toPublicNetworkPermissions } from '../lib/network-permissions';
+import { applicantFacingStatus, toPublicNetworkPermissions, type PublicNetworkPermissions } from '../lib/network-permissions';
 import { canonicalEmailSql } from '../lib/canonical-email';
 import { OpportunityDatabaseAdapter } from './opportunity.database.adapter';
 import { ConversationDatabaseAdapter } from './conversation.database.adapter';
@@ -543,7 +546,7 @@ export class ChatDatabaseAdapter {
           .from(schema.networkJoinRequests)
           .where(and(
             inArray(schema.networkJoinRequests.networkId, ownedNetworkIds),
-            eq(schema.networkJoinRequests.status, 'pending'),
+            inArray(schema.networkJoinRequests.status, ['pending', 'waitlisted']),
           ))
           .groupBy(schema.networkJoinRequests.networkId)
       : [];
@@ -1506,38 +1509,64 @@ export class ChatDatabaseAdapter {
       throw new Error('Access denied: Not an owner of this network');
     }
 
-    const [existing] = await db.select().from(networks).where(eq(networks.id, networkId)).limit(1);
-    if (!existing) {
-      throw new Error('Network not found');
-    }
+    // Locked for the read-modify-write: `permissions` is a json column shared
+    // with the steward wiring, which is written under the same lock.
+    let switchedOffSteward = false;
+    const updateData = await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(networks).where(eq(networks.id, networkId)).for('update');
+      if (!existing) {
+        throw new Error('Network not found');
+      }
 
-    const updateData: Record<string, unknown> = { updatedAt: new Date() };
-    if (data.title !== undefined) updateData.title = data.title;
-    if (data.prompt !== undefined) updateData.prompt = data.prompt;
-    if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
-    if (data.joinPolicy !== undefined || data.requireAdminApproval !== undefined) {
-      const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
-        joinPolicy: 'invite_only',
-        invitationLink: null,
-      };
-      updateData.permissions = {
-        ...currentPerms,
-        joinPolicy: data.joinPolicy ?? currentPerms.joinPolicy ?? 'invite_only',
-        invitationLink: currentPerms.invitationLink ?? { code: crypto.randomUUID() },
-        requireAdminApproval: data.requireAdminApproval ?? currentPerms.requireAdminApproval === true,
-      };
-    }
-    if (data.metadata !== undefined) updateData.metadata = data.metadata;
-    if (data.contextInjection !== undefined) {
-      const currentPerms = (existing.permissions as unknown as Record<string, unknown> | null) ?? {};
-      updateData.permissions = {
-        ...currentPerms,
-        ...((updateData.permissions as Record<string, unknown>) ?? {}),
-        contextInjection: data.contextInjection,
-      };
-    }
+      const updateData: Record<string, unknown> = { updatedAt: new Date() };
+      if (data.title !== undefined) updateData.title = data.title;
+      if (data.prompt !== undefined) updateData.prompt = data.prompt;
+      if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
+      if (data.joinPolicy !== undefined || data.requireAdminApproval !== undefined) {
+        const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
+          joinPolicy: 'invite_only',
+          invitationLink: null,
+        };
+        const nextPerms: schema.NetworkPermissionsState = {
+          ...currentPerms,
+          joinPolicy: data.joinPolicy ?? currentPerms.joinPolicy ?? 'invite_only',
+          invitationLink: currentPerms.invitationLink ?? { code: crypto.randomUUID() },
+          requireAdminApproval: data.requireAdminApproval ?? currentPerms.requireAdminApproval === true,
+        };
+        // The steward works only in invite-only networks: opening the network
+        // switches it off in the same write, and its keys die with it.
+        if (nextPerms.joinPolicy !== 'invite_only' && currentPerms.steward?.enabled) {
+          nextPerms.steward = { ...currentPerms.steward, enabled: false };
+          await tx.delete(schema.apikeys).where(or(
+            eq(schema.apikeys.id, currentPerms.steward.apiKeyId),
+            eq(schema.apikeys.name, `${STEWARD_KEY_NAME_PREFIX}${networkId}`),
+          ));
+          switchedOffSteward = true;
+        }
+        // While the steward is on, link joins must wait for it: approval stays
+        // required. The request is not refused; the web app shows it locked.
+        if (nextPerms.steward?.enabled && nextPerms.requireAdminApproval !== true) {
+          nextPerms.requireAdminApproval = true;
+        }
+        updateData.permissions = nextPerms;
+      }
+      if (data.metadata !== undefined) updateData.metadata = data.metadata;
+      if (data.contextInjection !== undefined) {
+        const currentPerms = (existing.permissions as unknown as Record<string, unknown> | null) ?? {};
+        updateData.permissions = {
+          ...currentPerms,
+          ...((updateData.permissions as Record<string, unknown>) ?? {}),
+          contextInjection: data.contextInjection,
+        };
+      }
 
-    await db.update(networks).set(updateData).where(eq(networks.id, networkId));
+      await tx.update(networks).set(updateData).where(eq(networks.id, networkId));
+      return updateData;
+    });
+    if (switchedOffSteward) {
+      logger.info('Steward switched off: network no longer invite-only', { networkId });
+      void unregisterSteward(networkId);
+    }
 
     const nextPerms = updateData.permissions as schema.NetworkPermissionsState | undefined;
     const stillGated = nextPerms
@@ -1625,24 +1654,27 @@ export class ChatDatabaseAdapter {
       throw new Error('Access denied: Not an owner of this network');
     }
 
-    const [existing] = await db.select().from(networks).where(eq(networks.id, networkId)).limit(1);
-    if (!existing) {
-      throw new Error('Network not found');
-    }
+    // Locked like every other read-modify-write of `permissions`.
+    await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(networks).where(eq(networks.id, networkId)).for('update');
+      if (!existing) {
+        throw new Error('Network not found');
+      }
 
-    const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
-      joinPolicy: 'invite_only',
-      invitationLink: null,
-    };
-    const updatedPermissions: schema.NetworkPermissionsState = {
-      ...currentPerms,
-      invitationLink: { code: crypto.randomUUID() },
-    };
+      const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
+        joinPolicy: 'invite_only',
+        invitationLink: null,
+      };
+      const updatedPermissions: schema.NetworkPermissionsState = {
+        ...currentPerms,
+        invitationLink: { code: crypto.randomUUID() },
+      };
 
-    await db
-      .update(networks)
-      .set({ permissions: updatedPermissions, updatedAt: new Date() })
-      .where(eq(networks.id, networkId));
+      await tx
+        .update(networks)
+        .set({ permissions: updatedPermissions, updatedAt: new Date() })
+        .where(eq(networks.id, networkId));
+    });
 
     return this.loadNetworkSettingsDTO(networkId);
   }
@@ -1681,7 +1713,7 @@ export class ChatDatabaseAdapter {
     title: string;
     prompt: string | null;
     imageUrl: string | null;
-    permissions: schema.NetworkPermissionsState;
+    permissions: PublicNetworkPermissions;
     metadata: Record<string, unknown>;
   }> {
     const finalJoinPolicy = data.joinPolicy ?? 'invite_only';
@@ -1741,13 +1773,21 @@ export class ChatDatabaseAdapter {
     }).onConflictDoNothing({ target: [networkMembers.networkId, networkMembers.userId] }).returning();
 
     // Membership settles any outstanding join request, however it was granted.
-    await db.delete(networkJoinRequests).where(
-      and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, userId)),
-    );
+    // A repeat call for an existing member keeps the record of their admit.
+    await db.delete(networkJoinRequests).where(and(
+      eq(networkJoinRequests.networkId, networkId),
+      eq(networkJoinRequests.userId, userId),
+      ...(result.length > 0 ? [] : [ne(networkJoinRequests.status, 'admitted')]),
+    ));
 
     // A repeat call (sign-in, already a member) must not restore intents the
     // member removed. Only a newly created membership imports existing ones.
-    if (result.length > 0) await linkMemberIntents(db, networkId, userId);
+    if (result.length > 0) {
+      const linked = await linkMemberIntents(db, networkId, userId);
+      // Fire-and-forget: the steward hears of the join and of each intent that came with it.
+      void publishStewardEvent(networkId, 'network.member_joined', { userId });
+      void publishIntentsAddedToNetwork(networkId, linked, userId);
+    }
 
     // Joining Index Early — not any other network — is what marks someone an
     // Index member in the Loops audience. Fire-and-forget: the sync never
@@ -1786,8 +1826,22 @@ export class ChatDatabaseAdapter {
       .delete(networkMembers)
       .where(and(eq(networkMembers.networkId, networkId), eq(networkMembers.userId, userId)));
     await this.unlinkMemberIntents(networkId, userId);
+    await this.clearAdmittedRecord(networkId, userId);
+    void publishStewardEvent(networkId, 'network.member_left', { userId });
 
     return { success: true };
+  }
+
+  /**
+   * Drop the record of a departed member's admit: with the membership gone it
+   * means nothing, and a later request starts afresh.
+   */
+  private async clearAdmittedRecord(networkId: string, userId: string): Promise<void> {
+    await db.delete(networkJoinRequests).where(and(
+      eq(networkJoinRequests.networkId, networkId),
+      eq(networkJoinRequests.userId, userId),
+      eq(networkJoinRequests.status, 'admitted'),
+    ));
   }
 
   /**
@@ -2027,8 +2081,9 @@ export class ChatDatabaseAdapter {
    * which case the caller is recorded as a pending request instead.
    * @param code - The invitation link code
    * @param userId - The authenticated user accepting the invitation
-   * @returns The network and the outcome: joined, already_member, or pending
-   * @throws Error if the code is invalid, or the user was previously declined
+   * @returns The network and the outcome: joined, already_member, pending, or waitlisted.
+   *   Someone declined before reads as pending: a decline is never shown.
+   * @throws Error if the code is invalid
    */
   async acceptNetworkInvitation(code: string, userId: string) {
     const network = await this.getNetworkByShareCode(code);
@@ -2037,9 +2092,11 @@ export class ChatDatabaseAdapter {
     }
 
     if (await this.isNetworkMember(network.id, userId)) {
-      await db.delete(networkJoinRequests).where(
-        and(eq(networkJoinRequests.networkId, network.id), eq(networkJoinRequests.userId, userId)),
-      );
+      await db.delete(networkJoinRequests).where(and(
+        eq(networkJoinRequests.networkId, network.id),
+        eq(networkJoinRequests.userId, userId),
+        ne(networkJoinRequests.status, 'admitted'),
+      ));
       return { status: 'already_member' as const, network, membership: null };
     }
 
@@ -2050,15 +2107,21 @@ export class ChatDatabaseAdapter {
       .limit(1);
 
     // A decline outlives the gate that produced it: lifting approval admits the
-    // queue, it does not reopen the link to someone already turned away.
+    // queue, it does not reopen the link to someone already turned away. They
+    // are not told, either: to them the request is still waiting.
     if (existingRequest?.status === 'declined') {
-      throw new Error('Your request to join this network was declined');
+      return { status: 'pending' as const, network, membership: null };
+    }
+
+    // Waitlisted and blocked people are refused without a new row. A blocked
+    // person is told the same thing as a waitlisted one.
+    if (existingRequest && applicantFacingStatus(existingRequest.status) === 'waitlisted') {
+      return { status: 'waitlisted' as const, network, membership: null };
     }
 
     if (network.requireAdminApproval) {
-      await db.insert(networkJoinRequests)
-        .values({ networkId: network.id, userId })
-        .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] });
+      const inserted = await this.insertJoinRequest(network.id, userId, 'link');
+      if (inserted.length > 0) void publishStewardEvent(network.id, 'network.join_requested', { userId, source: 'link' });
 
       return { status: 'pending' as const, network, membership: null };
     }
@@ -2096,6 +2159,23 @@ export class ChatDatabaseAdapter {
   }
 
   /**
+   * File a pending join request. An existing request is left as it is, except
+   * a stale `admitted` record (its membership has ended), which starts afresh.
+   * @returns The row when one was filed, else nothing.
+   */
+  private async insertJoinRequest(networkId: string, userId: string, source: 'request' | 'link') {
+    const now = new Date();
+    return db.insert(networkJoinRequests)
+      .values({ networkId, userId, source })
+      .onConflictDoUpdate({
+        target: [networkJoinRequests.networkId, networkJoinRequests.userId],
+        set: { status: 'pending', source, decidedBy: null, reason: null, decidedAt: null, createdAt: now, updatedAt: now },
+        setWhere: eq(networkJoinRequests.status, 'admitted'),
+      })
+      .returning({ userId: networkJoinRequests.userId });
+  }
+
+  /**
    * What a "request an invite" page needs to name a network: no member data,
    * and the stored permissions so the caller can decide whether it takes requests.
    * @param networkId - The network to read
@@ -2111,17 +2191,38 @@ export class ChatDatabaseAdapter {
   }
 
   /**
-   * Where someone stands with a network they are not necessarily in.
-   * @returns `member`, `pending` or `declined` for a request on file, else `none`
+   * The network someone most recently asked to join and is not in yet, by an
+   * invitation link or a request. A declined ask counts: it is never shown as one.
+   * @returns The network's invite card, or null when no ask is open
    */
-  async getJoinStanding(networkId: string, userId: string): Promise<'member' | 'pending' | 'declined' | 'none'> {
+  async getWaitingNetworkCard(userId: string) {
+    const [row] = await db
+      .select({ id: networks.id, title: networks.title, key: networks.key, imageUrl: networks.imageUrl, permissions: networks.permissions })
+      .from(networkJoinRequests)
+      .innerJoin(networks, eq(networks.id, networkJoinRequests.networkId))
+      .where(and(
+        eq(networkJoinRequests.userId, userId),
+        isNull(networks.deletedAt),
+        sql`NOT EXISTS (SELECT 1 FROM ${networkMembers} WHERE ${networkMembers.networkId} = ${networkJoinRequests.networkId} AND ${networkMembers.userId} = ${userId} AND ${networkMembers.deletedAt} IS NULL)`,
+      ))
+      .orderBy(desc(networkJoinRequests.createdAt))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /**
+   * Where someone stands with a network they are not necessarily in.
+   * @returns `member`, or the applicant-facing status of a request on file (a
+   *   blocked request reads as `waitlisted`), else `none`
+   */
+  async getJoinStanding(networkId: string, userId: string): Promise<'member' | 'pending' | 'waitlisted' | 'declined' | 'none'> {
     if (await this.isNetworkMember(networkId, userId)) return 'member';
     const [request] = await db
       .select({ status: networkJoinRequests.status })
       .from(networkJoinRequests)
       .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, userId)))
       .limit(1);
-    return request?.status ?? 'none';
+    return request ? applicantFacingStatus(request.status) : 'none';
   }
 
   /**
@@ -2130,12 +2231,11 @@ export class ChatDatabaseAdapter {
    * The caller decides whether the network takes requests at all.
    * @returns Where they stand afterwards
    */
-  async requestNetworkInvite(networkId: string, userId: string): Promise<'member' | 'pending' | 'declined'> {
+  async requestNetworkInvite(networkId: string, userId: string): Promise<'member' | 'pending' | 'waitlisted' | 'declined'> {
     const standing = await this.getJoinStanding(networkId, userId);
     if (standing !== 'none') return standing;
-    await db.insert(networkJoinRequests)
-      .values({ networkId, userId })
-      .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] });
+    const inserted = await this.insertJoinRequest(networkId, userId, 'request');
+    if (inserted.length > 0) void publishStewardEvent(networkId, 'network.join_requested', { userId, source: 'request' });
     // A concurrent request or approval may have landed first; report what is there.
     const after = await this.getJoinStanding(networkId, userId);
     return after === 'none' ? 'pending' : after;
@@ -2145,7 +2245,7 @@ export class ChatDatabaseAdapter {
    * List the people waiting for approval to join a network. Owner-only.
    * @param networkId - The network whose queue to read
    * @param requestingUserId - The caller; must be an owner of the network
-   * @returns Pending requesters with name, email, and when they asked
+   * @returns Pending and waitlisted requesters with name, email, status, and when they asked
    * @throws Error if the caller is not an owner
    */
   async getNetworkJoinRequests(networkId: string, requestingUserId: string) {
@@ -2160,13 +2260,14 @@ export class ChatDatabaseAdapter {
         name: users.name,
         email: users.email,
         avatar: users.avatar,
+        status: networkJoinRequests.status,
         requestedAt: networkJoinRequests.createdAt,
       })
       .from(networkJoinRequests)
       .innerJoin(users, eq(networkJoinRequests.userId, users.id))
       .where(and(
         eq(networkJoinRequests.networkId, networkId),
-        eq(networkJoinRequests.status, 'pending'),
+        inArray(networkJoinRequests.status, ['pending', 'waitlisted']),
         isNull(users.deletedAt),
       ))
       .orderBy(desc(networkJoinRequests.createdAt));
@@ -2179,7 +2280,7 @@ export class ChatDatabaseAdapter {
    * @param targetUserId - The person who asked to join
    * @param requestingUserId - The caller; must be an owner of the network
    * @param decision - Whether to approve or decline the request
-   * @throws Error if the caller is not an owner or the request is not pending
+   * @throws Error if the caller is not an owner or the request is not pending or waitlisted
    */
   async reviewNetworkJoinRequest(
     networkId: string,
@@ -2198,7 +2299,7 @@ export class ChatDatabaseAdapter {
       .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, targetUserId)))
       .limit(1);
 
-    if (request?.status !== 'pending') {
+    if (request?.status !== 'pending' && request?.status !== 'waitlisted') {
       throw new Error('Join request not found');
     }
 
@@ -2207,7 +2308,7 @@ export class ChatDatabaseAdapter {
       await this.addMemberToNetwork(networkId, targetUserId, 'member');
     } else {
       await db.update(networkJoinRequests)
-        .set({ status: 'declined', updatedAt: new Date() })
+        .set({ status: 'declined', decidedBy: 'owner', decidedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, targetUserId)));
     }
 
@@ -2216,14 +2317,15 @@ export class ChatDatabaseAdapter {
 
   /**
    * Admit everyone currently waiting on a network, used when its owner stops
-   * gating link joins. Declined requests stay declined.
+   * gating link joins. Pending and waitlisted people are admitted; declined and
+   * blocked requests stay as they are.
    * @param networkId - The network whose queue to drain
    */
   private async admitPendingJoinRequests(networkId: string): Promise<void> {
     const pending = await db
       .select({ userId: networkJoinRequests.userId })
       .from(networkJoinRequests)
-      .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.status, 'pending')));
+      .where(and(eq(networkJoinRequests.networkId, networkId), inArray(networkJoinRequests.status, ['pending', 'waitlisted'])));
 
     for (const row of pending) {
       await this.addMemberToNetwork(networkId, row.userId, 'member');
@@ -2423,6 +2525,8 @@ export class ChatDatabaseAdapter {
       throw new Error('Member not found');
     }
     await this.unlinkMemberIntents(networkId, memberUserId);
+    await this.clearAdmittedRecord(networkId, memberUserId);
+    void publishStewardEvent(networkId, 'network.member_left', { userId: memberUserId });
   }
 
   /**
@@ -2466,6 +2570,8 @@ export class ChatDatabaseAdapter {
       throw new Error('You are not a member of this network');
     }
     await this.unlinkMemberIntents(networkId, userId);
+    await this.clearAdmittedRecord(networkId, userId);
+    void publishStewardEvent(networkId, 'network.member_left', { userId });
   }
 
   /**
@@ -2727,7 +2833,9 @@ export class ChatDatabaseAdapter {
       prompt: memberPrompt,
       autoAssign: false,
     }));
-    await db.insert(schema.networkMembers).values(values).onConflictDoNothing();
+    const inserted = await db.insert(schema.networkMembers).values(values).onConflictDoNothing()
+      .returning({ userId: schema.networkMembers.userId });
+    for (const row of inserted) void publishStewardEvent(networkId, 'network.member_joined', { userId: row.userId });
   }
 
   /**

@@ -620,6 +620,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           joined: `Joined ${title}.`,
           already_member: `Already a member of ${title}.`,
           pending: `Asked to join ${title}. An admin has to approve it.`,
+          waitlisted: "You're on the waitlist. You'll get in once someone here is a match for what you're looking for.",
         }[result.status];
         return mcpSuccess({ status: result.status, network: { id, title } }, summary);
       } catch (err) {

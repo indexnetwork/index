@@ -21,16 +21,37 @@ export interface Member {
 }
 
 /** Outcome of opening an invite link: joined now, already in, or waiting for an owner. */
-export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending';
+export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending' | 'waitlisted';
 
 /** Index Early, the invite-only network people ask to join, and where the viewer stands with it. */
 export interface IndexEarlyAccess {
   network: { id: string; title: string; key: string | null; imageUrl: string | null } | null;
-  /** A declined request reads as `pending`: a decline is never shown to the person who asked. */
-  status: 'member' | 'pending' | 'none';
+  /**
+   * A declined request reads as `pending`: a decline is never shown to the
+   * person who asked. A waitlisted (or blocked) one reads as `waitlisted`.
+   */
+  status: 'member' | 'pending' | 'waitlisted' | 'none';
 }
 
 // A person waiting for an owner to approve their link join
+/** One message in a network's steward chat. `role` is `agent` for the steward, `user` for an owner. */
+export interface StewardChatMessage {
+  id: string;
+  senderId: string;
+  role: 'user' | 'agent';
+  parts: { kind: string; text?: string }[];
+  createdAt: string;
+  /** On a steward decision line: who it is about and why, while their account exists. */
+  about?: {
+    userId: string;
+    name: string;
+    decision: string | null;
+    reason: string | null;
+    /** Who here they match, on what: their intent, the member, and the member's intent. */
+    matches: { wants: string; with: { userId: string; name: string }; theirs: string }[];
+  };
+}
+
 export interface JoinRequest {
   id: string;
   name: string;
@@ -254,6 +275,32 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
     }
     return response.network;
   },
+
+  /** Switch a private network's steward on. Returns the id of the steward's chat. */
+  enableSteward: (networkId: string): Promise<{ conversationId: string }> =>
+    api.post<{ conversationId: string }>(`/networks/${networkId}/steward/enable`, {}),
+
+  /** Switch a network's steward off. */
+  disableSteward: async (networkId: string): Promise<void> => {
+    await api.post(`/networks/${networkId}/steward/disable`, {});
+  },
+
+  /** The steward chat, oldest first; with `after`, only what came after that message. */
+  getStewardChat: async (networkId: string, after?: string): Promise<StewardChatMessage[]> => {
+    const query = after ? `?after=${encodeURIComponent(after)}` : '';
+    const response = await api.get<{ messages?: StewardChatMessage[] }>(`/networks/${networkId}/steward/chat${query}`);
+    return response.messages ?? [];
+  },
+
+  /** The network's members by name and role, as the steward routes list them; used to name who wrote in the steward chat. */
+  getStewardMembers: async (networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member' }[]> => {
+    const response = await api.get<{ members?: { userId: string; name: string; role: 'owner' | 'admin' | 'member' }[] }>(`/networks/${networkId}/steward/members`);
+    return response.members ?? [];
+  },
+
+  /** Say something in the steward chat. */
+  postStewardChat: (networkId: string, text: string): Promise<{ messageId: string }> =>
+    api.post<{ messageId: string }>(`/networks/${networkId}/steward/chat`, { text }),
 
   // Regenerate invitation link for private networks
   regenerateInvitationLink: async (networkId: string): Promise<Network> => {

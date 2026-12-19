@@ -75,11 +75,11 @@ function LiveNumber({ value }: { value: number }) {
 }
 
 /** Join through sign-in, returning to this invite to accept it. */
-export function InviteActions({ inviteUrl }: { inviteUrl: string }) {
+export function InviteActions({ title, inviteUrl }: { title: string; inviteUrl: string }) {
   return (
     <div className="invite-actions">
       <div className="invite-way">
-        <Link className="site-btn site-btn--block" to={joinHref(inviteUrl)}>join network →</Link>
+        <Link className="site-btn site-btn--block" to={joinHref(inviteUrl)}>{joinLabel(title)}</Link>
         <p className="invite-hint">your agent starts looking among its members right away.</p>
       </div>
     </div>
@@ -155,12 +155,75 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
   return scroll ? <div className="invite-scroll">{page}</div> : page;
 }
 
+/** Every join button says the same thing: join, and the network's name. */
+export function joinLabel(title: string): string {
+  return `join ${title} →`;
+}
+
+/** Three lines, then the waiting line: about four seconds, once per network. */
+const WAITING_STEPS = 4;
+const WAITING_STEP_MS = 1200;
+const WAITING_SEEN_KEY = "index.waitingSeen";
+
+function seenWaiting(networkId: string): boolean {
+  if (typeof window === "undefined") return true;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return true;
+  try { return (JSON.parse(localStorage.getItem(WAITING_SEEN_KEY) ?? "[]") as string[]).includes(networkId); } catch { return false; }
+}
+
+function markWaitingSeen(networkId: string): void {
+  try {
+    const seen = JSON.parse(localStorage.getItem(WAITING_SEEN_KEY) ?? "[]") as string[];
+    if (!seen.includes(networkId)) localStorage.setItem(WAITING_SEEN_KEY, JSON.stringify([...seen, networkId]));
+  } catch { /* the lines play again next time */ }
+}
+
+/**
+ * Asked to join and waiting to be let in, wherever that shows: the network's
+ * own page, and the page someone in no network gets in place of the app. A
+ * decline reads the same; it is never shown. The first time, three lines
+ * play before it, the way onboarding's lookup does.
+ */
+export function WaitingToJoin({ networkId, title }: { networkId: string; title: string }) {
+  const [step, setStep] = useState(() => (seenWaiting(networkId) ? WAITING_STEPS : 0));
+  useEffect(() => {
+    if (step >= WAITING_STEPS) return;
+    const t = setTimeout(() => setStep((s) => s + 1), step === 0 ? 200 : WAITING_STEP_MS);
+    return () => clearTimeout(t);
+  }, [step]);
+  useEffect(() => {
+    if (step >= WAITING_STEPS) markWaitingSeen(networkId);
+  }, [step, networkId]);
+
+  if (step < WAITING_STEPS) {
+    const lines = [`sharing your intents with ${title}…`, "other agents are reading them…", "checking who lines up…"];
+    return (
+      <div className="invite-waiting-steps" role="status" aria-live="polite">
+        {lines.slice(0, step).map((line, i) => (
+          <p key={line} className={i === step - 1 ? "fade-up invite-waiting-step invite-waiting-step--now" : "invite-waiting-step"}>
+            <span aria-hidden="true">›</span>{line}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="invite-waiting fade-up" role="status">
+      <span className="invite-waiting-dot" aria-hidden="true" />
+      <p className="invite-waiting-body">
+        other agents in this network are evaluating whether their users&apos; intents align with yours. we&apos;ll let you know when an opportunity emerges.
+      </p>
+    </div>
+  );
+}
+
 /**
  * Asking to join an invite-only network that takes requests, the same on the
  * network's own page and on the page someone in no network gets in place of
- * the app. Once sent, the button stays where it was and says so.
+ * the app. Once sent, the button gives way to the waiting state.
  */
-export function RequestToJoin({ title, sent, requesting, failed, onRequest }: {
+export function RequestToJoin({ networkId, title, sent, requesting, failed, onRequest }: {
+  networkId: string;
   title: string;
   /** A request is on file and waiting for approval. */
   sent: boolean;
@@ -168,21 +231,16 @@ export function RequestToJoin({ title, sent, requesting, failed, onRequest }: {
   failed: boolean;
   onRequest: () => void;
 }) {
+  if (sent) return <WaitingToJoin networkId={networkId} title={title} />;
   return (
     <div className="invite-way">
-      {sent ? (
-        <button type="button" className="site-btn site-btn--secondary site-btn--block" disabled>request sent ✓</button>
-      ) : (
-        <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={onRequest}>
-          {requesting ? "sending…" : `request to join ${title} →`}
-        </button>
-      )}
+      <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={onRequest}>
+        {requesting ? "joining…" : joinLabel(title)}
+      </button>
       <p className="invite-hint" role="status">
-        {sent
-          ? "your request is in. we'll let you know by email as soon as you're in."
-          : failed
-            ? "couldn't send your request right now. try again in a moment."
-            : "invite-only. we'll let you know by email. have an invitation link? open that link instead and you're in right away."}
+        {failed
+          ? "couldn't send your request right now. try again in a moment."
+          : "invite-only. an admin lets you in, and we'll email you when they do. have an invitation link? open that instead."}
       </p>
     </div>
   );
@@ -250,7 +308,7 @@ export function NetworkInviteBoard({ title, prompt, avatar, pulse, inviteUrl, st
       lede={networkLede(prompt)}
       pulse={pulse}
     >
-      {status ? <div className="invite-actions signin-status">{status}</div> : <InviteActions inviteUrl={inviteUrl} />}
+      {status ? <div className="invite-actions signin-status">{status}</div> : <InviteActions title={title} inviteUrl={inviteUrl} />}
     </NetworkJoinPage>
   );
 }

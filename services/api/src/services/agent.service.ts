@@ -6,6 +6,11 @@ const logger = log.service.from('AgentService');
 
 export type AgentServiceStore = AgentRegistryStore;
 
+/** A network steward's agent: hidden from the owner's agent routes, which never change or delete it. */
+function isStewardAgent(agent: AgentRow): boolean {
+  return typeof agent.metadata?.stewardNetworkId === 'string';
+}
+
 /**
  * AgentService
  *
@@ -51,7 +56,8 @@ export class AgentService {
    */
   async getById(agentId: string, userId: string): Promise<AgentRow> {
     const agent = await this.db.getAgent(agentId);
-    if (!agent || agent.ownerId !== userId) {
+    // A network steward's agent is managed only by switching the steward on and off.
+    if (!agent || agent.ownerId !== userId || isStewardAgent(agent)) {
       throw new Error('Agent not found');
     }
 
@@ -90,7 +96,7 @@ export class AgentService {
   }
 
   async listForUser(userId: string): Promise<AgentRow[]> {
-    return this.db.listAgentsForUser(userId);
+    return (await this.db.listAgentsForUser(userId)).filter((agent) => !isStewardAgent(agent));
   }
 
   /** MCP clients connected to the user's Index over OAuth. */

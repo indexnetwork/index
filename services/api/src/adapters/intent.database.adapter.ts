@@ -4,6 +4,7 @@ import { IntentEvents } from '../events/intent.event';
 import { emitOpportunityTransitionBestEffort } from '../events/opportunity.event';
 import { canApplyExpectedIntentUpdate, computeIntentFingerprint } from '../lib/intent/intent.fingerprint';
 import { publishUserEvent, publishUserInvalidation, type IntentLifecycleWireStatus } from '../lib/user-events';
+import { publishIntentsAddedToNetwork } from '../lib/steward/steward-events';
 import { recordOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import { negotiationDatabaseAdapter } from './negotiation.database.adapter';
 
@@ -862,7 +863,7 @@ export class IntentDatabaseAdapter {
     assignmentMetadata?: import('@indexnetwork/protocol').NetworkAssignmentMetadata,
     visibility?: import('../schemas/database.schema').AssignmentVisibility,
   ): Promise<void> {
-    await db.insert(schema.intentNetworks)
+    const [row] = await db.insert(schema.intentNetworks)
       .values({
         intentId,
         networkId,
@@ -877,7 +878,10 @@ export class IntentDatabaseAdapter {
           ...(assignmentMetadata !== undefined ? { assignmentMetadata } : {}),
           ...(visibility !== undefined ? { visibility } : {}),
         },
-      });
+      })
+      .returning({ inserted: sql<boolean>`(xmax = 0)` });
+    // Only a new link is news to a steward; re-assigning an existing one is not.
+    if (row?.inserted) void publishIntentsAddedToNetwork(networkId, [intentId]);
   }
 
   /**
@@ -960,6 +964,9 @@ export class IntentDatabaseAdapter {
         ...(visibility !== undefined ? { visibility } : {}),
       });
       return { kind: 'assigned' } as const;
+    }).then((result) => {
+      if (result.kind === 'assigned') void publishIntentsAddedToNetwork(networkId, [intentId], userId);
+      return result;
     });
   }
 

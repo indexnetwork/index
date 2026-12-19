@@ -7,7 +7,8 @@
 // what it read in and persists what comes back. Searching and opening
 // opportunities are the exception — the model triggers those mid-loop, so
 // `wake` calls Index itself.
-export { briefIfMissing } from "./brief.ts";
+export { briefIfMissing, screens } from "./brief.ts";
+export type { Screen } from "./brief.ts";
 export { wake } from "./wake.ts";
 export { negotiate } from "./negotiate.ts";
 export { summarize } from "./summary.ts";
