@@ -9,6 +9,7 @@ import { opportunityFromScope } from '@indexnetwork/client';
 
 import { activeIntentLifecycleWhere, and, asc, count, db, desc, eq, inArray, intentNetworks, intents, isNull, logger, negotiations, negotiationTurns, networkMembers, opportunities, or, schema, sql, users } from './database.shared';
 
+import { AgentBudgetDatabaseAdapter, budgetEnabled } from './agent-budget.database.adapter';
 import { AgentSessionDatabaseAdapter, type AgentExecution } from './agent-session.database.adapter';
 
 import { applyOpportunityEvent, seedOpportunityLog } from '../lib/opportunity/opportunity.command';
@@ -129,7 +130,9 @@ export interface NegotiationState {
 }
 export type NegotiationRejection = 'not_found' | 'not_a_seat' | 'already_settled' | 'intent_inactive'
   | 'not_your_turn' | 'raced' | 'invalid_turn'
-  | 'counter_is_first' | 'accept_without_offer' | 'propose_over_offer';
+  | 'counter_is_first' | 'accept_without_offer' | 'propose_over_offer'
+  /** The accept would take the caller past their agent's monthly budget. */
+  | 'budget_exhausted';
 export interface NegotiationOpening {
   userA: string;
   userB: string;
@@ -634,6 +637,14 @@ export class NegotiationDatabaseAdapter {
         const state = negotiation ? await this.state(tx, negotiation, true) : null;
         const decision = decide(state);
         if (!decision.ok || !negotiation) return decision;
+        // An accept that settles is the one thing an agent pays for. The
+        // charge comes before the turn, so a refused accept leaves no turn.
+        if (decision.outcome === 'agreed' && turn.action === 'accept' && budgetEnabled()) {
+          const intentId = negotiation.initiatorUserId === callerUserId ? negotiation.initiatorIntentId : negotiation.responderIntentId;
+          if (!await AgentBudgetDatabaseAdapter.chargeAccept(tx, callerUserId, opportunityId, intentId)) {
+            return { ok: false, rejection: 'budget_exhausted' };
+          }
+        }
         await tx.insert(negotiationTurns).values({
           negotiationId: negotiation.id, turnIndex: decision.turnIndex,
           seatUserId: callerUserId, action: turn.action, message: turn.message.trim(),

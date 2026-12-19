@@ -12,6 +12,7 @@ import { NetworkRequestController } from './controllers/network-request.controll
 import { FunnelController } from './controllers/funnel.controller';
 import { IntentController } from './controllers/intent.controller';
 import { OpportunityController } from './controllers/opportunity.controller';
+import { AgentBudgetController } from './controllers/agent-budget.controller';
 import { NegotiationController } from './controllers/negotiation.controller';
 import { WrappedController } from './controllers/wrapped.controller';
 import { WrappedService } from './services/wrapped.service';
@@ -112,6 +113,7 @@ controllerInstances.set(ConversationController, new ConversationController(conve
 controllerInstances.set(EventsController, new EventsController(conversationService));
 controllerInstances.set(PersonalAgentController, new PersonalAgentController(conversationService));
 controllerInstances.set(AgentController, new AgentController());
+controllerInstances.set(AgentBudgetController, new AgentBudgetController());
 controllerInstances.set(IntroducerController, new IntroducerController());
 controllerInstances.set(DebugController, new DebugController());
 controllerInstances.set(DocsController, new DocsController());
