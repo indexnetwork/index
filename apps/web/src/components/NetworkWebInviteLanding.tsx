@@ -38,7 +38,7 @@ function isInviteRejected(err: unknown): boolean {
 }
 
 /** Terminal outcomes that keep the visitor on this page instead of the app. */
-type JoinOutcome = "pending" | "declined";
+type JoinOutcome = "pending" | "waitlisted" | "declined";
 
 /**
  * Web invite landing (`/l/:code`): preview the network, send the visitor to
@@ -170,7 +170,7 @@ export default function NetworkWebInviteLanding() {
       }
       if (result.status === "pending" || result.status === "waitlisted") {
         setJoining(false);
-        setJoinOutcome("pending");
+        setJoinOutcome(result.status);
         return;
       }
       // Membership now exists, so /auth/me can report a pending consent before we leave this page.
@@ -252,6 +252,11 @@ export default function NetworkWebInviteLanding() {
       ) : joinOutcome === "pending" ? (
         <>
           <p className="site-p">you asked to join. an admin reviews it, and you&apos;re in as soon as they approve.</p>
+          <div className="site-btn-row">{whileWaiting}</div>
+        </>
+      ) : joinOutcome === "waitlisted" ? (
+        <>
+          <p className="site-p">You&apos;re on the waitlist. You&apos;ll get in once someone here is a match for what you&apos;re looking for.</p>
           <div className="site-btn-row">{whileWaiting}</div>
         </>
       ) : joinOutcome === "declined" ? (

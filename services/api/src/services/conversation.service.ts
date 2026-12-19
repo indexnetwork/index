@@ -249,7 +249,7 @@ export class ConversationService {
    * @returns Ordered list of messages
    * @throws Error if opts.userId is provided and is not a participant
    */
-  async getMessages(conversationId: string, opts?: { limit?: number; before?: string; userId?: string; intentId?: string; scope?: string }) {
+  async getMessages(conversationId: string, opts?: { limit?: number; before?: string; after?: string; userId?: string; intentId?: string; scope?: string }) {
     if (opts?.userId) {
       await this.verifyParticipant(opts.userId, conversationId);
     }

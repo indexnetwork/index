@@ -710,7 +710,7 @@ export class ConversationDatabaseAdapter {
    */
   async getMessages(
     conversationId: string,
-    opts?: { limit?: number; before?: string; userId?: string; intentId?: string; scope?: string },
+    opts?: { limit?: number; before?: string; after?: string; userId?: string; intentId?: string; scope?: string },
   ): Promise<Message[]> {
     const conditions = [eq(schema.messages.conversationId, conversationId)];
 
@@ -763,6 +763,38 @@ export class ConversationDatabaseAdapter {
         );
         if (beforeCondition) conditions.push(beforeCondition);
       }
+    }
+
+    if (opts?.after) {
+      // Cursor-based: messages created after the given one, oldest first, so a
+      // reader polling forward with a limit never skips any.
+      const [ref] = await db
+        .select({ createdAt: schema.messages.createdAt, id: schema.messages.id })
+        .from(schema.messages)
+        .where(and(
+          eq(schema.messages.id, opts.after),
+          eq(schema.messages.conversationId, conversationId),
+        ))
+        .limit(1);
+
+      if (ref) {
+        const afterCondition = or(
+          gt(schema.messages.createdAt, ref.createdAt),
+          and(
+            eq(schema.messages.createdAt, ref.createdAt),
+            gt(schema.messages.id, ref.id),
+          ),
+        );
+        if (afterCondition) conditions.push(afterCondition);
+      }
+
+      let forward = db
+        .select()
+        .from(schema.messages)
+        .where(and(...conditions))
+        .orderBy(asc(schema.messages.createdAt), asc(schema.messages.id));
+      if (opts.limit) forward = forward.limit(opts.limit) as typeof forward;
+      return forward;
     }
 
     // Query newest messages first (DESC), then reverse for chronological order.

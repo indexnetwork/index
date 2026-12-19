@@ -1,11 +1,97 @@
+import { createDecide, screens, type Decide } from '@indexnetwork/agent';
+
 import { agentDatabaseAdapter, type AgentRegistryStore } from '../adapters/agent.database.adapter';
-import { conversationDatabaseAdapter, type ConversationDatabaseAdapter } from '../adapters/database.adapter';
-import { StewardAlreadyOnError, stewardDatabaseAdapter, type StewardDatabaseAdapter, type StewardWiring } from '../adapters/steward.database.adapter';
+import { chatDatabaseAdapter, conversationDatabaseAdapter, intentDatabaseAdapter, userDatabaseAdapter, type ConversationDatabaseAdapter } from '../adapters/database.adapter';
+import { embedderAdapter } from '../adapters/embedder.adapter';
+import { StewardAlreadyOnError, stewardDatabaseAdapter, type StewardDatabaseAdapter, type StewardNetworkRow, type StewardWiring } from '../adapters/steward.database.adapter';
+import { background } from '../lib/background';
+import { queueMessageEmails } from '../lib/email/message-email.job';
+import { executeSendEmail } from '../lib/email/transport.helper';
+import { inviteRequestApprovedTemplate, networkStewardAdmittedTemplate } from '../lib/email/templates';
+import { takesInviteRequests } from '../lib/index-early';
 import { log } from '../lib/log';
+import { publishStewardEvent, publishStewardMessage } from '../lib/steward/steward-events';
 import { createStewardKey, revokeStewardKey, revokeStewardKeysForNetwork } from '../lib/steward/steward-key';
 import { callStewardService, unregisterSteward } from '../lib/steward/steward-service-client';
+import type { NetworkJoinRequestStatus } from '../schemas/database.schema';
 
 const logger = log.service.from('StewardService');
+
+/** Screen calls one trial match may make, across all of the applicant's intents. */
+const TRIAL_SCREEN_CAP = 20;
+/** Nearest intents read per applicant intent. */
+const TRIAL_SEARCH_LIMIT = 10;
+/** Distinct people screened per applicant intent. */
+const TRIAL_PEOPLE_PER_INTENT = 5;
+/** Steward chat messages returned when the caller names no cursor. */
+const CHAT_PAGE = 50;
+
+/** Who is calling a steward action: the steward's own key, or an owner's (or admin's) session. */
+export interface StewardCaller {
+  userId: string;
+  /** Set for a steward key: the network it belongs to. */
+  stewardNetworkId?: string;
+  /** Set for any API key. */
+  apiKeyId?: string;
+}
+
+/** A caller cleared to act on one network's steward routes. */
+export interface StewardActor {
+  network: StewardNetworkRow;
+  /** The owner owner-only actions run as: the steward's owner for its key, else the caller or an owner. */
+  actingUserId: string;
+  /** The caller's own user id. */
+  callerUserId: string;
+  decidedBy: 'owner' | 'steward';
+}
+
+/** One person the applicant would meet here, in one plain line. */
+export interface TrialMatch {
+  reason: string;
+}
+
+export interface TrialMatchResult {
+  matches: TrialMatch[];
+  intentCount: number;
+}
+
+export type StewardDecision = 'admit' | 'waitlist' | 'block';
+
+let trialDecideModel: Decide | null = null;
+
+/** The decision model trial matches screen with, made on first use. */
+function trialDecide(): Decide {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) throw new StewardError('Trial matches are not available right now', 503);
+  trialDecideModel ??= createDecide({
+    apiKey,
+    headers: { 'HTTP-Referer': 'https://index.network/steward', 'X-Title': 'Index Network Steward' },
+  });
+  return trialDecideModel;
+}
+
+/** One line of at most `max` characters, without trailing punctuation. */
+function oneLine(text: string, max = 140): string {
+  const flat = text.replace(/\s+/g, ' ').trim().replace(/[.!?;:,\s]+$/, '');
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+}
+
+/**
+ * Why a trial match is one, from the two statements alone: what the applicant
+ * wrote, and what the member here wrote for this network. No names, no scores.
+ */
+function trialMatchReason(applicantStatement: string, counterpartStatement: string): string {
+  return `Looking for: ${oneLine(applicantStatement)}. Someone here: ${oneLine(counterpartStatement)}.`;
+}
+
+/** Map the network adapter's thrown messages to steward errors. */
+function asStewardError(error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('Access denied')) throw new StewardError(message, 403);
+  if (message.includes('not found') || message.includes('Not found')) throw new StewardError(message, 404);
+  if (message.startsWith('Cannot ')) throw new StewardError(message, 409);
+  throw error;
+}
 
 /** A refused steward change, carrying the HTTP status the controller answers with. */
 export class StewardError extends Error {
@@ -217,6 +303,315 @@ export class StewardService {
    */
   async isKeyLive(networkId: string, apiKeyId: string): Promise<boolean> {
     return this.db.isStewardKeyLive(networkId, apiKeyId);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Steward actions
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Clear a caller for one network's steward routes. The steward's own live
+   * key for this network passes and acts as its owner; a session passes when
+   * its user is an owner or admin here. Any other key, a steward key for
+   * another network, and everyone else are refused.
+   * @param networkId - The network in the route.
+   * @param caller - Who is calling.
+   * @returns The network and who the actions run as.
+   * @throws StewardError 404 when the network is missing, 403 when refused.
+   */
+  async authorize(networkId: string, caller: StewardCaller): Promise<StewardActor> {
+    const network = await this.db.getNetwork(networkId);
+    if (!network) throw new StewardError('Network not found', 404);
+    const steward = network.permissions.steward;
+
+    if (caller.stewardNetworkId !== undefined) {
+      if (caller.stewardNetworkId !== networkId || !steward?.enabled || steward.apiKeyId !== caller.apiKeyId) {
+        throw new StewardError("This key does not belong to this network's steward", 403);
+      }
+      return { network, actingUserId: steward.ownerUserId, callerUserId: caller.userId, decidedBy: 'steward' };
+    }
+    if (caller.apiKeyId !== undefined) {
+      throw new StewardError("Only the network's steward or an owner's session can do this", 403);
+    }
+
+    const permissions = await this.db.getMemberPermissions(networkId, caller.userId);
+    if (!permissions?.includes('owner') && !permissions?.includes('admin')) {
+      throw new StewardError('Only an owner or admin of this network can do this', 403);
+    }
+    if (permissions.includes('owner')) {
+      return { network, actingUserId: caller.userId, callerUserId: caller.userId, decidedBy: 'owner' };
+    }
+    // An admin's owner-level actions run as the steward's owner, else the first owner.
+    const owners = await this.db.listOwnerIds(networkId);
+    const actingUserId = steward?.ownerUserId && owners.includes(steward.ownerUserId) ? steward.ownerUserId : owners[0];
+    if (!actingUserId) throw new StewardError('This network has no owner to act for', 409);
+    return { network, actingUserId, callerUserId: caller.userId, decidedBy: 'owner' };
+  }
+
+  /**
+   * Join requests waiting on a decision, or those in one state.
+   * @param networkId - The network.
+   * @param status - One state to list; without it, pending and waitlisted.
+   */
+  async listJoinRequests(networkId: string, status?: NetworkJoinRequestStatus) {
+    const statuses: NetworkJoinRequestStatus[] = status ? [status] : ['pending', 'waitlisted'];
+    const rows = await this.db.listJoinRequests(networkId, statuses);
+    return rows.map((row) => ({
+      userId: row.userId,
+      name: row.name,
+      bio: row.bio,
+      status: row.status,
+      source: row.source,
+      reason: row.reason,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  /**
+   * Who an applicant would meet here, without anything happening. Each of the
+   * applicant's shareable intents is searched against this network's
+   * network-visible intents; the nearest five people per intent are screened
+   * with the decision model, and every `reach` is a match. Writes nothing: no
+   * opportunities, no negotiations, no messages. At most
+   * {@link TRIAL_SCREEN_CAP} screens per trial.
+   * @param networkId - The network.
+   * @param applicantId - Someone with a join request here.
+   * @returns One plain line per match, and how many intents were tried.
+   * @throws StewardError 404 when the person has no join request here, 503 when no decision model is configured.
+   */
+  async trialMatch(networkId: string, applicantId: string): Promise<TrialMatchResult> {
+    if (!await this.db.getJoinRequestStatus(networkId, applicantId)) {
+      throw new StewardError('This person has not asked to join this network', 404);
+    }
+    const applicant = await this.db.getPerson(applicantId);
+    if (!applicant) throw new StewardError('This person has not asked to join this network', 404);
+
+    const intents = await this.db.listShareableIntents(applicantId);
+    if (intents.length === 0) return { matches: [], intentCount: 0 };
+
+    const decide = trialDecide();
+    const user = { id: applicant.id, name: applicant.name, intro: applicant.intro, location: applicant.location, timezone: applicant.timezone };
+    const matches: TrialMatch[] = [];
+    const matched = new Set<string>();
+    let screened = 0;
+
+    for (const intent of intents) {
+      if (screened >= TRIAL_SCREEN_CAP) break;
+      const found = await embedderAdapter.searchIntentCandidates(intent.embedding, {
+        networkScope: [networkId],
+        excludeUserId: applicantId,
+        limit: TRIAL_SEARCH_LIMIT,
+        minScore: 0,
+      });
+      const people = new Set<string>();
+      const picked = found.filter((candidate) => {
+        if (people.size >= TRIAL_PEOPLE_PER_INTENT || people.has(candidate.userId)) return false;
+        people.add(candidate.userId);
+        return true;
+      });
+      const details = new Map(
+        (await intentDatabaseAdapter.listCounterpartyCandidates(intent.id, picked.map((candidate) => candidate.id)))
+          .map((row) => [row.id, row]),
+      );
+
+      for (const candidate of picked) {
+        if (screened >= TRIAL_SCREEN_CAP) break;
+        if (matched.has(candidate.userId)) continue;
+        const counterpart = details.get(candidate.id);
+        if (!counterpart) continue;
+        screened += 1;
+        const verdict = await screens(
+          { user, intent: { id: intent.id, statement: intent.statement }, principalConversation: [], decide },
+          { statement: counterpart.statement, bio: counterpart.bio, location: counterpart.location, name: counterpart.name, joined: counterpart.joined },
+        );
+        if (verdict !== 'reach') continue;
+        matched.add(candidate.userId);
+        matches.push({ reason: trialMatchReason(intent.statement, counterpart.statement) });
+      }
+    }
+
+    logger.info('Trial match', { networkId, intentCount: intents.length, screened, matches: matches.length });
+    return { matches, intentCount: intents.length };
+  }
+
+  /**
+   * Decide a join request. `admit` goes through the owner's approve path and
+   * emails a person let in from the waitlist; `waitlist` and `block` record
+   * the status with who decided and why. Only someone with a join request
+   * here can be decided: a blocked request is admitted only after an undo.
+   * @param actor - From {@link authorize}.
+   * @param userId - The applicant.
+   * @param decision - What to do.
+   * @param reason - Why, for the owners.
+   * @returns The applicant's status afterwards: `member`, `waitlisted` or `blocked`.
+   * @throws StewardError 404 without a join request, 409 when the request is not in a state the decision applies to.
+   */
+  async decide(actor: StewardActor, userId: string, decision: StewardDecision, reason: string): Promise<{ status: 'member' | 'waitlisted' | 'blocked' }> {
+    const networkId = actor.network.id;
+    const prior = await this.db.getJoinRequestStatus(networkId, userId);
+    if (!prior) throw new StewardError('This person has not asked to join this network', 404);
+    if (prior !== 'pending' && prior !== 'waitlisted') {
+      throw new StewardError(
+        prior === 'blocked' ? 'This request is blocked; undo it before deciding again' : 'This request was already declined',
+        409,
+      );
+    }
+
+    if (decision === 'admit') {
+      try {
+        // The owner's approve path. It clears the request row, so the decision lives in the log.
+        await chatDatabaseAdapter.reviewNetworkJoinRequest(networkId, userId, actor.actingUserId, 'approve');
+      } catch (error: unknown) {
+        asStewardError(error);
+      }
+      void this.emailAdmitted(actor.network, userId, prior);
+      logger.info('Join request admitted', { networkId, userId, decidedBy: actor.decidedBy, prior });
+      return { status: 'member' };
+    }
+
+    const status = decision === 'waitlist' ? 'waitlisted' : 'blocked';
+    const updated = await this.db.decideJoinRequest(networkId, userId, ['pending', 'waitlisted'], {
+      status,
+      decidedBy: actor.decidedBy,
+      reason,
+    });
+    if (!updated) throw new StewardError('This request changed meanwhile; read it again', 409);
+    logger.info('Join request decided', { networkId, userId, status, decidedBy: actor.decidedBy });
+    return { status };
+  }
+
+  /**
+   * Take back an admit or a block. An admitted member is removed and put on
+   * the waitlist; a blocked request goes back to the waitlist. Either way the
+   * steward hears `network.intent_added` for the applicant, so it checks them
+   * again.
+   * @param actor - From {@link authorize}.
+   * @param userId - The person.
+   * @throws StewardError 403 for an owner, 409 when there is nothing to undo.
+   */
+  async undo(actor: StewardActor, userId: string): Promise<{ status: 'waitlisted' }> {
+    const networkId = actor.network.id;
+    const decision = { status: 'waitlisted' as const, decidedBy: actor.decidedBy, reason: null };
+    const permissions = await this.db.getMemberPermissions(networkId, userId);
+
+    if (permissions) {
+      if (permissions.includes('owner')) throw new StewardError('An owner cannot be moved to the waitlist', 403);
+      try {
+        await chatDatabaseAdapter.removeMemberForOwner(networkId, userId, actor.actingUserId);
+      } catch (error: unknown) {
+        asStewardError(error);
+      }
+      await this.db.upsertJoinRequest(networkId, userId, decision);
+    } else {
+      const status = await this.db.getJoinRequestStatus(networkId, userId);
+      if (status === 'blocked') {
+        const updated = await this.db.decideJoinRequest(networkId, userId, ['blocked'], decision);
+        if (!updated) throw new StewardError('This request changed meanwhile; read it again', 409);
+      } else if (status !== 'waitlisted') {
+        throw new StewardError('There is no admit or block to undo for this person', 409);
+      }
+    }
+
+    logger.info('Steward decision undone', { networkId, userId, decidedBy: actor.decidedBy });
+    void publishStewardEvent(networkId, 'network.intent_added', { applicantId: userId });
+    return { status: 'waitlisted' };
+  }
+
+  /**
+   * Remove a member, as the owner. With `block`, a blocked join request is
+   * recorded so they cannot come back in. Owners are never removed here.
+   * @param actor - From {@link authorize}.
+   * @param memberId - The member.
+   * @param options - Whether to block, and why.
+   * @throws StewardError 404 when they are not a member, 403 for an owner.
+   */
+  async removeMember(actor: StewardActor, memberId: string, options: { block: boolean; reason: string }): Promise<void> {
+    const networkId = actor.network.id;
+    const permissions = await this.db.getMemberPermissions(networkId, memberId);
+    if (!permissions) throw new StewardError('Member not found', 404);
+    if (permissions.includes('owner')) throw new StewardError('An owner cannot be removed', 403);
+    try {
+      await chatDatabaseAdapter.removeMemberForOwner(networkId, memberId, actor.actingUserId);
+    } catch (error: unknown) {
+      asStewardError(error);
+    }
+    if (options.block) {
+      await this.db.upsertJoinRequest(networkId, memberId, { status: 'blocked', decidedBy: actor.decidedBy, reason: options.reason });
+    }
+    logger.info('Member removed by steward route', { networkId, memberId, block: options.block, decidedBy: actor.decidedBy });
+  }
+
+  /**
+   * Read the steward chat.
+   * @param actor - From {@link authorize}.
+   * @param after - Only messages after this one, oldest first.
+   * @throws StewardError 409 when the network has no steward chat.
+   */
+  async getChat(actor: StewardActor, after?: string) {
+    const conversationId = this.chatId(actor);
+    return this.conversations.getMessages(conversationId, after ? { after, limit: 100 } : { limit: CHAT_PAGE });
+  }
+
+  /**
+   * Post into the steward chat: the steward's key posts as the steward agent,
+   * a session as its user, which the steward then hears as `network.steward_message`.
+   * @param actor - From {@link authorize}.
+   * @param text - The message.
+   * @param metadata - Optional metadata kept with the message.
+   * @returns The new message's id.
+   * @throws StewardError 409 when the network has no steward chat, 403 when the poster is not in it.
+   */
+  async postChat(actor: StewardActor, text: string, metadata?: Record<string, unknown>): Promise<{ messageId: string }> {
+    const conversationId = this.chatId(actor);
+    const parts = [{ kind: 'text', text }];
+    if (actor.decidedBy === 'steward') {
+      const agentId = actor.network.permissions.steward!.agentId;
+      if (!await this.conversations.isParticipant(conversationId, agentId)) {
+        throw new StewardError('The steward is not in its chat', 409);
+      }
+      const message = await this.conversations.createMessage({ conversationId, senderId: agentId, role: 'agent', parts, metadata });
+      return { messageId: message.id };
+    }
+    if (!await this.conversations.isParticipant(conversationId, actor.callerUserId)) {
+      throw new StewardError('You are not in this steward chat', 403);
+    }
+    const message = await this.conversations.createMessage({ conversationId, senderId: actor.callerUserId, role: 'user', parts, metadata });
+    // As the conversation routes do for any user message: the other owners get
+    // their message emails, and the steward hears it on its owner's stream.
+    background('message-email', () => queueMessageEmails(conversationId, actor.callerUserId));
+    void publishStewardMessage(conversationId, message.id);
+    return { messageId: message.id };
+  }
+
+  /** The steward chat's conversation id. */
+  private chatId(actor: StewardActor): string {
+    const conversationId = actor.network.permissions.steward?.conversationId;
+    if (!conversationId) throw new StewardError('This network has no steward chat', 409);
+    return conversationId;
+  }
+
+  /**
+   * Tell someone let in that they are in. Someone let in from the waitlist
+   * gets the steward's admitted email; a pending invite request gets what an
+   * owner's approval sends (only for a network that takes requests; a link
+   * joiner is told on the invite page). Never throws.
+   */
+  private async emailAdmitted(network: StewardNetworkRow, userId: string, prior: 'pending' | 'waitlisted'): Promise<void> {
+    try {
+      if (prior === 'pending' && !takesInviteRequests(network.id, network.permissions)) return;
+      const user = await userDatabaseAdapter.findById(userId);
+      if (!user?.email || user.deletedAt) return;
+      const base = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');
+      const rendered = prior === 'waitlisted'
+        ? networkStewardAdmittedTemplate({
+          networkTitle: network.title,
+          networkUrl: `${base}/networks/${encodeURIComponent(network.id)}`,
+        })
+        : inviteRequestApprovedTemplate({ networkName: network.title, homeUrl: base });
+      await executeSendEmail({ to: user.email, subject: rendered.subject, html: rendered.html, text: rendered.text });
+    } catch (error: unknown) {
+      logger.error('Failed to email admitted applicant', { networkId: network.id, userId, error: String(error) });
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-import { and, db, eq, inArray, isNull, schema, sql } from './database.shared';
+import { activeOwnIntentsWhere, and, db, desc, eq, inArray, isNotNull, isNull, normalizeEmbedding, schema, sql } from './database.shared';
 
 /** A network's steward wiring as stored in `networks.permissions.steward`. */
 export type StewardWiring = NonNullable<schema.NetworkPermissionsState['steward']>;
@@ -11,9 +11,37 @@ export class StewardAlreadyOnError extends Error {
   }
 }
 
+/** A join request as the steward reads it: who asked, and where it stands. */
+export interface StewardJoinRequestRow {
+  userId: string;
+  name: string;
+  bio: string | null;
+  status: schema.NetworkJoinRequestStatus;
+  source: 'request' | 'link';
+  reason: string | null;
+  createdAt: Date;
+}
+
+/** An applicant's intent that joining would share into the network. */
+export interface StewardApplicantIntent {
+  id: string;
+  statement: string;
+  embedding: number[];
+}
+
+/** A person's own profile facts, as the decision model reads them. */
+export interface StewardPersonRow {
+  id: string;
+  name: string;
+  intro: string | null;
+  location: string | null;
+  timezone: string | null;
+}
+
 /** What enable and disable read about a network. */
 export interface StewardNetworkRow {
   id: string;
+  title: string;
   permissions: schema.NetworkPermissionsState;
 }
 
@@ -31,13 +59,14 @@ export class StewardDatabaseAdapter {
    */
   async getNetwork(networkId: string): Promise<StewardNetworkRow | null> {
     const [row] = await db
-      .select({ id: schema.networks.id, permissions: schema.networks.permissions })
+      .select({ id: schema.networks.id, title: schema.networks.title, permissions: schema.networks.permissions })
       .from(schema.networks)
       .where(and(eq(schema.networks.id, networkId), isNull(schema.networks.deletedAt)))
       .limit(1);
     if (!row) return null;
     return {
       id: row.id,
+      title: row.title,
       permissions: row.permissions ?? { joinPolicy: 'invite_only', invitationLink: null },
     };
   }
@@ -167,6 +196,146 @@ export class StewardDatabaseAdapter {
       .where(eq(schema.conversations.id, conversationId))
       .limit(1);
     return Boolean(row);
+  }
+
+  /**
+   * A live member's roles in a network.
+   * @param networkId - The network.
+   * @param userId - The person.
+   * @returns Their permissions (`owner`, `admin`, `member`), or null when they are not a member.
+   */
+  async getMemberPermissions(networkId: string, userId: string): Promise<string[] | null> {
+    const [row] = await db
+      .select({ permissions: schema.networkMembers.permissions })
+      .from(schema.networkMembers)
+      .where(and(
+        eq(schema.networkMembers.networkId, networkId),
+        eq(schema.networkMembers.userId, userId),
+        isNull(schema.networkMembers.deletedAt),
+      ))
+      .limit(1);
+    return row ? (row.permissions ?? []) : null;
+  }
+
+  /**
+   * Join requests in the given states, newest first. Deleted accounts are left out.
+   * @param networkId - The network.
+   * @param statuses - Which states to list.
+   */
+  async listJoinRequests(networkId: string, statuses: schema.NetworkJoinRequestStatus[]): Promise<StewardJoinRequestRow[]> {
+    if (statuses.length === 0) return [];
+    return db
+      .select({
+        userId: schema.networkJoinRequests.userId,
+        name: schema.users.name,
+        bio: schema.users.intro,
+        status: schema.networkJoinRequests.status,
+        source: schema.networkJoinRequests.source,
+        reason: schema.networkJoinRequests.reason,
+        createdAt: schema.networkJoinRequests.createdAt,
+      })
+      .from(schema.networkJoinRequests)
+      .innerJoin(schema.users, eq(schema.users.id, schema.networkJoinRequests.userId))
+      .where(and(
+        eq(schema.networkJoinRequests.networkId, networkId),
+        inArray(schema.networkJoinRequests.status, statuses),
+        isNull(schema.users.deletedAt),
+      ))
+      .orderBy(desc(schema.networkJoinRequests.createdAt));
+  }
+
+  /**
+   * One person's join request in a network.
+   * @returns Its status, or null when they have none.
+   */
+  async getJoinRequestStatus(networkId: string, userId: string): Promise<schema.NetworkJoinRequestStatus | null> {
+    const [row] = await db
+      .select({ status: schema.networkJoinRequests.status })
+      .from(schema.networkJoinRequests)
+      .where(and(eq(schema.networkJoinRequests.networkId, networkId), eq(schema.networkJoinRequests.userId, userId)))
+      .limit(1);
+    return row?.status ?? null;
+  }
+
+  /**
+   * Record a decision on an existing join request. A request that is not in
+   * one of `from` is left alone, so a decision never lands on a row that moved
+   * under it.
+   * @param networkId - The network.
+   * @param userId - The applicant.
+   * @param from - The states the request may be in.
+   * @param decision - The new status, who decided, and why.
+   * @returns Whether a request was updated.
+   */
+  async decideJoinRequest(
+    networkId: string,
+    userId: string,
+    from: schema.NetworkJoinRequestStatus[],
+    decision: { status: schema.NetworkJoinRequestStatus; decidedBy: 'owner' | 'steward'; reason: string | null },
+  ): Promise<boolean> {
+    const now = new Date();
+    const updated = await db
+      .update(schema.networkJoinRequests)
+      .set({ ...decision, decidedAt: now, updatedAt: now })
+      .where(and(
+        eq(schema.networkJoinRequests.networkId, networkId),
+        eq(schema.networkJoinRequests.userId, userId),
+        inArray(schema.networkJoinRequests.status, from),
+      ))
+      .returning({ userId: schema.networkJoinRequests.userId });
+    return updated.length > 0;
+  }
+
+  /**
+   * Write a join request in the given state, creating it when there is none.
+   * Used after someone leaves the member list (undo, removal), when the
+   * membership has already cleared their earlier request.
+   * @param networkId - The network.
+   * @param userId - The person.
+   * @param decision - The status, who decided, and why.
+   */
+  async upsertJoinRequest(
+    networkId: string,
+    userId: string,
+    decision: { status: schema.NetworkJoinRequestStatus; decidedBy: 'owner' | 'steward'; reason: string | null },
+  ): Promise<void> {
+    const now = new Date();
+    await db
+      .insert(schema.networkJoinRequests)
+      .values({ networkId, userId, ...decision, decidedAt: now })
+      .onConflictDoUpdate({
+        target: [schema.networkJoinRequests.networkId, schema.networkJoinRequests.userId],
+        set: { ...decision, decidedAt: now, updatedAt: now },
+      });
+  }
+
+  /**
+   * The intents joining would share into a network: active, own and not
+   * private (the rule `linkMemberIntents` applies), with a stored embedding.
+   * @param userId - The applicant.
+   */
+  async listShareableIntents(userId: string): Promise<StewardApplicantIntent[]> {
+    const rows = await db
+      .select({ id: schema.intents.id, payload: schema.intents.payload, summary: schema.intents.summary, embedding: schema.intents.embedding })
+      .from(schema.intents)
+      .where(and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false), isNotNull(schema.intents.embedding)))
+      .orderBy(desc(schema.intents.createdAt));
+    return rows
+      .map((row) => ({ id: row.id, statement: row.summary?.trim() || row.payload, embedding: normalizeEmbedding(row.embedding) }))
+      .filter((row) => row.embedding.length > 0);
+  }
+
+  /**
+   * A live person's own profile facts.
+   * @returns The person, or null when the account is missing or deleted.
+   */
+  async getPerson(userId: string): Promise<StewardPersonRow | null> {
+    const [row] = await db
+      .select({ id: schema.users.id, name: schema.users.name, intro: schema.users.intro, location: schema.users.location, timezone: schema.users.timezone })
+      .from(schema.users)
+      .where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)))
+      .limit(1);
+    return row ?? null;
   }
 }
 
