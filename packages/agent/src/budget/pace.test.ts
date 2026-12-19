@@ -9,6 +9,7 @@ const NOW = new Date("2026-12-01T09:00:00Z");
 function budget(overrides: Partial<AgentBudget> = {}): AgentBudget {
   return {
     enabled: true,
+    agentId: "a1",
     monthlyCents: 5000,
     acceptCents: 50,
     dailyAccepts: 3,

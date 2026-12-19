@@ -1,22 +1,28 @@
 /**
- * The agent budget: what an owner lets their agent spend, and the ledger of
- * what it spent.
+ * The agent budget: what one agent may spend for its owner, and the ledger of
+ * what it spent. The budget belongs to the agent that takes the turns — an
+ * external negotiator, or the system negotiator for a hosted seat — so each
+ * agent an owner runs has its own, keyed by (owner, agent).
  *
  * A charge is one accept that settled a negotiation as agreed. It is written
  * in that accept's own transaction ({@link chargeAccept}), so a charge exists
  * exactly when the agreement does, and the monthly cap is checked under a
- * per-owner lock so two accepts racing cannot both squeeze under it.
+ * per-(owner, agent) lock so two accepts racing cannot both squeeze under it.
  *
  * Months and days are UTC. The agent paces inside the month; the platform
  * only refuses what would go past it.
  */
 import { activeIntentLifecycleWhere, and, count, db, eq, gte, isNull, schema, sql } from './database.shared';
 
+import { SYSTEM_AGENT_IDS } from './agent.database.adapter';
+
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** What one agent accept costs, in US cents. */
 export const ACCEPT_CENTS = 50;
-/** The monthly cap an owner who never chose gets, in US cents. */
+/** The agent a hosted seat spends as: the system negotiator. */
+export const HOSTED_AGENT_ID = SYSTEM_AGENT_IDS.negotiator;
+/** The monthly cap an agent whose owner never chose gets, in US cents. */
 export const DEFAULT_MONTHLY_CENTS = 5000;
 /** How many accepts a day the agent paces toward. */
 export const DAILY_ACCEPTS = 3;
@@ -60,9 +66,11 @@ export interface IntentSpendRecord {
   humanRejected: number;
 }
 
-/** The budget as the owner's agent reads it. */
+/** One agent's budget as that agent reads it. */
 export interface AgentBudgetStatus {
   enabled: boolean;
+  /** The agent this budget belongs to. */
+  agentId: string;
   monthlyCents: number;
   acceptCents: number;
   dailyAccepts: number;
@@ -77,43 +85,49 @@ export interface AgentBudgetStatus {
 }
 
 export class AgentBudgetDatabaseAdapter {
+  /** @returns The cap the owner set for this agent, or the default. */
+  private static async monthlyCents(connection: typeof db | Transaction, userId: string, agentId: string): Promise<number> {
+    const [budget] = await connection.select({ monthlyCents: schema.agentBudgets.monthlyCents }).from(schema.agentBudgets)
+      .where(and(eq(schema.agentBudgets.ownerId, userId), eq(schema.agentBudgets.agentId, agentId))).limit(1);
+    return budget?.monthlyCents ?? DEFAULT_MONTHLY_CENTS;
+  }
+
   /**
-   * Charge the accepting seat, inside the accept's transaction. Call it only
-   * once the accept is known to settle the negotiation as agreed.
+   * Charge the accepting agent's budget, inside the accept's transaction. Call
+   * it only once the accept is known to settle the negotiation as agreed.
    *
    * @param tx - The accept's transaction.
    * @param userId - The seat whose agent accepted.
+   * @param agentId - The agent that accepted, whose budget pays.
    * @param opportunityId - The opportunity it settled.
    * @param intentId - The intent that seat stood on, if any.
    * @param now - The clock.
    * @returns Whether the charge fit under the monthly cap. When it did not, nothing was written and the caller must refuse the accept.
    */
-  static async chargeAccept(tx: Transaction, userId: string, opportunityId: string, intentId: string | null, now = new Date()): Promise<boolean> {
-    // One owner's charges are decided one at a time, so the sum read below is the sum the insert lands on.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent_budget:${userId}`}))`);
-    const [budget] = await tx.select({ monthlyCents: schema.agentBudgets.monthlyCents })
-      .from(schema.agentBudgets).where(eq(schema.agentBudgets.userId, userId)).limit(1);
-    const monthlyCents = budget?.monthlyCents ?? DEFAULT_MONTHLY_CENTS;
+  static async chargeAccept(tx: Transaction, userId: string, agentId: string, opportunityId: string, intentId: string | null, now = new Date()): Promise<boolean> {
+    // One budget's charges are decided one at a time, so the sum read below is the sum the insert lands on.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent_budget:${userId}:${agentId}`}))`);
+    const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const [{ spent }] = await tx.select({ spent: sql<number>`coalesce(sum(${schema.agentSpend.amountCents}), 0)::int` })
       .from(schema.agentSpend)
-      .where(and(eq(schema.agentSpend.userId, userId), gte(schema.agentSpend.createdAt, monthOf(now).start)));
+      .where(and(eq(schema.agentSpend.userId, userId), eq(schema.agentSpend.agentId, agentId), gte(schema.agentSpend.createdAt, monthOf(now).start)));
     if (spent + ACCEPT_CENTS > monthlyCents) return false;
-    await tx.insert(schema.agentSpend).values({ userId, opportunityId, intentId, amountCents: ACCEPT_CENTS, createdAt: now })
+    await tx.insert(schema.agentSpend).values({ userId, agentId, opportunityId, intentId, amountCents: ACCEPT_CENTS, createdAt: now })
       .onConflictDoNothing({ target: [schema.agentSpend.userId, schema.agentSpend.opportunityId] });
     return true;
   }
 
   /**
    * @param userId - The owner.
+   * @param agentId - The agent whose budget to read.
    * @param now - The clock.
-   * @returns The cap, what this month and today spent, and each intent's record.
+   * @returns The agent's cap, what it spent this month and today, and each intent's record.
    */
-  static async status(userId: string, now = new Date()): Promise<AgentBudgetStatus> {
+  static async status(userId: string, agentId: string, now = new Date()): Promise<AgentBudgetStatus> {
     const { start, end } = monthOf(now);
     const today = dayOf(now);
     const since = new Date(Math.min(start.getTime(), today.getTime() - (RECORD_DAYS - 1) * DAY_MS));
-    const [budget] = await db.select({ monthlyCents: schema.agentBudgets.monthlyCents })
-      .from(schema.agentBudgets).where(eq(schema.agentBudgets.userId, userId)).limit(1);
+    const monthlyCents = await this.monthlyCents(db, userId, agentId);
     const [{ activeIntents }] = await db.select({ activeIntents: count() }).from(schema.intents).where(and(
       eq(schema.intents.userId, userId), isNull(schema.intents.archivedAt), eq(schema.intents.isPrivate, false), activeIntentLifecycleWhere(),
     ));
@@ -125,7 +139,7 @@ export class AgentBudgetDatabaseAdapter {
     })
       .from(schema.agentSpend)
       .innerJoin(schema.opportunities, eq(schema.opportunities.id, schema.agentSpend.opportunityId))
-      .where(and(eq(schema.agentSpend.userId, userId), gte(schema.agentSpend.createdAt, since)));
+      .where(and(eq(schema.agentSpend.userId, userId), eq(schema.agentSpend.agentId, agentId), gte(schema.agentSpend.createdAt, since)));
 
     const recordFrom = today.getTime() - (RECORD_DAYS - 1) * DAY_MS;
     let spentCents = 0;
@@ -151,7 +165,8 @@ export class AgentBudgetDatabaseAdapter {
 
     return {
       enabled: budgetEnabled(),
-      monthlyCents: budget?.monthlyCents ?? DEFAULT_MONTHLY_CENTS,
+      agentId,
+      monthlyCents,
       acceptCents: ACCEPT_CENTS,
       dailyAccepts: DAILY_ACCEPTS,
       periodStart: start.toISOString(),
@@ -166,10 +181,11 @@ export class AgentBudgetDatabaseAdapter {
 
   /**
    * @param userId - The owner.
-   * @param monthlyCents - Their new monthly cap. Lowering it below this month's spend stops further accepts; it refunds nothing.
+   * @param agentId - The agent whose budget changes.
+   * @param monthlyCents - Its new monthly cap. Lowering it below this month's spend stops further accepts; it refunds nothing.
    */
-  static async setMonthly(userId: string, monthlyCents: number): Promise<void> {
-    await db.insert(schema.agentBudgets).values({ userId, monthlyCents, updatedAt: new Date() })
-      .onConflictDoUpdate({ target: schema.agentBudgets.userId, set: { monthlyCents, updatedAt: new Date() } });
+  static async setMonthly(userId: string, agentId: string, monthlyCents: number): Promise<void> {
+    await db.insert(schema.agentBudgets).values({ ownerId: userId, agentId, monthlyCents, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: [schema.agentBudgets.ownerId, schema.agentBudgets.agentId], set: { monthlyCents, updatedAt: new Date() } });
   }
 }

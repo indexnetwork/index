@@ -251,10 +251,12 @@ export interface IntentSpend {
   humanRejected: number;
 }
 
-/** What the owner lets their agent spend, and what it spent. Cents are US cents; months and days are UTC. */
+/** What one agent may spend for its owner, and what it spent. Cents are US cents; months and days are UTC. */
 export interface AgentBudget {
   /** Whether Index charges accepts and enforces the cap. */
   enabled: boolean;
+  /** The agent this budget belongs to. */
+  agentId: string;
   monthlyCents: number;
   /** What one accept that settles a negotiation costs. */
   acceptCents: number;
@@ -327,8 +329,8 @@ export interface Index {
    */
   acceptOpportunity(id: string): Promise<{ opportunityId: string; status: "accepted" }>;
   /**
-   * The owner's agent budget. Optional: an Index without one has no budget,
-   * and an agent reading none spends without pacing.
+   * This agent's budget: each agent spends from its own. Optional: an Index
+   * without one has no budget, and an agent reading none spends without pacing.
    *
    * @returns The cap, what was spent, and each intent's record.
    */
@@ -558,9 +560,9 @@ export class IndexClient implements Index {
    *   already-committed turn as success instead of `not_your_turn`.
    * @returns The negotiation after the turn.
    */
-  /** @returns The owner's agent budget. */
+  /** @returns This agent's budget; the bound agent id names it. */
   async getBudget(): Promise<AgentBudget> {
-    return this.request<AgentBudget>("GET", "/agent-budget");
+    return this.request<AgentBudget>("GET", this.fence("/agent-budget"));
   }
 
   async submitTurn(

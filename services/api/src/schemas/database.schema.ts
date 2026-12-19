@@ -874,24 +874,38 @@ export const questionGroupMembers = pgTable('question_group_members', {
 }));
 
 /**
- * What an owner lets their agent spend. A missing row means the defaults: the
- * owner never chose, and the platform's numbers stand.
+ * What one agent may spend for its owner. The budget belongs to the agent
+ * that takes the turns: an external negotiator has its own, and a hosted seat
+ * spends on the system negotiator's row for that owner. A missing row means
+ * the platform's default.
  */
 export const agentBudgets = pgTable('agent_budgets', {
-  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  ownerId: text('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /**
+   * The agent this budget belongs to: an external agent's id, or the system
+   * negotiator's well-known id for a hosted seat. Not a foreign key, because
+   * the system negotiator's row is seeded rather than migrated, and a charge
+   * must never depend on it existing.
+   */
+  agentId: text('agent_id').notNull(),
   /** The hard monthly cap, in US cents. */
   monthlyCents: integer('monthly_cents').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  pk: primaryKey({ columns: [table.ownerId, table.agentId] }),
+}));
 
 /**
- * One charge: the owner's agent accepted, and the negotiation settled as
+ * One charge: an agent accepted for its owner, and the negotiation settled as
  * agreed. Written in the accept's own transaction, so a charge exists exactly
- * when the agreement does. One per seat and opportunity.
+ * when the agreement does. One per owner and opportunity.
  */
 export const agentSpend = pgTable('agent_spend', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  /** The owner the agent spent for. */
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** The agent that accepted and whose budget paid; see `agentBudgets.agentId`. */
+  agentId: text('agent_id').notNull(),
   opportunityId: text('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
   /** The intent the accepting seat stood on; null for an identity seat. */
   intentId: text('intent_id').references(() => intents.id, { onDelete: 'set null' }),
@@ -899,7 +913,7 @@ export const agentSpend = pgTable('agent_spend', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   userOpportunityIdx: uniqueIndex('agent_spend_user_opportunity_idx').on(table.userId, table.opportunityId),
-  userCreatedIdx: index('agent_spend_user_created_idx').on(table.userId, table.createdAt),
+  agentCreatedIdx: index('agent_spend_user_agent_created_idx').on(table.userId, table.agentId, table.createdAt),
 }));
 
 export type QuestionGroup = typeof questionGroups.$inferSelect;

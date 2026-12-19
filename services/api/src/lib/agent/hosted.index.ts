@@ -15,7 +15,7 @@ import { UserDatabaseAdapter } from '../../adapters/user.database.adapter';
 import { ConversationService } from '../../services/conversation.service';
 import { intentService } from '../../services/intent.service';
 import { introducerService } from '../../services/introducer.service';
-import { agentBudgetService } from '../../services/agent-budget.service';
+import { agentBudgetService, HOSTED_AGENT_ID } from '../../services/agent-budget.service';
 import { negotiationService, type NegotiationDetail as StoredNegotiation, type NegotiationView } from '../../services/negotiation.service';
 import { opportunityService } from '../../services/opportunity.service';
 
@@ -191,9 +191,9 @@ export class HostedIndex implements Index {
     return toNegotiationDetail(result);
   }
 
-  /** @returns The owner's agent budget, read in-process. */
+  /** @returns The hosted seat's budget: the system negotiator's, for this owner. */
   async getBudget(): Promise<AgentBudget> {
-    return agentBudgetService.status(this.userId);
+    return agentBudgetService.status(this.userId, HOSTED_AGENT_ID);
   }
 
   /** @param id - Opportunity id. @returns The negotiation with this seat holding the first turn of a new round. @throws When Index refuses. */

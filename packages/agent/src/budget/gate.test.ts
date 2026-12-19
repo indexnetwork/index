@@ -9,7 +9,7 @@ import { createBudgetGate } from "./gate.ts";
 const NOW = () => new Date("2026-12-01T09:00:00Z");
 
 const BUDGET: AgentBudget = {
-  enabled: true, monthlyCents: 5000, acceptCents: 50, dailyAccepts: 3,
+  enabled: true, agentId: "a1", monthlyCents: 5000, acceptCents: 50, dailyAccepts: 3,
   periodStart: "2026-12-01T00:00:00.000Z", periodEnd: "2027-01-01T00:00:00.000Z",
   spentCents: 0, spentTodayCents: 0, acceptsToday: 0, activeIntents: 1, intents: [],
 };
