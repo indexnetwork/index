@@ -37,14 +37,13 @@ function isInviteRejected(err: unknown): boolean {
   return err.status >= 400 && err.status < 500;
 }
 
-/** Terminal outcomes that keep the visitor on this page instead of the app. */
-type JoinOutcome = "pending" | "waitlisted" | "declined";
-
 /**
  * Web invite landing (`/l/:code`): preview the network, send the visitor to
  * sign in (which comes back here), accept the invitation automatically, then go
  * straight on: a new account to onboarding (which ends on Home), an
- * existing one to the network.
+ * existing one to the network. A network that lets people in by approval
+ * goes the same way: they already said join, so nothing here waits on it.
+ * The network's own page, and Home for someone in no network, show the wait.
  */
 export default function NetworkWebInviteLanding() {
   const { code } = useParams();
@@ -62,10 +61,9 @@ export default function NetworkWebInviteLanding() {
   const [previewKey, setPreviewKey] = useState(0);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [joinOutcome, setJoinOutcome] = useState<JoinOutcome | null>(null);
-  // Set once the join lands. Where to go next depends on the account, which
-  // may still be loading right after an inline sign-in.
-  const [joinedNetwork, setJoinedNetwork] = useState<Network | null>(null);
+  // Set once the join lands, or is waiting on an admin. Where to go next
+  // depends on the account, which may still be loading right after an inline sign-in.
+  const [joinedNetwork, setJoinedNetwork] = useState<{ network: Network; waiting: boolean } | null>(null);
   const joinStartedRef = useRef(false);
   // The summary request can finish before or after the counts. Held here so
   // whichever lands second still keeps the other's result.
@@ -169,20 +167,15 @@ export default function NetworkWebInviteLanding() {
         return;
       }
       if (result.status === "pending" || result.status === "waitlisted") {
-        setJoining(false);
-        setJoinOutcome(result.status);
+        setJoinedNetwork({ network: result.network, waiting: true });
         return;
       }
       // Membership now exists, so /auth/me can report a pending consent before we leave this page.
       await Promise.all([refetchUser(), refreshNetworks()]);
       addNetwork(result.network);
-      setJoinedNetwork(result.network);
+      setJoinedNetwork({ network: result.network, waiting: false });
     } catch (err) {
       setJoining(false);
-      if (err instanceof APIError && err.status === 403) {
-        setJoinOutcome("declined");
-        return;
-      }
       joinStartedRef.current = false;
       setJoinError(isInviteRejected(err) ? JOIN_EXPIRED : JOIN_FAILED);
       logger.error("Failed to accept invitation", { error: err });
@@ -196,12 +189,17 @@ export default function NetworkWebInviteLanding() {
 
   useEffect(() => {
     if (!joinedNetwork || !user) return;
-    if (!needsOnboarding(user)) {
-      navigate(networkPath(joinedNetwork), { replace: true });
+    // New here: first run, which ends on Home with this membership ready, or,
+    // still waiting, on Home showing the wait.
+    if (needsOnboarding(user)) {
+      navigate("/onboarding", { replace: true });
       return;
     }
-    // New here: first run, which ends on Home with this membership ready.
-    navigate("/onboarding", { replace: true });
+    const { network: joined, waiting } = joinedNetwork;
+    // Waiting: the network's own page shows it. One without a name yet has no
+    // such page for someone outside it, so Home, which shows it when they are
+    // in no network.
+    navigate(waiting && !joined.key ? "/" : networkPath(joined), { replace: true });
   }, [joinedNetwork, user, navigate]);
 
   // The clean link to hand to an agent, without whatever query the visit carried.
@@ -233,12 +231,7 @@ export default function NetworkWebInviteLanding() {
     );
   }
 
-  const showChoice = !joining && !joinError && !joinOutcome && !isAuthenticated && isReady;
-  // Waiting on an admin is no reason to wait on anything else: a new account
-  // sets up meanwhile, an existing one goes home.
-  const whileWaiting = needsOnboarding(user)
-    ? <Link className="site-btn" to="/onboarding">set up your profile meanwhile →</Link>
-    : <Link className="site-btn" to="/">go home →</Link>;
+  const showChoice = !joining && !joinError && !isAuthenticated && isReady;
 
   return (
     <NetworkInviteBoard
@@ -249,21 +242,6 @@ export default function NetworkWebInviteLanding() {
       inviteUrl={inviteUrl}
       status={showChoice ? null : joining ? (
         <button type="button" className="site-btn site-btn--block" disabled aria-busy="true">joining…</button>
-      ) : joinOutcome === "pending" ? (
-        <>
-          <p className="site-p">you asked to join. an admin reviews it, and you&apos;re in as soon as they approve.</p>
-          <div className="site-btn-row">{whileWaiting}</div>
-        </>
-      ) : joinOutcome === "waitlisted" ? (
-        <>
-          <p className="site-p">You&apos;re on the waitlist. You&apos;ll get in once someone here is a match for what you&apos;re looking for.</p>
-          <div className="site-btn-row">{whileWaiting}</div>
-        </>
-      ) : joinOutcome === "declined" ? (
-        <>
-          <p className="site-p">an admin declined your request to join this network.</p>
-          <div className="site-btn-row"><Link className="site-btn" to="/">go home →</Link></div>
-        </>
       ) : joinError ? (
         <>
           <p className="site-p">{joinError}</p>

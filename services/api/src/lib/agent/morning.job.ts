@@ -68,10 +68,15 @@ export async function composeMorningEmail(userId: string, name: string, since: D
     chatDatabaseAdapter.findPeerChats(userId, peerIds),
     morningGroups(userId),
   ]);
-  const isConnected = (person: { userId: string }) => priors.get(person.userId)?.status === 'accepted';
+  // Someone the owner already said yes to is not new, whether or not they answered:
+  // another match with them is listed apart and never asks for a second yes.
+  const isConnected = (person: { userId: string }) => priors.has(person.userId);
   const connected = owed.waiting.filter(isConnected).map((person) => {
     const last = chats.get(person.userId)?.lastMessage;
-    return { userId: person.userId, name: person.name, context: person.context, hasChat: chats.has(person.userId), noReply: !!last && last.fromUserId !== userId };
+    return {
+      userId: person.userId, name: person.name, context: person.context, hasChat: chats.has(person.userId),
+      noReply: !!last && last.fromUserId !== userId, mutual: priors.get(person.userId)?.status === 'accepted',
+    };
   });
   const waiting = await Promise.all(owed.waiting.filter((person) => !isConnected(person)).map(async (person, index) => {
     if (index >= MAX_WAITING) return person;

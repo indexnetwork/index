@@ -2081,8 +2081,9 @@ export class ChatDatabaseAdapter {
    * which case the caller is recorded as a pending request instead.
    * @param code - The invitation link code
    * @param userId - The authenticated user accepting the invitation
-   * @returns The network and the outcome: joined, already_member, pending, or waitlisted
-   * @throws Error if the code is invalid, or the user was previously declined
+   * @returns The network and the outcome: joined, already_member, pending, or waitlisted.
+   *   Someone declined before reads as pending: a decline is never shown.
+   * @throws Error if the code is invalid
    */
   async acceptNetworkInvitation(code: string, userId: string) {
     const network = await this.getNetworkByShareCode(code);
@@ -2106,9 +2107,10 @@ export class ChatDatabaseAdapter {
       .limit(1);
 
     // A decline outlives the gate that produced it: lifting approval admits the
-    // queue, it does not reopen the link to someone already turned away.
+    // queue, it does not reopen the link to someone already turned away. They
+    // are not told, either: to them the request is still waiting.
     if (existingRequest?.status === 'declined') {
-      throw new Error('Your request to join this network was declined');
+      return { status: 'pending' as const, network, membership: null };
     }
 
     // Waitlisted and blocked people are refused without a new row. A blocked
@@ -2184,6 +2186,26 @@ export class ChatDatabaseAdapter {
       .select({ id: networks.id, title: networks.title, key: networks.key, imageUrl: networks.imageUrl, permissions: networks.permissions })
       .from(networks)
       .where(and(eq(networks.id, networkId), isNull(networks.deletedAt)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /**
+   * The network someone most recently asked to join and is not in yet, by an
+   * invitation link or a request. A declined ask counts: it is never shown as one.
+   * @returns The network's invite card, or null when no ask is open
+   */
+  async getWaitingNetworkCard(userId: string) {
+    const [row] = await db
+      .select({ id: networks.id, title: networks.title, key: networks.key, imageUrl: networks.imageUrl, permissions: networks.permissions })
+      .from(networkJoinRequests)
+      .innerJoin(networks, eq(networks.id, networkJoinRequests.networkId))
+      .where(and(
+        eq(networkJoinRequests.userId, userId),
+        isNull(networks.deletedAt),
+        sql`NOT EXISTS (SELECT 1 FROM ${networkMembers} WHERE ${networkMembers.networkId} = ${networkJoinRequests.networkId} AND ${networkMembers.userId} = ${userId} AND ${networkMembers.deletedAt} IS NULL)`,
+      ))
+      .orderBy(desc(networkJoinRequests.createdAt))
       .limit(1);
     return row ?? null;
   }

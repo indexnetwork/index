@@ -35,7 +35,10 @@ export function useHeldAtRequest(): boolean {
  * (`/l/:code`) and a network's own page are how anyone else gets in, and both
  * stay reachable.
  *
- * Only holds while Index Early takes requests. Otherwise the app opens as before.
+ * Someone who already asked to join a network (by its invitation link, where an
+ * admin lets people in) gets that network's page instead, waiting on it.
+ *
+ * Only holds while there is a network to wait on or ask. Otherwise the app opens as before.
  */
 export default function NetworkGate({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -107,7 +110,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
         pulse={pulse}
       >
         <div className="invite-actions">
-          <RequestToJoin title={network.title} sent={access.status === "pending"} waitlisted={access.status === "waitlisted"} requesting={requesting} failed={failed} onRequest={() => void request()} />
+          <RequestToJoin networkId={network.id} title={network.title} sent={access.status === "pending" || access.status === "waitlisted"} requesting={requesting} failed={failed} onRequest={() => void request()} />
         </div>
       </NetworkJoinPage>
     </>

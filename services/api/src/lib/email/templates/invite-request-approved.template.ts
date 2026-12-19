@@ -12,7 +12,7 @@ export interface InviteRequestApprovedEmail {
   text: string;
 }
 
-/** Sent to someone who asked for an invite, when an owner lets them in. */
+/** Sent to someone waiting to be let into a network, when an owner lets them in. */
 export const inviteRequestApprovedTemplate = (
   p: InviteRequestApprovedParams,
 ): InviteRequestApprovedEmail => {

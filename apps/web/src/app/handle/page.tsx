@@ -13,7 +13,7 @@ import { useNetworksState } from "@/contexts/NetworksContext";
 import { apiClient, isNotFoundError } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { needsOnboarding } from "@/services/onboarding";
-import { NetworkJoinPage, RequestToJoin, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
+import { NetworkJoinPage, RequestToJoin, WaitingToJoin, joinLabel, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
 import { networksService as publicNetworks } from "@/services/networks";
 import { useBack } from "@/hooks/useBack";
 import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
@@ -100,12 +100,15 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   const returning = params.get("join") === "1";
   // Invite-only, and its owners take requests: ask here, then wait for them.
   const canRequest = !open && !!network.takesRequests;
-  const invite = useIndexEarlyAccess(canRequest && isAuthenticated && !networksLoading && !isMember);
+  // Read for anyone signed in and outside it: they may have asked already, by
+  // a request here or by an invitation link, and be waiting to be let in.
+  const invite = useIndexEarlyAccess(isAuthenticated && !networksLoading && !isMember);
   const sendRequest = invite.request;
   const returningToRequest = params.get("request") === "1";
   const autoRequested = useRef(false);
   // Asking is answered here; a read still in flight has nothing to say yet.
   const standing = invite.access?.network?.id === network.id ? invite.access.status : null;
+  const waiting = standing === "pending" || standing === "waitlisted";
 
   useEffect(() => {
     if (!shown || isMember) return;
@@ -194,17 +197,19 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
       pulse={pulse}
     >
       <div className="invite-actions">
-        {open ? (
+        {waiting ? (
+          <WaitingToJoin networkId={network.id} title={network.title} />
+        ) : open ? (
           <div className="invite-way">
             <button aria-busy={joining} type="button" className="site-btn site-btn--block" disabled={joining} onClick={() => void join()}>
-              {joining ? "joining…" : "join network →"}
+              {joining ? "joining…" : joinLabel(network.title)}
             </button>
             <p className="invite-hint" role="status">
               {failed ? "couldn't join right now. try again in a moment." : "your agent starts looking among its members right away."}
             </p>
           </div>
         ) : canRequest ? (
-          <RequestToJoin title={network.title} sent={standing === "pending"} waitlisted={standing === "waitlisted"} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
+          <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
         ) : (
           <>
             <p className="site-p">this network is invite-only. ask a member for its invite link, and it lets you straight in.</p>

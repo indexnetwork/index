@@ -643,9 +643,6 @@ export class NetworkController {
       return Response.json(result);
     } catch (err: unknown) {
       const msg = errorMessage(err);
-      if (msg.includes('was declined')) {
-        return Response.json({ error: msg }, { status: 403 });
-      }
       const isKnownError = msg.includes('Invalid or expired invitation link');
       logger.warn('Failed to accept invitation', { error: msg, userId: user.id });
       return Response.json({ error: isKnownError ? msg : 'Failed to accept invitation' }, { status: isKnownError ? 400 : 500 });

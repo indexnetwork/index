@@ -61,7 +61,7 @@ describe("NetworkWebInviteLanding", () => {
 
   it("sends a signed-out visitor to sign in, which comes back to the invite", async () => {
     renderLanding();
-    const join = await screen.findByRole("link", { name: /join network/i });
+    const join = await screen.findByRole("link", { name: "join Index Early Birds →" });
     expect(join.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/l/abc")}`);
     expect(acceptInvitation).not.toHaveBeenCalled();
   });
@@ -120,14 +120,13 @@ describe("NetworkWebInviteLanding", () => {
     expect(addNetwork).toHaveBeenCalledWith({ id: "n1" });
   });
 
-  it("does not treat a pending invitation as membership", async () => {
+  it("goes straight on from a pending invitation without treating it as membership", async () => {
     auth.isAuthenticated = true;
     auth.user = { id: "u1", onboarding: {} };
     acceptInvitation.mockResolvedValue({ status: "pending", network: { id: "n1" } });
     renderLanding();
-    expect(await screen.findByText(/you asked to join/)).toBeTruthy();
+    expect(await screen.findByText("onboarding page")).toBeTruthy();
     expect(refreshNetworks).not.toHaveBeenCalled();
     expect(addNetwork).not.toHaveBeenCalled();
-    expect(screen.queryByText("onboarding page")).toBeNull();
   });
 });

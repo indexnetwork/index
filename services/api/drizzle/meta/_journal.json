@@ -250,8 +250,15 @@
     {
       "idx": 35,
       "version": "7",
-      "when": 1797709134843,
-      "tag": "0035_network_steward",
+      "when": 1797639316556,
+      "tag": "0035_agent_budget",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797715213247,
+      "tag": "0036_network_steward",
       "breakpoints": true
     }
   ]
