@@ -124,6 +124,7 @@ describe("daily ranking", () => {
     // Under the floor: declined now, never queued.
     expect(await planner.hook(forCounterpart("d", "Dee"), async () => accept)).toMatchObject({ turn: { action: "decline" } });
     expect(planner.queued("u1")).toBe(3);
+    expect(planner.owners()).toEqual(["u1"]);
 
     const order: string[] = [];
     const result = await planner.spend("u1", async (id) => {
@@ -134,6 +135,7 @@ describe("daily ranking", () => {
     // Bob (0.9) clears 0.45, Cid (0.7) clears 0.53, Ann (0.5) misses 0.61 and waits.
     expect(order).toEqual(["b", "c"]);
     expect(result).toEqual({ spent: 2, declined: 0, waiting: 1 });
+    expect(planner.owners()).toEqual(["u1"]);
   });
 
   test("declines a paid turn that waited three mornings without clearing a bar", async () => {
