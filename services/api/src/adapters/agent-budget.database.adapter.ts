@@ -12,7 +12,7 @@
  * Months and days are UTC. The agent paces inside the month; the platform
  * only refuses what would go past it.
  */
-import { activeIntentLifecycleWhere, and, count, db, eq, gte, isNull, schema, sql } from './database.shared';
+import { activeIntentLifecycleWhere, and, count, db, eq, gte, isNull, or, schema, sql } from './database.shared';
 
 import { SYSTEM_AGENT_IDS } from './agent.database.adapter';
 
@@ -210,7 +210,11 @@ export class AgentBudgetDatabaseAdapter {
     const decidedSince = new Date(today.getTime() - (DECISION_DAYS - 1) * DAY_MS);
     const [{ decided }] = await db.select({ decided: count() }).from(schema.opportunityEvents)
       .innerJoin(schema.opportunities, eq(schema.opportunities.id, schema.opportunityEvents.opportunityId))
-      .where(and(gte(schema.opportunityEvents.at, decidedSince), mine, sql`(${schema.opportunityEvents.type} = 'committed' and ${schema.opportunityEvents.actorUserId} = ${userId}) or ${schema.opportunityEvents.type} = 'declined'`));
+      .where(and(gte(schema.opportunityEvents.at, decidedSince), mine, or(
+        and(eq(schema.opportunityEvents.type, 'committed'), eq(schema.opportunityEvents.actorUserId, userId)),
+        // A decline carries no actor; one after the pair was agreed is a human passing on an introduction, not a negotiation ending.
+        and(eq(schema.opportunityEvents.type, 'declined'), sql`exists (select 1 from ${schema.opportunityEvents} a where a.opportunity_id = ${schema.opportunities.id} and a.type = 'agreed')`),
+      )));
     const [{ activeIntents }] = await db.select({ activeIntents: count() }).from(schema.intents).where(and(
       eq(schema.intents.userId, userId), isNull(schema.intents.archivedAt), eq(schema.intents.isPrivate, false), activeIntentLifecycleWhere(),
     ));
