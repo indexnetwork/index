@@ -128,6 +128,7 @@ export default function StewardTab({ networkId, networkService, error }: Steward
                   fontFamily: 'var(--mac-sans)', fontSize: 13, lineHeight: 1.4,
                   boxShadow: isOwn ? 'none' : 'inset 1px 1px 0 #fff, inset -1px -1px 0 var(--ink-3)',
                 }}>
+                  {message.about && <strong style={{ display: 'block', fontWeight: 600 }}>{message.about.name}</strong>}
                   <ReactMarkdown
                     remarkPlugins={[remarkGfm]}
                     components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}

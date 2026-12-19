@@ -537,7 +537,8 @@ export class StewardService {
     const networkId = actor.network.id;
     // A deleted account is never let in, waitlisted or blocked.
     if ((await userDatabaseAdapter.findById(userId))?.deletedAt) throw new StewardError('Nothing to decide.', 409);
-    const prior = (await this.db.getJoinRequest(networkId, userId))?.status;
+    const request = await this.db.getJoinRequest(networkId, userId);
+    const prior = request?.status;
     // An `admitted` record outside a membership is stale: no request.
     if (!prior || (prior === 'admitted' && !await this.db.getMemberPermissions(networkId, userId))) {
       throw new StewardError('This person has not asked to join this network', 404);
@@ -557,7 +558,8 @@ export class StewardService {
       } catch (error: unknown) {
         asStewardError(error);
       }
-      await this.db.upsertJoinRequest(networkId, userId, { status: 'admitted', decidedBy: actor.decidedBy, reason });
+      await this.db.upsertJoinRequest(networkId, userId, { status: 'admitted', decidedBy: actor.decidedBy, reason },
+        request ? { source: request.source, createdAt: request.createdAt } : undefined);
       void this.emailAdmitted(actor.network, userId, prior);
       logger.info('Join request admitted', { networkId, userId, decidedBy: actor.decidedBy, prior });
       return { status: 'member' };
@@ -646,14 +648,27 @@ export class StewardService {
   }
 
   /**
-   * Read the steward chat.
+   * Read the steward chat. A decision line carries `about: { userId, name }`
+   * while its person's account exists.
    * @param actor - From {@link authorize}.
    * @param after - Only messages after this one, oldest first.
    * @throws StewardError 409 when the network has no steward chat.
    */
   async getChat(actor: StewardActor, after?: string) {
     const conversationId = this.chatId(actor);
-    return this.conversations.getMessages(conversationId, after ? { after, limit: 100 } : { limit: CHAT_PAGE });
+    const messages = await this.conversations.getMessages(conversationId, after ? { after, limit: 100 } : { limit: CHAT_PAGE });
+    // A decision line names its person when read, not when written, so a
+    // deleted account's lines lose the name with the account.
+    const aboutId = (message: (typeof messages)[number]): string | null => {
+      const id = (message.metadata as { kind?: unknown; userId?: unknown } | null)?.userId;
+      return (message.metadata as { kind?: unknown } | null)?.kind === 'decision' && typeof id === 'string' ? id : null;
+    };
+    const names = await this.db.namesOf([...new Set(messages.map(aboutId).filter((id): id is string => !!id))]);
+    return messages.map((message) => {
+      const id = aboutId(message);
+      const name = id ? names.get(id) : undefined;
+      return name ? { ...message, about: { userId: id!, name } } : message;
+    });
   }
 
   /**

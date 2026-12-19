@@ -306,9 +306,14 @@ export class StewardDatabaseAdapter {
   async getJoinRequest(
     networkId: string,
     userId: string,
-  ): Promise<{ status: schema.NetworkJoinRequestStatus; decidedBy: 'owner' | 'steward' | null } | null> {
+  ): Promise<{ status: schema.NetworkJoinRequestStatus; decidedBy: 'owner' | 'steward' | null; source: 'request' | 'link'; createdAt: Date } | null> {
     const [row] = await db
-      .select({ status: schema.networkJoinRequests.status, decidedBy: schema.networkJoinRequests.decidedBy })
+      .select({
+        status: schema.networkJoinRequests.status,
+        decidedBy: schema.networkJoinRequests.decidedBy,
+        source: schema.networkJoinRequests.source,
+        createdAt: schema.networkJoinRequests.createdAt,
+      })
       .from(schema.networkJoinRequests)
       .where(and(eq(schema.networkJoinRequests.networkId, networkId), eq(schema.networkJoinRequests.userId, userId)))
       .limit(1);
@@ -356,15 +361,31 @@ export class StewardDatabaseAdapter {
     networkId: string,
     userId: string,
     decision: { status: schema.NetworkJoinRequestStatus; decidedBy: 'owner' | 'steward'; reason: string | null },
+    /** The original request's way in and time, kept when its row was cleared before this write. */
+    original?: { source: 'request' | 'link'; createdAt: Date },
   ): Promise<void> {
     const now = new Date();
     await db
       .insert(schema.networkJoinRequests)
-      .values({ networkId, userId, ...decision, decidedAt: now })
+      .values({ networkId, userId, ...original, ...decision, decidedAt: now })
       .onConflictDoUpdate({
         target: [schema.networkJoinRequests.networkId, schema.networkJoinRequests.userId],
         set: { ...decision, decidedAt: now, updatedAt: now },
       });
+  }
+
+  /**
+   * Names of accounts that still exist, for the people the steward's chat lines
+   * are about. A deleted account has no name here, so its lines stay unnamed.
+   * @param userIds - The people.
+   */
+  async namesOf(userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await db
+      .select({ id: schema.users.id, name: schema.users.name })
+      .from(schema.users)
+      .where(and(inArray(schema.users.id, userIds), isNull(schema.users.deletedAt)));
+    return new Map(rows.map((row) => [row.id, row.name]));
   }
 
   /**

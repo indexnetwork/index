@@ -41,6 +41,8 @@ export interface StewardChatMessage {
   role: 'user' | 'agent';
   parts: { kind: string; text?: string }[];
   createdAt: string;
+  /** On a steward decision line: the person it is about, while their account exists. */
+  about?: { userId: string; name: string };
 }
 
 export interface JoinRequest {
@@ -289,7 +291,7 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
     return response.members ?? [];
   },
 
-    /** Say something in the steward chat. */
+  /** Say something in the steward chat. */
   postStewardChat: (networkId: string, text: string): Promise<{ messageId: string }> =>
     api.post<{ messageId: string }>(`/networks/${networkId}/steward/chat`, { text }),
 
