@@ -47,7 +47,20 @@ export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {
   'user.deleted': onUserDeleted,
 };
 
-/** Run the handler for an event, if there is one. Never throws. */
+/**
+ * Event types whose failed handler must run again: intake replays the event
+ * instead of counting it as handled (bounded by {@link MAX_EVENT_ATTEMPTS}).
+ * Only `user.deleted`: a deletion that never got queued would be lost.
+ */
+const REPLAY_ON_FAILURE: ReadonlySet<StewardEventType> = new Set<StewardEventType>(['user.deleted']);
+
+/** Tries of one replayed event before it is given up and counted as handled. */
+const MAX_EVENT_ATTEMPTS = 5;
+
+/**
+ * Run the handler for an event, if there is one. Never throws, except for a
+ * {@link REPLAY_ON_FAILURE} type, whose failure is rethrown so intake replays it.
+ */
 export async function dispatch(reg: Registration, e: StewardEvent, signal: AbortSignal): Promise<void> {
   const handler = handlers[e.type];
   if (!handler) return;
@@ -55,6 +68,7 @@ export async function dispatch(reg: Registration, e: StewardEvent, signal: Abort
     await handler(reg, e, signal);
   } catch (error: unknown) {
     console.error('[steward] handler failed', { networkId: reg.networkId, type: e.type, error: error instanceof Error ? error.message : String(error) });
+    if (REPLAY_ON_FAILURE.has(e.type)) throw error;
   }
 }
 
@@ -134,11 +148,20 @@ export function startIntake(
   const seen = new Set<string>();
   const headers = { 'x-api-key': reg.apiKey };
   const tag = { networkId: reg.networkId };
+  /** Last event id whose job finished (persisted or not); where a rewind replays from. */
+  let handledCursor: string | undefined = reg.lastEventId ?? undefined;
+  /** Bumped by a rewind: jobs queued before it are dropped, the replay brings them back. */
+  let generation = 0;
+  /** After a rewind, frames are dropped until the next connection replays. */
+  let holding = false;
+  /** Failed tries per replayed event id. */
+  const failures = new Map<string, number>();
 
-  /** Queue work behind everything before it; skipped once the intake is cancelled. */
+  /** Queue work behind everything before it; skipped once the intake is cancelled or rewound. */
   const enqueue = (work: () => Promise<void>): void => {
+    const queuedIn = generation;
     tail = tail.then(async () => {
-      if (cancelled) return;
+      if (cancelled || queuedIn !== generation) return;
       await work();
     }).catch((error: unknown) => {
       console.error('[steward] intake job failed', { ...tag, error: error instanceof Error ? error.message : String(error) });
@@ -148,13 +171,17 @@ export function startIntake(
   /** Store the handled cursor; a failed write only means a longer replay next time. */
   const persist = async (eventId: string): Promise<void> => {
     if (cancelled) return;
+    handledCursor = eventId;
     await setLastEventId(reg.networkId, eventId).catch((error: unknown) => {
       console.warn('[steward] event cursor not saved', { ...tag, error: error instanceof Error ? error.message : String(error) });
     });
   };
 
-  /** Run one handler under a deadline. Never throws; a timeout counts as handled. */
-  const runHandler = async (e: StewardEvent): Promise<void> => {
+  /**
+   * Run one handler under a deadline. Never throws; a timeout counts as handled.
+   * @returns True when the handler threw: only a {@link REPLAY_ON_FAILURE} type does.
+   */
+  const runHandler = async (e: StewardEvent): Promise<boolean> => {
     const abort = new AbortController();
     current = abort;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -165,16 +192,42 @@ export function startIntake(
         abort.abort(new Error('handler timed out'));
         console.error('[steward] handler timed out; event counted as handled', { ...tag, type: e.type, eventId: e.eventId, timeoutMs: HANDLER_TIMEOUT_MS });
       }
+      return false;
     } catch (error: unknown) {
       console.error('[steward] event failed', { ...tag, type: e.type, error: error instanceof Error ? error.message : String(error) });
+      return true;
     } finally {
       clearTimeout(timer);
       if (current === abort) current = undefined;
     }
   };
 
+  /**
+   * Replay from the last handled event: drop what is queued after it, stop
+   * reading, and reconnect (after the usual backoff), whose replay delivers the
+   * failed event again. False once it has failed {@link MAX_EVENT_ATTEMPTS}
+   * times, or when there is no cursor to replay from: then it counts as handled.
+   */
+  const rewind = (e: StewardEvent, eventId: string): boolean => {
+    const attempts = (failures.get(eventId) ?? 0) + 1;
+    if (attempts >= MAX_EVENT_ATTEMPTS || !handledCursor || stopped) {
+      failures.delete(eventId);
+      console.error('[steward] GAVE UP on a failed event; counted as handled', { ...tag, type: e.type, eventId, attempts, replayable: Boolean(handledCursor) });
+      return false;
+    }
+    failures.set(eventId, attempts);
+    if (failures.size > SEEN_LIMIT) failures.delete(failures.keys().next().value!);
+    generation += 1;
+    holding = true;
+    readCursor = handledCursor;
+    seen.clear();
+    controller?.abort();
+    console.warn('[steward] event failed; replaying it after reconnect', { ...tag, type: e.type, eventId, attempts });
+    return true;
+  };
+
   const accept = (frame: unknown): void => {
-    if (stopped) return;
+    if (stopped || holding) return;
     const rawId = (frame as { eventId?: unknown } | null)?.eventId;
     const eventId = typeof rawId === 'string' ? rawId : undefined;
     if (eventId) {
@@ -186,9 +239,14 @@ export function startIntake(
     const e = toStewardEvent(frame, reg.networkId);
     if (!e && !eventId) return;
     enqueue(async () => {
-      if (e) await runHandler(e);
-      // Handled, failed or ignored: either way it is not run again.
-      if (eventId) await persist(eventId);
+      const failed = e ? await runHandler(e) : false;
+      // A failed replay-on-failure event is run again via a rewind; anything else
+      // (handled, failed or ignored) is not run again.
+      if (failed && e && eventId && rewind(e, eventId)) return;
+      if (eventId) {
+        failures.delete(eventId);
+        await persist(eventId);
+      }
     });
   };
 
@@ -212,6 +270,7 @@ export function startIntake(
 
   /** One connection: replay, then read frames until the stream ends. */
   const connect = async (): Promise<void> => {
+    holding = false;
     controller = new AbortController();
     const { signal } = controller;
     await replay(signal);

@@ -176,6 +176,16 @@ export async function remember(
   await withResourceLock(resourceId, async () => {
     if (signal?.aborted) return;
     if (await isForgotten(networkId, userId)) return; // a deleted account: a late note must not bring them back
+    // They left and came back before the forget finished: finish it now, so the old
+    // notes go and the new one stays. A later retry finds no row and does nothing.
+    const [pending] = await sql<{ created: string }[]>`
+      SELECT created_at::text AS created FROM steward.pending_forgets WHERE network_id = ${networkId} AND user_id = ${userId}
+    `;
+    if (pending) {
+      if (signal?.aborted) return;
+      await forgetMemberLocked(networkId, userId);
+      await sql`DELETE FROM steward.pending_forgets WHERE network_id = ${networkId} AND user_id = ${userId} AND created_at::text = ${pending.created}`;
+    }
     const store = await memoryStore();
     const now = new Date();
 
@@ -335,11 +345,34 @@ async function deleteThreads(threadIds: string[]): Promise<void> {
 
 /** Remove every trace of one member in one network: threads, notes, working memory, vectors. Safe to repeat. */
 export async function forgetMember(networkId: string, userId: string): Promise<void> {
+  await withResourceLock(memberResourceId(networkId, userId), () => forgetMemberLocked(networkId, userId));
+}
+
+/** {@link forgetMember}'s work; the caller holds the member's resource lock. */
+async function forgetMemberLocked(networkId: string, userId: string): Promise<void> {
   const resourceId = memberResourceId(networkId, userId);
-  await withResourceLock(resourceId, async () => {
-    const threadIds = [...new Set([notesThreadId(networkId, userId), ...(await threadsOf([resourceId]))])];
-    await deleteThreads(threadIds);
-    await sweep([resourceId], threadIds);
+  const threadIds = [...new Set([notesThreadId(networkId, userId), ...(await threadsOf([resourceId]))])];
+  await deleteThreads(threadIds);
+  await sweep([resourceId], threadIds);
+}
+
+/**
+ * Carry out one queued member forget (`steward.pending_forgets`), identified
+ * by its `created_at::text`. Under the member's resource lock the row is read
+ * again: if it is gone, or was replaced by a newer one, nothing happens, so a
+ * stale retry never deletes notes written since. Otherwise the member is
+ * forgotten and that exact row deleted.
+ * @returns True when it forgot.
+ */
+export async function forgetMemberForPending(networkId: string, userId: string, created: string): Promise<boolean> {
+  return withResourceLock(memberResourceId(networkId, userId), async () => {
+    const [row] = await sql<{ created: string }[]>`
+      SELECT created_at::text AS created FROM steward.pending_forgets WHERE network_id = ${networkId} AND user_id = ${userId}
+    `;
+    if (!row || row.created !== created) return false;
+    await forgetMemberLocked(networkId, userId);
+    await sql`DELETE FROM steward.pending_forgets WHERE network_id = ${networkId} AND user_id = ${userId} AND created_at::text = ${created}`;
+    return true;
   });
 }
 

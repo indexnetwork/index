@@ -5,7 +5,7 @@ import { bootstrapDb, closeDb } from './db';
 import { env } from './env';
 import { dispatch, startIntake, type StopIntake } from './intake';
 import { mastra } from './mastra';
-import { finishPendingNetworkForget, forgetNetworkDurably, startForgetRetries, stopForgetRetries } from './forgets';
+import { finishPendingNetworkForget, forgetNetworkForPending, queueNetworkForget, startForgetRetries, stopForgetRetries } from './forgets';
 import { closeMemory } from './memory';
 import { startDailySweep, stopDailySweep } from './schedule';
 import { cancelAllRechecks, cancelRecheck } from './workflows/recheck';
@@ -49,8 +49,9 @@ async function run(reg: Registration): Promise<void> {
 async function revoked(networkId: string, stopIntake: StopIntake): Promise<void> {
   if (shuttingDown || intakes.get(networkId) !== stopIntake) return;
   await stop(networkId);
+  const created = await queueNetworkForget(networkId);
   await deleteRegistration(networkId);
-  await forgetNetworkDurably(networkId);
+  await forgetNetworkForPending(networkId, created);
   console.info('[steward] key revoked; network forgotten', { networkId });
 }
 
@@ -114,8 +115,10 @@ async function handle(req: Request): Promise<Response> {
     await serialized(networkId, async () => {
       // Waits for a running handler, so nothing writes memory after it is forgotten.
       await stop(networkId);
+      // Queued before the registration goes: a crash in between still leaves the forget to retry.
+      const created = await queueNetworkForget(networkId);
       await deleteRegistration(networkId);
-      await forgetNetworkDurably(networkId);
+      await forgetNetworkForPending(networkId, created);
     });
     console.info('[steward] unregistered', { networkId });
     return Response.json({ ok: true });
