@@ -384,7 +384,7 @@ export class StewardService {
    * @param actor - From {@link authorize}.
    * @returns The network's title and its members.
    */
-  async listMembers(actor: StewardActor): Promise<{ networkTitle: string; members: { userId: string; name: string; role: 'owner' | 'admin' | 'member'; joinedAt: Date }[] }> {
+  async listMembers(actor: StewardActor): Promise<{ networkTitle: string; members: { userId: string; name: string; role: 'owner' | 'admin' | 'member'; joinedAt: string }[] }> {
     const members = await this.db.listMemberNames(actor.network.id);
     return { networkTitle: actor.network.title, members };
   }

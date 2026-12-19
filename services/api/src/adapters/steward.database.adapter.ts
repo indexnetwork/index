@@ -248,9 +248,9 @@ export class StewardDatabaseAdapter {
    * Current members of a network, by name, with their role and the day they
    * joined: who they are, nothing about what they do. Deleted accounts are left out.
    * @param networkId - The network.
-   * @returns Their user ids, names, roles and join times, by name.
+   * @returns Their user ids, names, roles and join days (`YYYY-MM-DD`), by name.
    */
-  async listMemberNames(networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member'; joinedAt: Date }[]> {
+  async listMemberNames(networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member'; joinedAt: string }[]> {
     const rows = await db
       .select({ userId: schema.networkMembers.userId, name: schema.users.name, permissions: schema.networkMembers.permissions, joinedAt: schema.networkMembers.createdAt })
       .from(schema.networkMembers)
@@ -264,7 +264,7 @@ export class StewardDatabaseAdapter {
     return rows.map(({ userId, name, permissions, joinedAt }) => ({
       userId,
       name,
-      joinedAt,
+      joinedAt: joinedAt.toISOString().slice(0, 10),
       role: permissions?.includes('owner') ? 'owner' as const : permissions?.includes('admin') ? 'admin' as const : 'member' as const,
     }));
   }

@@ -71,7 +71,7 @@ export class IndexClient {
     return this.joinRequests('waitlisted', signal);
   }
 
-  /** Current members by name, role and join time (ISO), and the network's title. Nothing about what anyone does. */
+  /** Current members by name, role and join day (`YYYY-MM-DD`), and the network's title. Nothing about what anyone does. */
   members(signal?: AbortSignal): Promise<{ networkTitle: string; members: { userId: string; name: string; role: 'owner' | 'admin' | 'member'; joinedAt: string }[] }> {
     return this.call('GET', '/members', undefined, signal);
   }

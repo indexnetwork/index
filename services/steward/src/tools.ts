@@ -421,8 +421,12 @@ export function stewardTools(ctx: TurnContext) {
         return { ok: false, message: 'An earlier removal question about someone else was still open; I dropped it. Tell me again who to remove.' };
       }
       const action: RemoveAction = BLOCK_ASK.test(said) ? 'remove_and_block' : 'remove';
-      // Two people with one name: the join day tells the owner which one is meant.
-      const who = namesakes(person, people).length > 0 && person.joinedOn ? `${person.name} (joined ${person.joinedOn})` : person.name;
+      // Two people with one name: the join day tells the owner which one is meant. Same name and same day: nothing can.
+      const twins = namesakes(person, people);
+      if (twins.some((twin) => twin.standing === 'member' && (!twin.joinedOn || twin.joinedOn === person.joinedOn))) {
+        return { ok: false, message: whichOne(person.name) };
+      }
+      const who = twins.length > 0 && person.joinedOn ? `${person.name} (joined ${person.joinedOn})` : person.name;
       const text = action === 'remove_and_block'
         ? `Remove ${who} from ${ctx.networkTitle} and keep them out? They won't be told why.`
         : `Remove ${who} from ${ctx.networkTitle}? They won't be told why.`;
