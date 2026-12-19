@@ -5,7 +5,8 @@ import { bootstrapDb, closeDb } from './db';
 import { env } from './env';
 import { dispatch, startIntake, type StopIntake } from './intake';
 import { mastra } from './mastra';
-import { closeMemory, forgetNetwork } from './memory';
+import { finishPendingNetworkForget, forgetNetworkDurably, startForgetRetries, stopForgetRetries } from './forgets';
+import { closeMemory } from './memory';
 import { startDailySweep, stopDailySweep } from './schedule';
 import { cancelAllRechecks, cancelRecheck } from './workflows/recheck';
 import { deleteRegistration, listRegistrations, upsertRegistration, type Registration } from './registrations';
@@ -31,7 +32,26 @@ function serialized<T>(networkId: string, work: () => Promise<T>): Promise<T> {
 async function run(reg: Registration): Promise<void> {
   await stop(reg.networkId);
   if (shuttingDown) return;
-  intakes.set(reg.networkId, startIntake(reg, (e, signal) => dispatch(reg, e, signal)));
+  const stopIntake: StopIntake = startIntake(reg, (e, signal) => dispatch(reg, e, signal), () => {
+    void serialized(reg.networkId, () => revoked(reg.networkId, stopIntake)).catch((error: unknown) => {
+      // The pending row stays; the retry timer finishes the forget.
+      console.error('[steward] forget after revoked key failed', { networkId: reg.networkId, error: error instanceof Error ? error.message : String(error) });
+    });
+  });
+  intakes.set(reg.networkId, stopIntake);
+}
+
+/**
+ * The network's key was refused for good: the steward was turned off. Same as
+ * DELETE /stewards, for when the API's own call to it never arrived. Skipped
+ * if the network was registered again meanwhile (another intake runs).
+ */
+async function revoked(networkId: string, stopIntake: StopIntake): Promise<void> {
+  if (shuttingDown || intakes.get(networkId) !== stopIntake) return;
+  await stop(networkId);
+  await deleteRegistration(networkId);
+  await forgetNetworkDurably(networkId);
+  console.info('[steward] key revoked; network forgotten', { networkId });
 }
 
 /** Stop a network's intake. Queued events are dropped; a running handler gets a bounded wait. */
@@ -74,6 +94,8 @@ async function handle(req: Request): Promise<Response> {
     await serialized(parsed.data.networkId, async () => {
       // The old run is stopped before the row changes, so its handlers cannot outlive it.
       await stop(parsed.data.networkId);
+      // A forget left over from turning it off finishes before anything new is remembered.
+      await finishPendingNetworkForget(parsed.data.networkId);
       const reg = await upsertRegistration(parsed.data);
       await run(reg);
     });
@@ -93,7 +115,7 @@ async function handle(req: Request): Promise<Response> {
       // Waits for a running handler, so nothing writes memory after it is forgotten.
       await stop(networkId);
       await deleteRegistration(networkId);
-      await forgetNetwork(networkId);
+      await forgetNetworkDurably(networkId);
     });
     console.info('[steward] unregistered', { networkId });
     return Response.json({ ok: true });
@@ -106,6 +128,7 @@ await bootstrapDb();
 for (const reg of await listRegistrations()) await serialized(reg.networkId, () => run(reg));
 console.info('[steward] intake started', { networks: intakes.size });
 startDailySweep();
+startForgetRetries(serialized);
 
 const server = Bun.serve({
   port: env.PORT,
@@ -128,6 +151,7 @@ const shutdown = async () => {
   server.stop();
   stopDailySweep();
   cancelAllRechecks();
+  await stopForgetRetries();
   const running = [...intakes.values()];
   intakes.clear();
   await Promise.all(running.map((stopIntake) => stopIntake({ drain: true, timeoutMs: 10_000 })));

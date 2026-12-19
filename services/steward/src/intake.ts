@@ -112,10 +112,15 @@ export type StopIntake = (options?: StopOptions) => Promise<void>;
  * before the stream is tailed. Frames are deduped by event id.
  *
  * Reconnects with backoff when the stream drops or goes quiet. A 401 means
- * the key was revoked; intake stops for good.
+ * the key was revoked (the steward was turned off); intake stops for good and
+ * `onRevoked` is called.
  * @returns Stop function.
  */
-export function startIntake(reg: Registration, onEvent: (e: StewardEvent, signal: AbortSignal) => Promise<void>): StopIntake {
+export function startIntake(
+  reg: Registration,
+  onEvent: (e: StewardEvent, signal: AbortSignal) => Promise<void>,
+  onRevoked?: () => void,
+): StopIntake {
   /** No more reading. */
   let stopped = false;
   /** Queued handlers must not start. */
@@ -263,6 +268,7 @@ export function startIntake(reg: Registration, onEvent: (e: StewardEvent, signal
         if (error instanceof Unauthorized) {
           console.warn('[steward] intake stopped: the key was refused', tag);
           stopped = true;
+          onRevoked?.();
           break;
         }
         console.warn('[steward] intake connection failed', { ...tag, error: error instanceof Error ? error.message : String(error) });

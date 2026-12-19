@@ -455,10 +455,12 @@ export class StewardService {
    * @param decision - What to do.
    * @param reason - Why, for the owners.
    * @returns The applicant's status afterwards: `member`, `waitlisted` or `blocked`.
-   * @throws StewardError 404 without a join request, 409 when the request is not in a state the decision applies to.
+   * @throws StewardError 404 without a join request, 409 when the request is not in a state the decision applies to, 409 "Nothing to decide." for a deleted account.
    */
   async decide(actor: StewardActor, userId: string, decision: StewardDecision, reason: string): Promise<{ status: 'member' | 'waitlisted' | 'blocked' }> {
     const networkId = actor.network.id;
+    // A deleted account is never let in, waitlisted or blocked.
+    if ((await userDatabaseAdapter.findById(userId))?.deletedAt) throw new StewardError('Nothing to decide.', 409);
     const prior = (await this.db.getJoinRequest(networkId, userId))?.status;
     // An `admitted` record outside a membership is stale: no request.
     if (!prior || (prior === 'admitted' && !await this.db.getMemberPermissions(networkId, userId))) {

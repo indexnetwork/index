@@ -40,6 +40,25 @@ export async function bootstrapDb(): Promise<void> {
     )
   `;
   await sql`ALTER TABLE steward.steward_registrations ADD COLUMN IF NOT EXISTS last_event_id text`;
+  // Forgets that started but have not finished; retried until they do. user_id '*' is the whole network.
+  await sql`
+    CREATE TABLE IF NOT EXISTS steward.pending_forgets (
+      network_id text NOT NULL,
+      user_id text NOT NULL,
+      reason text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (network_id, user_id)
+    )
+  `;
+  // Deleted accounts: nothing is remembered about them again in that network.
+  await sql`
+    CREATE TABLE IF NOT EXISTS steward.forgotten_members (
+      network_id text NOT NULL,
+      user_id text NOT NULL,
+      at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (network_id, user_id)
+    )
+  `;
 }
 
 /** Close the pool, on shutdown. */

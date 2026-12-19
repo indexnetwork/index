@@ -175,6 +175,7 @@ export async function remember(
 
   await withResourceLock(resourceId, async () => {
     if (signal?.aborted) return;
+    if (await isForgotten(networkId, userId)) return; // a deleted account: a late note must not bring them back
     const store = await memoryStore();
     const now = new Date();
 
@@ -244,18 +245,19 @@ export async function recall(networkId: string, query: string, userId?: string, 
 }
 
 /**
- * True when the owner's latest decision on this member is a block. Reads the
- * structured flag; also honours a block written into the working memory's
- * "Owner decisions" line by hand or by the chat agent.
+ * True when the owner's latest decision on this member is a block. Only the
+ * structured flag counts, set by `remember` with `facts.ownerDecision`; free
+ * text in the working memory never does.
  */
 export async function ownerBlocked(networkId: string, userId: string): Promise<boolean> {
   const resource = await (await memoryStore()).getResourceById({ resourceId: memberResourceId(networkId, userId) });
-  if (!resource) return false;
-  if (readRecord(networkId, userId, resource.metadata).ownerBlocked) return true;
-  const line = /^\s*-\s*Owner decisions:(.*)$/im.exec(resource.workingMemory ?? '')?.[1] ?? '';
-  const decisions = line.split(';').map((part) => part.trim()).filter(Boolean);
-  const last = decisions[decisions.length - 1] ?? '';
-  return /\bblock(ed)?\b/i.test(last);
+  return readRecord(networkId, userId, resource?.metadata).ownerBlocked;
+}
+
+/** True when this member's account was deleted: nothing about them is written again here. */
+async function isForgotten(networkId: string, userId: string): Promise<boolean> {
+  const rows = await sql`SELECT 1 FROM steward.forgotten_members WHERE network_id = ${networkId} AND user_id = ${userId} LIMIT 1`;
+  return rows.length > 0;
 }
 
 /** Tables in the steward schema, with their columns. */
