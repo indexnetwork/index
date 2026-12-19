@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 
 import NetworkAvatar from "@/components/NetworkAvatar";
@@ -11,6 +11,19 @@ import { isHandlePath } from "@/lib/handle-route";
 import { apiClient } from "@/lib/api";
 import { networksService as publicNetworks } from "@/services/networks";
 import { awaitsFirstIntent, needsOnboarding } from "@/services/onboarding";
+
+/** Whether the viewer is held at the request page: signed in, in no network, and Index Early takes requests. */
+const HeldContext = createContext(false);
+
+/**
+ * True for someone the request page holds, also on the pages it leaves
+ * reachable (a network's or person's page, an introduction). Those pages drop
+ * the app's rail for them: nothing in it opens until they are in a network.
+ * Also true while that is still being found out, so the rail does not flash.
+ */
+export function useHeldAtRequest(): boolean {
+  return useContext(HeldContext);
+}
 
 /**
  * Index is used from inside a network: an agent only meets a network's
@@ -35,8 +48,11 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
   // first intent, which they may skip. Past those two addresses it is this page.
   const inFirstRun = needsOnboarding(user) || (awaitsFirstIntent(user) && (pathname === "/onboarding" || pathname === "/i/new"));
   const exempt = isHandlePath(pathname) || pathname.startsWith("/o/") || pathname.startsWith("/u/") || inFirstRun;
-  const inNoNetwork = isAuthenticated && !exempt && !loading && !error && networks.length === 0;
-  const { access, loaded, requesting, failed, request } = useIndexEarlyAccess(inNoNetwork);
+  const noNetwork = isAuthenticated && !loading && !error && networks.length === 0;
+  // Read on the reachable pages too: they need to know whether to show the app's rail.
+  const { access, loaded, requesting, failed, request } = useIndexEarlyAccess(noNetwork && !needsOnboarding(user));
+  const held = noNetwork && !needsOnboarding(user) && (!loaded || (!!access?.network && access.status !== "member"));
+  const inNoNetwork = noNetwork && !exempt;
 
   // The network as its own page shows it: its description, live numbers, and what people there want.
   const gatedId = inNoNetwork && access?.network && access.status !== "member" ? access.network.id : null;
@@ -72,11 +88,12 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
     void request();
   }, [gatedId, key, standing, request]);
 
-  if (!isAuthenticated || exempt) return children;
+  const app = <HeldContext.Provider value={held}>{children}</HeldContext.Provider>;
+  if (!isAuthenticated || exempt) return app;
   // Until we know they are in a network, show neither the app nor the gate.
   if (loading || (inNoNetwork && !loaded)) return null;
   const network = access?.network;
-  if (!inNoNetwork || !network || access.status === "member") return children;
+  if (!inNoNetwork || !network || access.status === "member") return app;
 
   return (
     <>

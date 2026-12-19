@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +23,7 @@ vi.mock("@/services/networks", () => ({
   },
 }));
 
-import NetworkGate from "./NetworkGate";
+import NetworkGate, { useHeldAtRequest } from "./NetworkGate";
 
 const at = (path = "/") => render(<MemoryRouter initialEntries={[path]}><NetworkGate><p>the app</p></NetworkGate></MemoryRouter>);
 const ASK = "request to join Index Early Birds →";
@@ -99,7 +99,16 @@ describe("the gate for someone in no network", () => {
       expect(screen.getByText("the app")).toBeTruthy();
       view.unmount();
     }
-    await waitFor(() => expect(api.getIndexEarlyAccess).not.toHaveBeenCalled());
+  });
+
+  it("tells those pages the viewer is held, so they drop the app's rail", async () => {
+    const Rail = () => <p>{useHeldAtRequest() ? "no rail" : "rail"}</p>;
+    const view = render(<MemoryRouter initialEntries={["/index-early-birds"]}><NetworkGate><Rail /></NetworkGate></MemoryRouter>);
+    expect(await screen.findByText("no rail")).toBeTruthy();
+    view.unmount();
+    state.networks = [{ id: "other" }];
+    render(<MemoryRouter initialEntries={["/index-early-birds"]}><NetworkGate><Rail /></NetworkGate></MemoryRouter>);
+    expect(screen.getByText("rail")).toBeTruthy();
   });
 
   it("lets someone with no profile yet through to set it up first", () => {
