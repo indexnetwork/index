@@ -106,19 +106,6 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
         }
         setProfileData(profile);
 
-        // Signed in, someone else: no network in common means both join Index Early, which pairs the agents.
-        // The page waits for it, so the summary's networks and opportunities load after.
-        if (signedIn && user?.id && user.id !== profile.id) {
-          try {
-            const networks = await networksService.getSharedNetworks(profile.id);
-            if (networks.length === 0) {
-              const ensured = await networksService.ensureSharedNetwork(profile.id);
-              if (ensured.joined && active) setOppKey((k) => k + 1);
-            }
-          } catch (err) {
-            logger.error('Failed to fetch shared networks', { error: err });
-          }
-        }
       } catch (err) {
         if (!active) return;
         logger.error('Failed to fetch profile', { error: err });

@@ -8,6 +8,7 @@ import { useCompact } from "@/hooks/useCompact";
 import { useVisualViewport } from "@/hooks/useVisualViewport";
 import MobileTabBar, { isTabRoot } from "@/components/workbench/MobileTabBar";
 import ConsentGate from "@/components/ConsentGate";
+import NetworkGate, { useHeldAtRequest } from "@/components/NetworkGate";
 import { isHandlePath } from "@/lib/handle-route";
 import UsernamePrompt from "@/components/UsernamePrompt";
 import { firstRunFirst } from "@/services/onboarding";
@@ -19,6 +20,34 @@ import { IntentsDataProvider } from "@/contexts/IntentsDataContext";
 const appRoutes = ['/', '/i', '/intents', '/u', '/networks', '/chat', '/negotiations', '/peers', '/settings', '/profile', '/agents', '/onboarding', '/introduce', '/funnel'];
 // /l is the chrome-free web invite join.
 const bareRoutes = ['/', '/l', '/login', '/download', '/found-in-translation', '/protocol', '/blog', '/about', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/device', '/mcp'];
+
+/**
+ * The app's frame: the rail beside the page on a desktop, the tab bar on a
+ * phone. Someone held at the request page gets neither on the pages they can
+ * still reach, only the page and a way out.
+ */
+function AppShell({ framed, onboarding, firstRun, tabBar, children }: PropsWithChildren<{ framed: boolean; onboarding: boolean; /** A first-run step, which carries its own way out. */ firstRun: boolean; tabBar: boolean }>) {
+  // First run keeps the frame it is drawn in; it has no rail to show anyway.
+  const held = useHeldAtRequest() && !firstRun;
+  const { signOut } = useAuthContext();
+  const railed = framed && !held;
+  return (
+    <>
+      {/* Outside the workbench, where this link is drawn for the blue desktop. */}
+      {held && <button type="button" className="wb-onboarding-out" onClick={() => void signOut()}>sign out</button>}
+      <div className={`workbench mac-desktop wb-viewport overflow-hidden flex flex-col${onboarding ? " wb-onboarding" : railed ? "" : " wb-norail"}`}>
+        <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
+          {railed ? (
+            <IntentsDataProvider>
+              <AppFrame>{children}</AppFrame>
+            </IntentsDataProvider>
+          ) : children}
+        </main>
+        {tabBar && !held && <MobileTabBar />}
+      </div>
+    </>
+  );
+}
 
 export default function ClientWrapper({ children }: PropsWithChildren) {
   const { pathname, search } = useLocation();
@@ -67,6 +96,7 @@ export default function ClientWrapper({ children }: PropsWithChildren) {
 
   return (
     <NetworksProvider>
+      <NetworkGate>
       <ConversationProvider>
       <NetworkFilterProvider>
           {/* No min-h-screen under the app shell: iOS 100vh is the toolbar-hidden
@@ -94,16 +124,9 @@ export default function ClientWrapper({ children }: PropsWithChildren) {
             <ConsentGate>
               <UsernamePrompt />
               {showAppShell ? (
-                <div className={`workbench mac-desktop wb-viewport overflow-hidden flex flex-col${pathname.startsWith('/onboarding') ? " wb-onboarding" : framed ? "" : " wb-norail"}`}>
-                  <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
-                    {framed ? (
-                      <IntentsDataProvider>
-                        <AppFrame>{children}</AppFrame>
-                      </IntentsDataProvider>
-                    ) : children}
-                  </main>
-                  {compact && isAuthenticated && isTabRoot(pathname) && <MobileTabBar />}
-                </div>
+                <AppShell framed={framed} onboarding={pathname.startsWith('/onboarding')} firstRun={pathname.startsWith('/onboarding') || pathname === '/i/new'} tabBar={compact && isAuthenticated && isTabRoot(pathname)}>
+                  {children}
+                </AppShell>
               ) : (
                 <main className="flex flex-col min-h-screen">
                   {children}
@@ -113,6 +136,7 @@ export default function ClientWrapper({ children }: PropsWithChildren) {
           </div>
       </NetworkFilterProvider>
       </ConversationProvider>
+      </NetworkGate>
     </NetworksProvider>
   );
 }
