@@ -283,7 +283,13 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
     return response.messages ?? [];
   },
 
-  /** Say something in the steward chat. */
+  /** The network's members by name and role, as the steward routes list them; used to name who wrote in the steward chat. */
+  getStewardMembers: async (networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member' }[]> => {
+    const response = await api.get<{ members?: { userId: string; name: string; role: 'owner' | 'admin' | 'member' }[] }>(`/networks/${networkId}/steward/members`);
+    return response.members ?? [];
+  },
+
+    /** Say something in the steward chat. */
   postStewardChat: (networkId: string, text: string): Promise<{ messageId: string }> =>
     api.post<{ messageId: string }>(`/networks/${networkId}/steward/chat`, { text }),
 

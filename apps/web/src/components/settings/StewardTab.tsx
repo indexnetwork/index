@@ -31,6 +31,7 @@ export default function StewardTab({ networkId, networkService, error }: Steward
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [names, setNames] = useState<Map<string, string>>(new Map());
   const endRef = useRef<HTMLDivElement>(null);
   const lastIdRef = useRef<string | undefined>(undefined);
 
@@ -68,6 +69,17 @@ export default function StewardTab({ networkId, networkService, error }: Steward
     };
   }, [refresh]);
 
+  // Who else writes here: other owners and admins, named so their words are never taken for the steward's.
+  const unnamed = [...new Set(messages.filter((m) => m.role === 'user' && m.senderId !== user?.id && !names.has(m.senderId)).map((m) => m.senderId))].sort().join(',');
+  useEffect(() => {
+    if (!unnamed) return;
+    let cancelled = false;
+    networkService.getStewardMembers(networkId)
+      .then((members) => { if (!cancelled) setNames(new Map(members.map((m) => [m.userId, m.name]))); })
+      .catch((err) => logger.error('Error reading member names', { error: err }));
+    return () => { cancelled = true; };
+  }, [networkId, networkService, unnamed]);
+
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [messages.length]);
@@ -101,8 +113,12 @@ export default function StewardTab({ networkId, networkService, error }: Steward
           )}
           {shown.map((message) => {
             const isOwn = message.role === 'user' && message.senderId === user?.id;
+            const label = message.role === 'agent' ? 'steward' : isOwn ? null : (names.get(message.senderId) ?? 'another owner');
             return (
-              <div key={message.id} style={{ display: 'flex', justifyContent: isOwn ? 'flex-end' : 'flex-start' }}>
+              <div key={message.id} style={{ display: 'flex', flexDirection: 'column', alignItems: isOwn ? 'flex-end' : 'flex-start', gap: 3 }}>
+                {label && (
+                  <span style={{ fontFamily: 'var(--mac-sans)', fontSize: 11, lineHeight: 1.2, color: 'var(--ink-2)' }}>{label}</span>
+                )}
                 <div className="wb-chat" style={{
                   maxWidth: '82%',
                   border: '1px solid #000',
