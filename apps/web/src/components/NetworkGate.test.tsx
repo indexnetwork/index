@@ -43,18 +43,18 @@ describe("the gate for someone in no network", () => {
   it("shows the request in place of the app, and the wait once it is sent", async () => {
     at();
     fireEvent.click(await screen.findByRole("button", { name: ASK }));
-    expect(await screen.findByText(/evaluating whether their users/)).toBeTruthy();
+    expect(await screen.findByText(/evaluating whether their users/, {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.queryByRole("button", { name: ASK })).toBeNull();
     expect(screen.queryByText("the app")).toBeNull();
-  });
+  }, 10_000);
 
   it("sends the request by itself for someone who asked on the network's page before signing up", async () => {
     localStorage.setItem("index.afterFirstRun", JSON.stringify({ path: "/index-early-birds?request=1", at: Date.now() }));
     at("/onboarding");
-    expect(await screen.findByText(/evaluating whether their users/)).toBeTruthy();
+    expect(await screen.findByText(/evaluating whether their users/, {}, { timeout: 5000 })).toBeTruthy();
     expect(api.requestIndexEarlyInvite).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("index.afterFirstRun")).toBeNull();
-  });
+  }, 10_000);
 
   it("shows the network itself: its description, numbers and what people there want", async () => {
     at();
@@ -66,9 +66,9 @@ describe("the gate for someone in no network", () => {
   it("keeps showing the wait on a later visit", async () => {
     api.getIndexEarlyAccess.mockResolvedValue({ network: EARLY, status: "pending" });
     at("/i/new");
-    expect(await screen.findByText(/evaluating whether their users/)).toBeTruthy();
+    expect(await screen.findByText(/evaluating whether their users/, {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.queryByText("the app")).toBeNull();
-  });
+  }, 10_000);
 
   it("shows nothing of the app while it is still finding out", () => {
     api.getIndexEarlyAccess.mockReturnValue(new Promise(() => {}));

@@ -198,7 +198,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     >
       <div className="invite-actions">
         {waiting ? (
-          <WaitingToJoin />
+          <WaitingToJoin networkId={network.id} title={network.title} />
         ) : open ? (
           <div className="invite-way">
             <button aria-busy={joining} type="button" className="site-btn site-btn--block" disabled={joining} onClick={() => void join()}>
@@ -209,7 +209,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             </p>
           </div>
         ) : canRequest ? (
-          <RequestToJoin title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
+          <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
         ) : (
           <>
             <p className="site-p">this network is invite-only. ask a member for its invite link, and it lets you straight in.</p>

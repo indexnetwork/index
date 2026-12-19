@@ -160,14 +160,55 @@ export function joinLabel(title: string): string {
   return `join ${title} →`;
 }
 
+/** Three lines, then the waiting line: about four seconds, once per network. */
+const WAITING_STEPS = 4;
+const WAITING_STEP_MS = 1200;
+const WAITING_SEEN_KEY = "index.waitingSeen";
+
+function seenWaiting(networkId: string): boolean {
+  if (typeof window === "undefined") return true;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return true;
+  try { return (JSON.parse(localStorage.getItem(WAITING_SEEN_KEY) ?? "[]") as string[]).includes(networkId); } catch { return false; }
+}
+
+function markWaitingSeen(networkId: string): void {
+  try {
+    const seen = JSON.parse(localStorage.getItem(WAITING_SEEN_KEY) ?? "[]") as string[];
+    if (!seen.includes(networkId)) localStorage.setItem(WAITING_SEEN_KEY, JSON.stringify([...seen, networkId]));
+  } catch { /* the lines play again next time */ }
+}
+
 /**
  * Asked to join and waiting to be let in, wherever that shows: the network's
  * own page, and the page someone in no network gets in place of the app. A
- * decline reads the same; it is never shown.
+ * decline reads the same; it is never shown. The first time, three lines
+ * play before it, the way onboarding's lookup does.
  */
-export function WaitingToJoin() {
+export function WaitingToJoin({ networkId, title }: { networkId: string; title: string }) {
+  const [step, setStep] = useState(() => (seenWaiting(networkId) ? WAITING_STEPS : 0));
+  useEffect(() => {
+    if (step >= WAITING_STEPS) return;
+    const t = setTimeout(() => setStep((s) => s + 1), step === 0 ? 200 : WAITING_STEP_MS);
+    return () => clearTimeout(t);
+  }, [step]);
+  useEffect(() => {
+    if (step >= WAITING_STEPS) markWaitingSeen(networkId);
+  }, [step, networkId]);
+
+  if (step < WAITING_STEPS) {
+    const lines = [`sharing your intents with ${title}…`, "other agents are reading them…", "checking who lines up…"];
+    return (
+      <div className="invite-waiting-steps" role="status" aria-live="polite">
+        {lines.slice(0, step).map((line, i) => (
+          <p key={line} className={i === step - 1 ? "fade-up invite-waiting-step invite-waiting-step--now" : "invite-waiting-step"}>
+            <span aria-hidden="true">›</span>{line}
+          </p>
+        ))}
+      </div>
+    );
+  }
   return (
-    <div className="invite-waiting" role="status">
+    <div className="invite-waiting fade-up" role="status">
       <span className="invite-waiting-dot" aria-hidden="true" />
       <p className="invite-waiting-body">
         other agents in this network are evaluating whether their users&apos; intents align with yours. we&apos;ll let you know when an opportunity emerges.
@@ -181,7 +222,8 @@ export function WaitingToJoin() {
  * network's own page and on the page someone in no network gets in place of
  * the app. Once sent, the button gives way to the waiting state.
  */
-export function RequestToJoin({ title, sent, requesting, failed, onRequest }: {
+export function RequestToJoin({ networkId, title, sent, requesting, failed, onRequest }: {
+  networkId: string;
   title: string;
   /** A request is on file and waiting for approval. */
   sent: boolean;
@@ -189,7 +231,7 @@ export function RequestToJoin({ title, sent, requesting, failed, onRequest }: {
   failed: boolean;
   onRequest: () => void;
 }) {
-  if (sent) return <WaitingToJoin />;
+  if (sent) return <WaitingToJoin networkId={networkId} title={title} />;
   return (
     <div className="invite-way">
       <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={onRequest}>
