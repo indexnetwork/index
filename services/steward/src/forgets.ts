@@ -12,16 +12,12 @@ const RETRY_EVERY_MS = 15 * 60_000;
 
 /** Write a pending row (an existing one is kept) and return its `created_at::text`, which identifies it. */
 async function queue(networkId: string, userId: string, reason: ForgetReason): Promise<string> {
+  // One statement that always returns the row: a conflicting row (even one a racing writer
+  // just committed) is kept as it is, and its created_at returned.
   const [row] = await sql<{ created: string }[]>`
-    WITH inserted AS (
-      INSERT INTO steward.pending_forgets (network_id, user_id, reason) VALUES (${networkId}, ${userId}, ${reason})
-      ON CONFLICT DO NOTHING
-      RETURNING created_at::text AS created
-    )
-    SELECT created FROM inserted
-    UNION ALL
-    SELECT created_at::text FROM steward.pending_forgets WHERE network_id = ${networkId} AND user_id = ${userId}
-    LIMIT 1
+    INSERT INTO steward.pending_forgets AS p (network_id, user_id, reason) VALUES (${networkId}, ${userId}, ${reason})
+    ON CONFLICT (network_id, user_id) DO UPDATE SET created_at = p.created_at
+    RETURNING created_at::text AS created
   `;
   if (!row) throw new Error('pending forget row was not written');
   return row.created;

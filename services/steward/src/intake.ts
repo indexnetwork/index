@@ -158,19 +158,20 @@ export function startIntake(
   const failures = new Map<string, number>();
 
   /** Queue work behind everything before it; skipped once the intake is cancelled or rewound. */
-  const enqueue = (work: () => Promise<void>): void => {
+  const enqueue = (work: (queuedIn: number) => Promise<void>): void => {
     const queuedIn = generation;
     tail = tail.then(async () => {
       if (cancelled || queuedIn !== generation) return;
-      await work();
+      await work(queuedIn);
     }).catch((error: unknown) => {
       console.error('[steward] intake job failed', { ...tag, error: error instanceof Error ? error.message : String(error) });
     });
   };
 
   /** Store the handled cursor; a failed write only means a longer replay next time. */
-  const persist = async (eventId: string): Promise<void> => {
-    if (cancelled) return;
+  const persist = async (eventId: string, queuedIn: number): Promise<void> => {
+    // Queued before a rewind: saving it could move the cursor past the failed event.
+    if (cancelled || queuedIn !== generation) return;
     handledCursor = eventId;
     await setLastEventId(reg.networkId, eventId).catch((error: unknown) => {
       console.warn('[steward] event cursor not saved', { ...tag, error: error instanceof Error ? error.message : String(error) });
@@ -238,32 +239,37 @@ export function startIntake(
     }
     const e = toStewardEvent(frame, reg.networkId);
     if (!e && !eventId) return;
-    enqueue(async () => {
+    enqueue(async (queuedIn) => {
       const failed = e ? await runHandler(e) : false;
       // A failed replay-on-failure event is run again via a rewind; anything else
       // (handled, failed or ignored) is not run again.
       if (failed && e && eventId && rewind(e, eventId)) return;
       if (eventId) {
         failures.delete(eventId);
-        await persist(eventId);
+        await persist(eventId, queuedIn);
       }
     });
   };
 
   /** Replay what the log holds after the read cursor, page by page. */
   const replay = async (signal: AbortSignal): Promise<void> => {
+    const startedIn = generation;
+    /** A rewind landed (or the connection ended): stop at once, so neither cursor moves past the failed event. */
+    const interrupted = () => holding || signal.aborted || generation !== startedIn;
     let after = readCursor;
     while (after && !stopped) {
       const response = await fetch(`${env.INDEX_API_URL}/events/log?after=${encodeURIComponent(after)}&limit=100`, { headers, signal });
+      if (interrupted()) return;
       if (response.status === 401) throw new Unauthorized();
       if (!response.ok) throw new Error(`events log answered ${response.status}`);
       const page = (await response.json()) as { events: unknown[]; next: string | null };
+      if (interrupted()) return;
       for (const frame of page.events) accept(frame);
       if (!page.next) break;
       // `next` may pass frames this key may not see; move the cursors past them too.
       const next = page.next;
       readCursor = next;
-      enqueue(() => persist(next));
+      enqueue((queuedIn) => persist(next, queuedIn));
       after = next;
     }
   };
@@ -274,6 +280,7 @@ export function startIntake(
     controller = new AbortController();
     const { signal } = controller;
     await replay(signal);
+    if (holding || signal.aborted) return; // rewound during the replay: reconnect and replay again
     const url = `${env.INDEX_API_URL}/events?consumer=${encodeURIComponent(reg.agentId)}`;
     const response = await fetch(url, { headers: { ...headers, accept: 'text/event-stream' }, signal });
     if (response.status === 401) throw new Unauthorized();
