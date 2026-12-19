@@ -96,7 +96,7 @@ export class StewardController {
 
   /**
    * GET /networks/:id/steward/members — current members, by name.
-   * @returns `{ networkTitle, members: { userId, name }[] }`.
+   * @returns `{ networkTitle, members: { userId, name, role }[] }`; role is `owner`, `admin` or `member`.
    */
   @Get('/:id/steward/members')
   @UseGuards(AuthGuard)

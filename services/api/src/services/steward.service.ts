@@ -263,8 +263,8 @@ export class StewardService {
   }
 
   /**
-   * Someone stopped being an owner (demoted or removed). They leave the
-   * steward conversation. If the steward acted for them, it moves to another
+   * Someone stopped being an owner or admin (demoted, removed, or left). They
+   * leave the steward conversation. If the steward acted for them, it moves to another
    * owner, with a new key and registration in the same conversation; with no
    * other owner it switches off. Never throws.
    * @param networkId - The network.
@@ -377,12 +377,13 @@ export class StewardService {
   }
 
   /**
-   * Current members by name, so the steward can tell who an owner means.
-   * Only ids and names: nothing about what anyone does here.
+   * Current members by name, so the steward can tell who an owner means, and
+   * whether a chat message comes from a current owner or admin. Only ids,
+   * names and roles: nothing about what anyone does here.
    * @param actor - From {@link authorize}.
    * @returns The network's title and its members.
    */
-  async listMembers(actor: StewardActor): Promise<{ networkTitle: string; members: { userId: string; name: string }[] }> {
+  async listMembers(actor: StewardActor): Promise<{ networkTitle: string; members: { userId: string; name: string; role: 'owner' | 'admin' | 'member' }[] }> {
     const members = await this.db.listMemberNames(actor.network.id);
     return { networkTitle: actor.network.title, members };
   }
@@ -575,6 +576,8 @@ export class StewardService {
     if (options.block) {
       await this.db.upsertJoinRequest(networkId, memberId, { status: 'blocked', decidedBy: actor.decidedBy, reason: options.reason });
     }
+    // A removed admin no longer sits in the steward chat.
+    if (permissions.includes('admin')) await this.onOwnerLost(networkId, memberId);
     logger.info('Member removed by steward route', { networkId, memberId, block: options.block, decidedBy: actor.decidedBy });
   }
 

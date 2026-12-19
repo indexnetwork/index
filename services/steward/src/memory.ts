@@ -80,6 +80,8 @@ export interface OwnerDecision {
   /** What the owner decided, e.g. `admit`, `waitlist`, `block`, `unblock`. */
   decision: string;
   why?: string;
+  /** The owner chat message the decision came from. */
+  source?: string;
 }
 
 /** The structured record behind a member's working memory, in `resource.metadata.steward`. */
@@ -102,7 +104,7 @@ export interface MemberFacts {
   /** Replaces "How they got in". */
   how?: string;
   /** An owner decision, added to "Owner decisions"; `block` sets the structured block flag, any other clears it. */
-  ownerDecision?: { decision: string; why?: string };
+  ownerDecision?: { decision: string; why?: string; source?: string };
 }
 
 /** Owner decisions kept per member; older ones drop off the working memory. */
@@ -221,8 +223,13 @@ export async function remember(
     if (facts?.joined && !record.joinedOn) record.joinedOn = today();
     if (facts?.how) record.how = oneLine(facts.how);
     if (facts?.ownerDecision) {
-      const { decision, why } = facts.ownerDecision;
-      record.ownerDecisions = [...record.ownerDecisions, { on: today(), decision: oneLine(decision), ...(why && { why: oneLine(why) }) }].slice(-MAX_OWNER_DECISIONS);
+      const { decision, why, source } = facts.ownerDecision;
+      record.ownerDecisions = [...record.ownerDecisions, {
+        on: today(),
+        decision: oneLine(decision),
+        ...(why && { why: oneLine(why) }),
+        ...(source && { source }),
+      }].slice(-MAX_OWNER_DECISIONS);
       record.ownerBlocked = /^block(ed)?$/i.test(decision.trim());
     }
 

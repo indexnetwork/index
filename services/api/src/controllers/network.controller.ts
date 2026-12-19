@@ -576,6 +576,8 @@ export class NetworkController {
     try {
       await networkService.leaveNetwork(params.id, user.id);
       logger.verbose('User left network', { networkId: params.id, userId: user.id });
+      // An admin who leaves also leaves the steward chat.
+      await stewardService.onOwnerLost(params.id, user.id);
       return Response.json({ success: true });
     } catch (err: unknown) {
       const msg = errorMessage(err);

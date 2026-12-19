@@ -6,11 +6,23 @@ import { IndexApiError, type ChatMessage, type IndexClient, type JoinRequest } f
 import { recall, remember } from './memory';
 import type { Registration } from './registrations';
 
-/** One owner chat turn: who the steward is, its client, and the handler's abort signal. */
+/**
+ * One owner chat turn: who the steward is, its client, the handler's abort
+ * signal, and the owner message that triggered the turn. Every tool that acts
+ * checks that message itself; the model choosing to call a tool is never enough.
+ */
 export interface TurnContext {
   reg: Registration;
   client: IndexClient;
   signal: AbortSignal;
+  /** The owner's (or admin's) message this turn answers; its sender is a current owner or admin. */
+  trigger: ChatMessage;
+  /** The recent chat, oldest first, ending with {@link trigger}. */
+  chat: ChatMessage[];
+  /** The network's title. */
+  networkTitle: string;
+  /** Members and requesters by user id, loaded once per turn. */
+  people: Map<string, Person>;
   /** Set once a tool posted into the chat itself (the removal question); the turn's reply is then not posted. */
   posted: boolean;
 }
@@ -45,6 +57,47 @@ export function textOf(message: ChatMessage): string {
 /** True for a message the steward posted itself. */
 export function fromSteward(message: ChatMessage, reg: Registration): boolean {
   return message.role === 'agent' || message.senderId === reg.agentId;
+}
+
+/** True when the person is a current owner or admin (per the steward members route). */
+export function isOwnerOrAdmin(people: Map<string, Person>, userId: string): boolean {
+  const role = people.get(userId)?.role;
+  return role === 'owner' || role === 'admin';
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** True when `text` holds `word` as a whole word, case-insensitive. */
+function hasWord(text: string, word: string): boolean {
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(word)}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
+/** True when the message names this person: their full name, or one of its words as a whole word. */
+export function namesPerson(text: string, person: Person): boolean {
+  const name = person.name.trim();
+  if (!name) return false;
+  if (text.toLowerCase().includes(name.toLowerCase())) return true;
+  return name.split(/\s+/).filter((word) => word.length >= 2).some((word) => hasWord(text, word));
+}
+
+/** An owner asking to remove someone. */
+const REMOVE_ASK = /\b(remove|kick|block)|\btake\b.{0,40}\bout\b/i;
+/** An owner asking to keep someone out for good. */
+const BLOCK_ASK = /\bblock/i;
+/** An owner asking to undo a decision. */
+const UNDO_ASK = /\bundo\b|\breverse\b|\b(take|put)\b.{0,40}\bback\b/i;
+
+/** The person the steward's newest decision line (door or recheck) before the trigger is about. */
+function lastDecisionTarget(ctx: TurnContext): string | null {
+  for (let i = ctx.chat.length - 1; i >= 0; i -= 1) {
+    const message = ctx.chat[i]!;
+    if (fromSteward(message, ctx.reg) && message.metadata?.kind === 'decision' && typeof message.metadata.userId === 'string') {
+      return message.metadata.userId;
+    }
+  }
+  return null;
 }
 
 /** Explicit yeses to a removal question. Anything else is not a yes. */
@@ -106,6 +159,8 @@ export interface Person {
   userId: string;
   name: string;
   standing: Standing;
+  /** Set for members. */
+  role?: 'owner' | 'admin' | 'member';
 }
 
 /** Members and everyone with an open or refused join request, by id; and the network's title. */
@@ -117,7 +172,7 @@ export async function loadPeople(client: IndexClient, signal: AbortSignal): Prom
   ]);
   const people = new Map<string, Person>();
   for (const request of [...keptOut, ...open]) people.set(request.userId, { userId: request.userId, name: request.name, standing: standingOf(request.status) });
-  for (const member of members) people.set(member.userId, { userId: member.userId, name: member.name, standing: 'member' });
+  for (const member of members) people.set(member.userId, { userId: member.userId, name: member.name, standing: 'member', role: member.role });
   return { networkTitle, people };
 }
 
@@ -138,34 +193,50 @@ function requestView(request: JoinRequest) {
   };
 }
 
+/** Copy when a removal is refused: the owner has to ask again. */
+const ASK_AGAIN = 'I only remove someone on a plain yes right after my question. Ask me again if you still want this.';
+
 /**
- * Remove the member an owner said yes about. Refuses unless the network's
- * open question names this member and the newest owner message after the
- * question is an explicit yes ({@link classifyAnswer}); the model's word is
- * never enough. A no clears the question. Safe to repeat: someone already
- * gone counts as removed.
+ * Remove the member an owner said yes about. Every check is on the chat, not
+ * on the model's word. Removes only when all of these hold:
+ * - the network's open question names this member;
+ * - the turn's trigger is the FIRST owner or admin message after the question;
+ * - between the question and the trigger the steward posted nothing but
+ *   `kind: 'decision'` log lines;
+ * - the trigger's sender is a current owner or admin;
+ * - the trigger is an explicit yes ({@link classifyAnswer}).
+ * Otherwise the question is cleared and the owner must ask again. Safe to
+ * repeat: someone already gone counts as removed.
  */
 export async function confirmRemoval(ctx: TurnContext, memberId: string): Promise<{ ok: boolean; message: string }> {
-  const { reg, client, signal } = ctx;
+  const { reg, client, signal, trigger } = ctx;
   const pending = await getPendingQuestion(reg.networkId);
   if (!pending || pending.memberId !== memberId) {
-    return { ok: false, message: 'There is no open question about removing this person. Ask first with askToRemove.' };
+    return { ok: false, message: 'There is no open question about removing them. Ask me again if you want them removed.' };
   }
+  const refuse = async (message: string) => {
+    stopIfAborted(signal);
+    await clearPendingQuestion(reg.networkId, pending.askedMessageId);
+    return { ok: false, message };
+  };
+
   const after = await client.chatMessages(pending.askedMessageId, signal);
   // The API ignores an unknown cursor and returns the chat from the start: then the question is gone.
-  if (after.some((message) => message.id === pending.askedMessageId)) {
-    stopIfAborted(signal);
-    await clearPendingQuestion(reg.networkId, pending.askedMessageId);
-    return { ok: false, message: 'That question is gone. Ask again if the owner still wants this.' };
+  if (after.some((message) => message.id === pending.askedMessageId)) return refuse(ASK_AGAIN);
+  let answer: ChatMessage | undefined;
+  for (const message of after) {
+    if (fromSteward(message, reg)) {
+      if (message.metadata?.kind === 'decision') continue;
+      return refuse(ASK_AGAIN); // the steward said something else in between: no longer a direct answer
+    }
+    answer = message;
+    break;
   }
-  const answer = [...after].reverse().find((message) => !fromSteward(message, reg));
-  const verdict = answer ? classifyAnswer(textOf(answer)) : null;
-  if (verdict === 'no') {
-    stopIfAborted(signal);
-    await clearPendingQuestion(reg.networkId, pending.askedMessageId);
-    return { ok: false, message: 'The owner said no. They stay.' };
-  }
-  if (verdict !== 'yes') return { ok: false, message: 'The owner has not said yes to the question yet. Removing needs a plain yes.' };
+  if (!answer || answer.id !== trigger.id) return refuse(ASK_AGAIN);
+  if (!isOwnerOrAdmin(ctx.people, answer.senderId)) return refuse(ASK_AGAIN);
+  const verdict = classifyAnswer(textOf(answer));
+  if (verdict === 'no') return refuse('Okay, they stay.');
+  if (verdict !== 'yes') return refuse(ASK_AGAIN);
 
   const block = pending.action === 'remove_and_block';
   stopIfAborted(signal);
@@ -173,17 +244,13 @@ export async function confirmRemoval(ctx: TurnContext, memberId: string): Promis
     await client.removeMember(memberId, { block, reason: 'Removed at the owner’s request' }, signal);
   } catch (error: unknown) {
     if (!(error instanceof IndexApiError)) throw error;
-    if (error.status === 403) {
-      stopIfAborted(signal);
-      await clearPendingQuestion(reg.networkId, pending.askedMessageId);
-      return { ok: false, message: 'Owners and admins can’t be removed from here.' };
-    }
+    if (error.status === 403) return refuse('Owners and admins can’t be removed from here.');
     if (error.status !== 404) throw error; // 404: already gone, which is what was asked
   }
   stopIfAborted(signal);
   await clearPendingQuestion(reg.networkId, pending.askedMessageId);
   await remember(reg.networkId, memberId, `Owner removed them${block ? ' and kept them out' : ''}.`, {
-    facts: { ownerDecision: { decision: block ? 'block' : 'remove', why: 'owner asked' } },
+    facts: { ownerDecision: { decision: block ? 'block' : 'remove', why: 'owner asked', source: trigger.id } },
     signal,
   });
   return { ok: true, message: 'Removed.' };
@@ -191,9 +258,8 @@ export async function confirmRemoval(ctx: TurnContext, memberId: string): Promis
 
 /** The steward chat agent's tools for one turn; every call carries the turn's signal. */
 export function stewardTools(ctx: TurnContext) {
-  const { reg, client, signal } = ctx;
-  let directory: Promise<Awaited<ReturnType<typeof loadPeople>>> | undefined;
-  const people = () => (directory ??= loadPeople(client, signal));
+  const { reg, client, signal, trigger, people } = ctx;
+  const said = textOf(trigger);
 
   const findPeople = createTool({
     id: 'findPeople',
@@ -201,9 +267,10 @@ export function stewardTools(ctx: TurnContext) {
     inputSchema: z.object({ name: z.string().min(1).describe('The name, or part of it') }),
     execute: async ({ name }) => {
       const words = name.toLowerCase().split(/\s+/).filter(Boolean);
-      const matches = [...(await people()).people.values()]
+      const matches = [...people.values()]
         .filter((person) => words.every((word) => person.name.toLowerCase().includes(word)))
-        .slice(0, 10);
+        .slice(0, 10)
+        .map(({ userId, name: personName, standing }) => ({ userId, name: personName, standing }));
       return { matches };
     },
   });
@@ -230,6 +297,10 @@ export function stewardTools(ctx: TurnContext) {
     description: 'Take back the steward\'s own admit, or a keep-out: the person goes back to the waitlist. "Nothing to undo." is a normal answer.',
     inputSchema: z.object({ userId: z.string().min(1) }),
     execute: async ({ userId }) => {
+      // Only on the owner's own ask in this message, about this person or the newest decision line.
+      const person = people.get(userId);
+      const meant = (person && namesPerson(said, person)) || userId === lastDecisionTarget(ctx);
+      if (!UNDO_ASK.test(said) || !meant) return { ok: false, message: 'Tell me who to undo.' };
       stopIfAborted(signal);
       try {
         await client.undo(userId, signal);
@@ -239,7 +310,7 @@ export function stewardTools(ctx: TurnContext) {
       }
       stopIfAborted(signal);
       await remember(reg.networkId, userId, 'Owner undid the steward\'s decision: back on the waitlist.', {
-        facts: { ownerDecision: { decision: 'waitlist', why: 'undo' } },
+        facts: { ownerDecision: { decision: 'waitlist', why: 'undo', source: trigger.id } },
         signal,
       });
       return { ok: true, message: 'Back on the waitlist.' };
@@ -255,22 +326,29 @@ export function stewardTools(ctx: TurnContext) {
 
   const askToRemove = createTool({
     id: 'askToRemove',
-    description: 'Only when an owner asked to remove a member: posts the one confirmation question into the chat. Say nothing else afterwards.',
-    inputSchema: z.object({
-      userId: z.string().min(1),
-      keepOut: z.boolean().default(false).describe('True only when the owner also asked to keep them from coming back'),
-    }),
-    execute: async ({ userId, keepOut }) => {
+    description: 'Only when the owner\'s message asks to remove this member by name: posts the one confirmation question into the chat. Say nothing else afterwards.',
+    inputSchema: z.object({ userId: z.string().min(1) }),
+    execute: async ({ userId }) => {
       if (ctx.posted) return { ok: true, message: 'The question is already posted.' };
-      const { networkTitle, people: everyone } = await people();
-      const person = everyone.get(userId);
+      const person = people.get(userId);
       if (!person || person.standing !== 'member') return { ok: false, message: 'They are not a member here.' };
-      const action: RemoveAction = keepOut ? 'remove_and_block' : 'remove';
-      const text = keepOut
-        ? `Remove ${person.name} from ${networkTitle} and keep them out? They won't be told why.`
-        : `Remove ${person.name} from ${networkTitle}? They won't be told why.`;
+      if (person.role === 'owner' || person.role === 'admin') return { ok: false, message: 'Owners and admins can’t be removed from here.' };
+      // The owner's own words decide: a removal verb and this person's name, in this message.
+      if (!REMOVE_ASK.test(said) || !namesPerson(said, person)) {
+        return { ok: false, message: 'I only ask about removing someone when you ask me to remove them by name.' };
+      }
+      const pending = await getPendingQuestion(reg.networkId);
+      if (pending && pending.memberId !== userId) {
+        stopIfAborted(signal);
+        await clearPendingQuestion(reg.networkId, pending.askedMessageId);
+        return { ok: false, message: 'An earlier removal question about someone else was still open; I dropped it. Tell me again who to remove.' };
+      }
+      const action: RemoveAction = BLOCK_ASK.test(said) ? 'remove_and_block' : 'remove';
+      const text = action === 'remove_and_block'
+        ? `Remove ${person.name} from ${ctx.networkTitle} and keep them out? They won't be told why.`
+        : `Remove ${person.name} from ${ctx.networkTitle}? They won't be told why.`;
       stopIfAborted(signal);
-      const { messageId } = await client.postChat(text, { kind: 'question', action, userId }, signal);
+      const { messageId } = await client.postChat(text, { kind: 'question', action, userId, replyTo: trigger.id }, signal);
       ctx.posted = true;
       stopIfAborted(signal);
       await setPendingQuestion(reg.networkId, { memberId: userId, action, askedMessageId: messageId });
@@ -280,7 +358,7 @@ export function stewardTools(ctx: TurnContext) {
 
   const removeMember = createTool({
     id: 'removeMember',
-    description: 'Remove a member, only right after the owner said yes to your removal question about them. Refused otherwise.',
+    description: 'Remove a member, only when the owner\'s message is a plain yes directly answering your removal question about them. Refused otherwise.',
     inputSchema: z.object({ userId: z.string().min(1) }),
     execute: async ({ userId }) => confirmRemoval(ctx, userId),
   });
@@ -294,9 +372,16 @@ export function stewardTools(ctx: TurnContext) {
       why: z.string().max(200).optional(),
     }),
     execute: async ({ userId, decision, why }) => {
+      // Only from the owner's own message: it names them, or follows the decision line about them.
+      // Keeping someone out needs the word "block" and their name in that message.
+      const person = people.get(userId);
+      const named = Boolean(person && namesPerson(said, person));
+      if (decision === 'block' ? !(named && BLOCK_ASK.test(said)) : !(named || userId === lastDecisionTarget(ctx))) {
+        return { ok: false, message: 'Not recorded: tell me who, by name, in your message.' };
+      }
       stopIfAborted(signal);
       await remember(reg.networkId, userId, `Owner decision: ${decision}${why ? ` (${why})` : ''}.`, {
-        facts: { ownerDecision: { decision, ...(why && { why }) } },
+        facts: { ownerDecision: { decision, ...(why && { why }), source: trigger.id } },
         signal,
       });
       return { ok: true };

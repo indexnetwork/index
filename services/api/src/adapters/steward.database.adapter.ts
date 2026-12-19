@@ -245,13 +245,13 @@ export class StewardDatabaseAdapter {
   }
 
   /**
-   * Current members of a network, by name: who they are, nothing else. Deleted accounts are left out.
+   * Current members of a network, by name, with their role: who they are, nothing about what they do. Deleted accounts are left out.
    * @param networkId - The network.
-   * @returns Their user ids and names, by name.
+   * @returns Their user ids, names and roles, by name.
    */
-  async listMemberNames(networkId: string): Promise<{ userId: string; name: string }[]> {
-    return db
-      .select({ userId: schema.networkMembers.userId, name: schema.users.name })
+  async listMemberNames(networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member' }[]> {
+    const rows = await db
+      .select({ userId: schema.networkMembers.userId, name: schema.users.name, permissions: schema.networkMembers.permissions })
       .from(schema.networkMembers)
       .innerJoin(schema.users, eq(schema.users.id, schema.networkMembers.userId))
       .where(and(
@@ -260,6 +260,11 @@ export class StewardDatabaseAdapter {
         isNull(schema.users.deletedAt),
       ))
       .orderBy(schema.users.name);
+    return rows.map(({ userId, name, permissions }) => ({
+      userId,
+      name,
+      role: permissions?.includes('owner') ? 'owner' as const : permissions?.includes('admin') ? 'admin' as const : 'member' as const,
+    }));
   }
 
   /**
