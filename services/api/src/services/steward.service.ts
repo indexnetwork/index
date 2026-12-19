@@ -1,13 +1,11 @@
 import { agentDatabaseAdapter, type AgentRegistryStore } from '../adapters/agent.database.adapter';
 import { conversationDatabaseAdapter, type ConversationDatabaseAdapter } from '../adapters/database.adapter';
-import { stewardDatabaseAdapter, type StewardDatabaseAdapter, type StewardWiring } from '../adapters/steward.database.adapter';
+import { StewardAlreadyOnError, stewardDatabaseAdapter, type StewardDatabaseAdapter, type StewardWiring } from '../adapters/steward.database.adapter';
 import { log } from '../lib/log';
-import { createStewardKey, revokeStewardKey } from '../lib/steward/steward-key';
+import { createStewardKey, revokeStewardKey, revokeStewardKeysForNetwork } from '../lib/steward/steward-key';
+import { callStewardService, unregisterSteward } from '../lib/steward/steward-service-client';
 
 const logger = log.service.from('StewardService');
-
-/** How long a call to the steward service may take before it counts as failed. */
-const STEWARD_SERVICE_TIMEOUT_MS = 10_000;
 
 /** A refused steward change, carrying the HTTP status the controller answers with. */
 export class StewardError extends Error {
@@ -15,28 +13,6 @@ export class StewardError extends Error {
     super(message);
     this.name = 'StewardError';
   }
-}
-
-/**
- * Call the steward service. A missing URL or secret, a timeout, a network
- * error and any non-2xx answer all throw, so a caller can treat every one
- * of them as "the service did not take it".
- * @param method - HTTP method.
- * @param path - Path under `STEWARD_SERVICE_URL`.
- * @param body - JSON body, when there is one.
- */
-async function callStewardService(method: 'POST' | 'DELETE', path: string, body?: unknown): Promise<void> {
-  const base = process.env.STEWARD_SERVICE_URL?.trim();
-  const secret = process.env.STEWARD_SERVICE_SECRET;
-  if (!base) throw new Error('STEWARD_SERVICE_URL is not set');
-  if (!secret) throw new Error('STEWARD_SERVICE_SECRET is not set');
-  const response = await fetch(`${base.replace(/\/+$/, '')}${path}`, {
-    method,
-    headers: { 'content-type': 'application/json', 'x-steward-secret': secret },
-    ...(body !== undefined && { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(STEWARD_SERVICE_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`Steward service answered ${response.status}`);
 }
 
 /**
@@ -118,7 +94,12 @@ export class StewardService {
       undo.push(() => revokeStewardKey(key.id));
 
       const steward: StewardWiring = { enabled: true, agentId, ownerUserId: userId, conversationId, apiKeyId: key.id };
-      await this.db.writeSteward(networkId, steward, true);
+      try {
+        await this.db.writeSteward(networkId, steward, true, { onlyIfOff: true });
+      } catch (error: unknown) {
+        if (error instanceof StewardAlreadyOnError) throw new StewardError(error.message, 409);
+        throw error;
+      }
       undo.push(() => this.db.writeSteward(networkId, previous ?? null, previousApproval));
 
       try {
@@ -130,9 +111,12 @@ export class StewardService {
           conversationId,
         });
       } catch (error: unknown) {
+        // A timed-out call may still have registered; take it back.
+        if (error instanceof Error && error.name === 'TimeoutError') undo.push(() => unregisterSteward(networkId));
         logger.error('Steward registration failed', { networkId, error: error instanceof Error ? error.message : String(error) });
         throw new StewardError('The steward could not be started. It stays off; try again later.', 502);
       }
+      undo.push(() => unregisterSteward(networkId));
 
       // An earlier steward agent of another owner is retired now that this one is live.
       if (previous?.agentId && previous.agentId !== agentId) {
@@ -212,19 +196,27 @@ export class StewardService {
   }
 
   /**
-   * Revoke the key, mark the steward off, and tell the steward service. The
-   * service call is best effort: with the key gone the steward can do nothing.
+   * Revoke the steward's keys, mark it off, and tell the steward service. The
+   * service call is best effort: with the keys gone the steward can do nothing.
    */
   private async switchOff(networkId: string, steward: StewardWiring | undefined): Promise<void> {
     if (!steward?.enabled) return;
     await revokeStewardKey(steward.apiKeyId);
+    // Also any key a concurrent or interrupted enable left behind.
+    await revokeStewardKeysForNetwork(networkId);
     await this.db.writeSteward(networkId, { ...steward, enabled: false });
-    try {
-      await callStewardService('DELETE', `/stewards/${encodeURIComponent(networkId)}`);
-    } catch (error: unknown) {
-      logger.warn('Steward service did not take the switch-off', { networkId, error: error instanceof Error ? error.message : String(error) });
-    }
+    await unregisterSteward(networkId);
     logger.info('Steward disabled', { networkId });
+  }
+
+  /**
+   * Whether a steward key is still its network's live key. An open event
+   * stream asks this on every keepalive and closes once it is false.
+   * @param networkId - The steward's network.
+   * @param apiKeyId - The key the stream was opened with.
+   */
+  async isKeyLive(networkId: string, apiKeyId: string): Promise<boolean> {
+    return this.db.isStewardKeyLive(networkId, apiKeyId);
   }
 }
 

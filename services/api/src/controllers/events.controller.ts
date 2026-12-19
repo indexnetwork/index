@@ -3,6 +3,7 @@ import { Controller, Get, UseGuards } from '../lib/router/router.decorators';
 import { isStewardFrame, isStewardRawFrame } from '../lib/steward/steward-key';
 import { presentUserEvent, readUserEventPage } from '../lib/user-events';
 import { AgentConversationError, ConversationService } from '../services/conversation.service';
+import { stewardService } from '../services/steward.service';
 
 /**
  * The authenticated user's single realtime channel.
@@ -65,6 +66,7 @@ export class EventsController {
   async subscribe(req: Request, user: AuthenticatedUser) {
     const params = new URL(req.url).searchParams;
     const stewardNetworkId = user.stewardNetworkId;
+    const stewardApiKeyId = user.apiKeyId;
     let subscription;
     try {
       subscription = await this.conversationService.openEventStream(user.id, {
@@ -96,8 +98,33 @@ export class EventsController {
           } catch { /* stream closed */ }
         });
 
+        // A steward key's stream ends once the key is revoked or the steward
+        // is switched off. Checked on each keepalive, so it outlives a disable
+        // by at most one interval. A failed check also closes it; the client
+        // reconnects and authenticates again.
+        let checking = false;
+        const stillLive = async (): Promise<boolean> => {
+          if (stewardNetworkId === undefined) return true;
+          if (!stewardApiKeyId) return false;
+          try {
+            return await stewardService.isKeyLive(stewardNetworkId, stewardApiKeyId);
+          } catch {
+            return false;
+          }
+        };
+
         keepaliveInterval = setInterval(() => {
           try { controller.enqueue(encoder.encode(': keepalive\n\n')); } catch { clearInterval(keepaliveInterval!); }
+          if (stewardNetworkId === undefined || checking) return;
+          checking = true;
+          void stillLive().then(async (live) => {
+            checking = false;
+            if (live || cancelled) return;
+            cancelled = true;
+            if (keepaliveInterval) clearInterval(keepaliveInterval);
+            await subscription.cleanup();
+            try { controller.close(); } catch { /* already closed */ }
+          });
         }, 15000);
       },
       async cancel() {

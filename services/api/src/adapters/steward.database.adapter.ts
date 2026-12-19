@@ -3,6 +3,14 @@ import { and, db, eq, inArray, isNull, schema, sql } from './database.shared';
 /** A network's steward wiring as stored in `networks.permissions.steward`. */
 export type StewardWiring = NonNullable<schema.NetworkPermissionsState['steward']>;
 
+/** Thrown by {@link StewardDatabaseAdapter.writeSteward} when an enable finds the steward already on. */
+export class StewardAlreadyOnError extends Error {
+  constructor() {
+    super('The steward is already on for this network');
+    this.name = 'StewardAlreadyOnError';
+  }
+}
+
 /** What enable and disable read about a network. */
 export interface StewardNetworkRow {
   id: string;
@@ -59,11 +67,15 @@ export class StewardDatabaseAdapter {
    * @param networkId - The network.
    * @param steward - The new wiring, or null to remove it.
    * @param requireAdminApproval - When given, also set this flag.
+   * @param options.onlyIfOff - Refuse with {@link StewardAlreadyOnError} when the
+   *   stored steward is already on. Enable sets this, so of two concurrent
+   *   enables exactly one writes.
    */
   async writeSteward(
     networkId: string,
     steward: StewardWiring | null,
     requireAdminApproval?: boolean,
+    options: { onlyIfOff?: boolean } = {},
   ): Promise<void> {
     await db.transaction(async (tx) => {
       const [row] = await tx
@@ -73,6 +85,7 @@ export class StewardDatabaseAdapter {
         .for('update');
       if (!row) throw new Error('Network not found');
       const current: schema.NetworkPermissionsState = row.permissions ?? { joinPolicy: 'invite_only', invitationLink: null };
+      if (options.onlyIfOff && current.steward?.enabled) throw new StewardAlreadyOnError();
       const { steward: _previous, ...rest } = current;
       const next: schema.NetworkPermissionsState = {
         ...rest,
@@ -115,6 +128,32 @@ export class StewardDatabaseAdapter {
         eq(schema.conversationParticipants.conversationId, conversationId),
         inArray(schema.conversationParticipants.participantId, participantIds),
       ));
+  }
+
+  /**
+   * Whether a steward key is still the live key of its network's enabled
+   * steward: the key row exists and is enabled, and the network's stored
+   * steward is on and names this key. One indexed query.
+   * @param networkId - The steward's network.
+   * @param apiKeyId - The key.
+   */
+  async isStewardKeyLive(networkId: string, apiKeyId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: schema.networks.id })
+      .from(schema.networks)
+      .innerJoin(schema.apikeys, and(
+        eq(schema.apikeys.id, apiKeyId),
+        eq(schema.apikeys.enabled, true),
+        sql`(${schema.apikeys.expiresAt} IS NULL OR ${schema.apikeys.expiresAt} > now())`,
+      ))
+      .where(and(
+        eq(schema.networks.id, networkId),
+        isNull(schema.networks.deletedAt),
+        sql`(${schema.networks.permissions}::jsonb -> 'steward' ->> 'enabled') = 'true'`,
+        sql`(${schema.networks.permissions}::jsonb -> 'steward' ->> 'apiKeyId') = ${apiKeyId}`,
+      ))
+      .limit(1);
+    return Boolean(row);
   }
 
   /**

@@ -1,5 +1,7 @@
 import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
 import { publishIntentsAddedToNetwork, publishStewardEvent } from '../lib/steward/steward-events';
+import { unregisterSteward } from '../lib/steward/steward-service-client';
+import { STEWARD_KEY_NAME_PREFIX } from '../lib/steward/steward-key';
 import { takesInviteRequests } from '../lib/index-early';
 
 import { EnrichmentDatabaseAdapter } from './enrichment.database.adapter';
@@ -1507,38 +1509,59 @@ export class ChatDatabaseAdapter {
       throw new Error('Access denied: Not an owner of this network');
     }
 
-    const [existing] = await db.select().from(networks).where(eq(networks.id, networkId)).limit(1);
-    if (!existing) {
-      throw new Error('Network not found');
-    }
+    // Locked for the read-modify-write: `permissions` is a json column shared
+    // with the steward wiring, which is written under the same lock.
+    let switchedOffSteward = false;
+    const updateData = await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(networks).where(eq(networks.id, networkId)).for('update');
+      if (!existing) {
+        throw new Error('Network not found');
+      }
 
-    const updateData: Record<string, unknown> = { updatedAt: new Date() };
-    if (data.title !== undefined) updateData.title = data.title;
-    if (data.prompt !== undefined) updateData.prompt = data.prompt;
-    if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
-    if (data.joinPolicy !== undefined || data.requireAdminApproval !== undefined) {
-      const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
-        joinPolicy: 'invite_only',
-        invitationLink: null,
-      };
-      updateData.permissions = {
-        ...currentPerms,
-        joinPolicy: data.joinPolicy ?? currentPerms.joinPolicy ?? 'invite_only',
-        invitationLink: currentPerms.invitationLink ?? { code: crypto.randomUUID() },
-        requireAdminApproval: data.requireAdminApproval ?? currentPerms.requireAdminApproval === true,
-      };
-    }
-    if (data.metadata !== undefined) updateData.metadata = data.metadata;
-    if (data.contextInjection !== undefined) {
-      const currentPerms = (existing.permissions as unknown as Record<string, unknown> | null) ?? {};
-      updateData.permissions = {
-        ...currentPerms,
-        ...((updateData.permissions as Record<string, unknown>) ?? {}),
-        contextInjection: data.contextInjection,
-      };
-    }
+      const updateData: Record<string, unknown> = { updatedAt: new Date() };
+      if (data.title !== undefined) updateData.title = data.title;
+      if (data.prompt !== undefined) updateData.prompt = data.prompt;
+      if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
+      if (data.joinPolicy !== undefined || data.requireAdminApproval !== undefined) {
+        const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
+          joinPolicy: 'invite_only',
+          invitationLink: null,
+        };
+        const nextPerms: schema.NetworkPermissionsState = {
+          ...currentPerms,
+          joinPolicy: data.joinPolicy ?? currentPerms.joinPolicy ?? 'invite_only',
+          invitationLink: currentPerms.invitationLink ?? { code: crypto.randomUUID() },
+          requireAdminApproval: data.requireAdminApproval ?? currentPerms.requireAdminApproval === true,
+        };
+        // The steward works only in invite-only networks: opening the network
+        // switches it off in the same write, and its keys die with it.
+        if (nextPerms.joinPolicy !== 'invite_only' && currentPerms.steward?.enabled) {
+          nextPerms.steward = { ...currentPerms.steward, enabled: false };
+          await tx.delete(schema.apikeys).where(or(
+            eq(schema.apikeys.id, currentPerms.steward.apiKeyId),
+            eq(schema.apikeys.name, `${STEWARD_KEY_NAME_PREFIX}${networkId}`),
+          ));
+          switchedOffSteward = true;
+        }
+        updateData.permissions = nextPerms;
+      }
+      if (data.metadata !== undefined) updateData.metadata = data.metadata;
+      if (data.contextInjection !== undefined) {
+        const currentPerms = (existing.permissions as unknown as Record<string, unknown> | null) ?? {};
+        updateData.permissions = {
+          ...currentPerms,
+          ...((updateData.permissions as Record<string, unknown>) ?? {}),
+          contextInjection: data.contextInjection,
+        };
+      }
 
-    await db.update(networks).set(updateData).where(eq(networks.id, networkId));
+      await tx.update(networks).set(updateData).where(eq(networks.id, networkId));
+      return updateData;
+    });
+    if (switchedOffSteward) {
+      logger.info('Steward switched off: network no longer invite-only', { networkId });
+      void unregisterSteward(networkId);
+    }
 
     const nextPerms = updateData.permissions as schema.NetworkPermissionsState | undefined;
     const stillGated = nextPerms
@@ -1626,24 +1649,27 @@ export class ChatDatabaseAdapter {
       throw new Error('Access denied: Not an owner of this network');
     }
 
-    const [existing] = await db.select().from(networks).where(eq(networks.id, networkId)).limit(1);
-    if (!existing) {
-      throw new Error('Network not found');
-    }
+    // Locked like every other read-modify-write of `permissions`.
+    await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(networks).where(eq(networks.id, networkId)).for('update');
+      if (!existing) {
+        throw new Error('Network not found');
+      }
 
-    const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
-      joinPolicy: 'invite_only',
-      invitationLink: null,
-    };
-    const updatedPermissions: schema.NetworkPermissionsState = {
-      ...currentPerms,
-      invitationLink: { code: crypto.randomUUID() },
-    };
+      const currentPerms = (existing.permissions as schema.NetworkPermissionsState | null) ?? {
+        joinPolicy: 'invite_only',
+        invitationLink: null,
+      };
+      const updatedPermissions: schema.NetworkPermissionsState = {
+        ...currentPerms,
+        invitationLink: { code: crypto.randomUUID() },
+      };
 
-    await db
-      .update(networks)
-      .set({ permissions: updatedPermissions, updatedAt: new Date() })
-      .where(eq(networks.id, networkId));
+      await tx
+        .update(networks)
+        .set({ permissions: updatedPermissions, updatedAt: new Date() })
+        .where(eq(networks.id, networkId));
+    });
 
     return this.loadNetworkSettingsDTO(networkId);
   }

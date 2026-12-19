@@ -42,6 +42,23 @@ export async function revokeStewardKey(apiKeyId: string): Promise<void> {
   logger.info('Steward key revoked', { apiKeyId });
 }
 
+/**
+ * Delete every key minted for a network's steward, found by its
+ * `steward:<networkId>` name, so a key left behind by an interrupted or
+ * concurrent enable dies with the stored one.
+ * @param networkId - The network.
+ */
+export async function revokeStewardKeysForNetwork(networkId: string): Promise<void> {
+  const db = (await import('../drizzle/drizzle')).default;
+  const { eq } = await import('drizzle-orm');
+  const { apikeys } = await import('../../schemas/database.schema');
+  const deleted = await db
+    .delete(apikeys)
+    .where(eq(apikeys.name, `${STEWARD_KEY_NAME_PREFIX}${networkId}`))
+    .returning({ id: apikeys.id });
+  logger.info('Steward keys revoked for network', { networkId, count: deleted.length });
+}
+
 /** What a verified key says about stewardship. */
 export type StewardKeyScope =
   | { kind: 'none' }
