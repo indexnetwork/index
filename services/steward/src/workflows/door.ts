@@ -63,6 +63,11 @@ export async function door(reg: Registration, applicantId: string, signal: Abort
       reason = `Would match ${count} ${count === 1 ? 'person' : 'people'} here`;
       line = `Let in a new member: ${matchesLine(count)}.`;
       how = `Let in at the door: ${matchesLine(count)}`;
+    } else if (trial?.notFit) {
+      decision = 'waitlist';
+      reason = trial.notFit;
+      line = `Waitlisted someone: ${trial.notFit.charAt(0).toLowerCase()}${trial.notFit.slice(1)}.`;
+      how = `Waitlisted at the door: ${trial.notFit.toLowerCase()}`;
     } else if (trial && trial.intentCount === 0) {
       decision = 'waitlist';
       reason = 'No intents yet';

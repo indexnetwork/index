@@ -24,6 +24,8 @@ export interface JoinRequest {
 export interface TrialMatchResult {
   matches: { reason: string; intentId: string; counterpartUserId: string; counterpartIntentId: string }[];
   intentCount: number;
+  /** Set when pair matches were found but the person does not fit this network: why. */
+  notFit?: string;
   /** ISO time the check started; the next recheck's `since`. */
   checkedAt: string;
 }

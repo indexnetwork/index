@@ -27,6 +27,8 @@ const TRIAL_PEOPLE_PER_INTENT = 5;
 const TRIAL_CONCURRENCY = 5;
 /** Longest one trial match may take; screens not finished by then are not a match. */
 const TRIAL_BUDGET_MS = 20_000;
+/** Longest the closing network fit check may take, after the screens. */
+const TRIAL_FIT_MS = 15_000;
 /** Steward chat messages returned when the caller names no cursor. */
 const CHAT_PAGE = 50;
 
@@ -64,6 +66,8 @@ export interface TrialMatch {
 export interface TrialMatchResult {
   matches: TrialMatch[];
   intentCount: number;
+  /** Set when pair matches were found but the person does not fit this network: why, in a few words. */
+  notFit?: string;
   /** ISO time the check started; pass it as the next recheck's `since`. */
   checkedAt: string;
 }
@@ -95,6 +99,49 @@ function oneLine(text: string, max = 140): string {
  */
 function trialMatchReason(applicantStatement: string, counterpartStatement: string): string {
   return `Looking for: ${oneLine(applicantStatement)}. Someone here: ${oneLine(counterpartStatement)}.`;
+}
+
+/** Why someone with matches is still kept waiting, by the network fit check's answer. */
+const NOT_FIT: Record<string, string> = {
+  off_purpose: "Doesn't fit what this network is for",
+  thin: 'Too little in their profile to tell',
+  shallow: 'The matches are only on the surface',
+};
+
+/**
+ * The closing check of a trial match: pair screens found people here this
+ * person would talk to, but do they fit this network as a whole? Weighs who
+ * they are (bio, location, every intent) against the network's purpose and
+ * the members they matched. One decision call; no names go in.
+ * @returns `null` when they fit, else why not
+ */
+async function networkFit(
+  decide: Decide,
+  input: {
+    network: { title: string; purpose: string | null };
+    applicant: { bio: string | null; location: string | null; intents: string[] };
+    matched: Array<{ bio: string | null; location: string | null; intent: string }>;
+  },
+  signal: AbortSignal,
+): Promise<string | null> {
+  // Without a written purpose the members are the network: judge against them alone.
+  const hasPurpose = !!input.network.purpose?.trim();
+  const { choice } = await decide({
+    state: input,
+    question: 'A person asked to join this network. Pair checks found members here they would talk to. '
+      + (hasPurpose
+        ? 'Looking at who they are (bio, location, all their intents) next to what the network is for and who they matched, '
+        : 'The network has no written purpose, so judge by the members they matched. Looking at who they are (bio, location, all their intents) next to those members, ')
+      + 'do they belong in this network?',
+    options: {
+      fits: 'They belong: who they are and what they want fit this network and the people they matched.',
+      ...(hasPurpose ? { off_purpose: 'What they want has little to do with what this network is for, even if some members overlap.' } : {}),
+      thin: 'Their profile and intents are too thin or vague to tell who they are.',
+      shallow: 'The matches share only broad words (AI, founders, networking); nothing specific ties them together.',
+    },
+    signal,
+  });
+  return choice === 'fits' ? null : NOT_FIT[choice] ?? NOT_FIT.off_purpose!;
 }
 
 /** Map the network adapter's thrown messages to steward errors. */
@@ -520,7 +567,26 @@ export class StewardService {
       matches.push({ reason: trialMatchReason(intent.statement, counterpart.statement), intentId: intent.id, counterpartUserId: userId, counterpartIntentId: counterpart.id });
     });
 
-    logger.info('Trial match', { networkId, intentCount: intents.length, screens: work.length, finished, failed, matches: matches.length, incremental: since !== undefined });
+    // Pair matches say they would talk; the fit check says whether they belong here.
+    let notFit: string | null = null;
+    if (matches.length > 0) {
+      const purpose = await this.db.getNetworkPurpose(networkId);
+      const matchedWork = work.filter((_, index) => verdicts[index] === 'match');
+      try {
+        notFit = await networkFit(decide, {
+          network: { title: purpose?.title ?? '', purpose: purpose?.prompt ?? null },
+          applicant: { bio: applicant.intro, location: applicant.location, intents: intents.map((intent) => intent.statement) },
+          matched: matchedWork.slice(0, 5).map(({ counterpart }) => ({ bio: counterpart.bio ?? null, location: counterpart.location ?? null, intent: counterpart.statement })),
+        }, AbortSignal.timeout(TRIAL_FIT_MS));
+      } catch (error: unknown) {
+        // No fit answer is no admit; the steward waitlists and rechecks later.
+        logger.warn('Network fit check failed', { networkId, error: error instanceof Error ? error.message : String(error) });
+        throw new StewardError('Trial matches are not available right now', 503);
+      }
+    }
+
+    logger.info('Trial match', { networkId, intentCount: intents.length, screens: work.length, finished, failed, matches: matches.length, notFit, incremental: since !== undefined });
+    if (notFit) return { matches: [], intentCount: intents.length, notFit, checkedAt: checkedAt.toISOString() };
     return { matches, intentCount: intents.length, checkedAt: checkedAt.toISOString() };
   }
 

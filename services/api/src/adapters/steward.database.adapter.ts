@@ -434,6 +434,19 @@ export class StewardDatabaseAdapter {
   }
 
   /**
+   * What a network says it is for: its title and the owner's own words.
+   * @param networkId - The network.
+   */
+  async getNetworkPurpose(networkId: string): Promise<{ title: string; prompt: string | null } | null> {
+    const [row] = await db
+      .select({ title: schema.networks.title, prompt: schema.networks.prompt })
+      .from(schema.networks)
+      .where(and(eq(schema.networks.id, networkId), isNull(schema.networks.deletedAt)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /**
    * A live person's own profile facts.
    * @returns The person, or null when the account is missing or deleted.
    */
