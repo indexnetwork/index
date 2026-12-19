@@ -88,6 +88,8 @@ export class StewardController {
       }
       const actor = await actorFor(user, params.id);
       const requests = await stewardService.listJoinRequests(actor.network.id, (status ?? undefined) as NetworkJoinRequestStatus | undefined);
+      // The account flag is for the steward's spam check only; an owner's or admin's session never sees it.
+      if (actor.callerRole !== 'steward') return Response.json({ requests: requests.map(({ shadowbanned: _flag, ...request }) => request) });
       return Response.json({ requests });
     } catch (err: unknown) {
       return stewardErrorResponse(err);
@@ -110,9 +112,11 @@ export class StewardController {
   }
 
   /**
-   * POST /networks/:id/steward/trial-match `{ userId }` — who an applicant
-   * would meet here. Persists nothing.
-   * @returns `{ matches: { reason }[], intentCount }`.
+   * POST /networks/:id/steward/trial-match `{ userId, since? }` — who an
+   * applicant would meet here. Persists nothing. With `since` (ISO time),
+   * only counterpart intents created or linked into the network after it are
+   * screened: a recheck screens only people it has not screened before.
+   * @returns `{ matches: { reason }[], intentCount, checkedAt }`; 503 when no screen could run.
    */
   @Post('/:id/steward/trial-match')
   @UseGuards(AuthGuard)
@@ -120,8 +124,13 @@ export class StewardController {
     try {
       const body = await readBody(req);
       if (typeof body.userId !== 'string' || !body.userId) return Response.json({ error: 'userId is required' }, { status: 400 });
+      let since: Date | undefined;
+      if (body.since !== undefined && body.since !== null) {
+        since = typeof body.since === 'string' ? new Date(body.since) : undefined;
+        if (!since || Number.isNaN(since.getTime())) return Response.json({ error: 'since must be an ISO time' }, { status: 400 });
+      }
       const actor = await actorFor(user, params.id);
-      return Response.json(await stewardService.trialMatch(actor.network.id, body.userId));
+      return Response.json(await stewardService.trialMatch(actor.network.id, body.userId, since));
     } catch (err: unknown) {
       return stewardErrorResponse(err);
     }

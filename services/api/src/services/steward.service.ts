@@ -23,6 +23,10 @@ const TRIAL_SCREEN_CAP = 20;
 const TRIAL_SEARCH_LIMIT = 10;
 /** Distinct people screened per applicant intent. */
 const TRIAL_PEOPLE_PER_INTENT = 5;
+/** Screens one trial match runs at the same time. */
+const TRIAL_CONCURRENCY = 5;
+/** Longest one trial match may take; screens not finished by then are not a match. */
+const TRIAL_BUDGET_MS = 20_000;
 /** Steward chat messages returned when the caller names no cursor. */
 const CHAT_PAGE = 50;
 
@@ -55,6 +59,8 @@ export interface TrialMatch {
 export interface TrialMatchResult {
   matches: TrialMatch[];
   intentCount: number;
+  /** ISO time the check started; pass it as the next recheck's `since`. */
+  checkedAt: string;
 }
 
 export type StewardDecision = 'admit' | 'waitlist' | 'block';
@@ -266,7 +272,12 @@ export class StewardService {
    * Someone stopped being an owner or admin (demoted, removed, or left). They
    * leave the steward conversation. If the steward acted for them, it moves to another
    * owner, with a new key and registration in the same conversation; with no
-   * other owner it switches off. Never throws.
+   * other owner, or when the move fails, it switches off. Never throws.
+   *
+   * A move is not a disable: the steward service is never told to forget. The
+   * new registration is a POST that replaces the old one, so its cursor and
+   * memory stay. The old key is revoked only once the new one is registered,
+   * so the old intake never sees a refused key (which would make it forget).
    * @param networkId - The network.
    * @param userId - The former owner.
    */
@@ -277,17 +288,32 @@ export class StewardService {
       await this.db.removeParticipants(steward.conversationId, [userId]);
       if (!steward.enabled || steward.ownerUserId !== userId) return;
 
-      await this.switchOff(networkId, steward);
-      const [nextOwner] = await this.db.listOwnerIds(networkId);
-      if (nextOwner) await this.enable(networkId, nextOwner);
+      const nextOwner = (await this.db.listOwnerIds(networkId)).find((id) => id !== userId);
+      if (!nextOwner) {
+        await this.switchOff(networkId, steward);
+        return;
+      }
+      // Off (its key now refused on every steward route), but still registered.
+      await this.db.writeSteward(networkId, { ...steward, enabled: false });
+      try {
+        await this.enable(networkId, nextOwner);
+      } catch (error: unknown) {
+        logger.error('Steward could not move to another owner; switching it off', { networkId, error: String(error) });
+        await this.switchOff(networkId, { ...steward, enabled: true });
+        return;
+      }
+      await revokeStewardKey(steward.apiKeyId);
+      logger.info('Steward moved to another owner', { networkId });
     } catch (error: unknown) {
       logger.error('Failed to move the steward after an owner change', { networkId, userId, error: String(error) });
     }
   }
 
   /**
-   * Revoke the steward's keys, mark it off, and tell the steward service. The
-   * service call is best effort: with the keys gone the steward can do nothing.
+   * Revoke the steward's keys, mark it off, and tell the steward service to
+   * forget the network. Only for a real disable, never for a move to another
+   * owner. The service call is best effort: with the keys gone the steward
+   * can do nothing, and its intake forgets on its own once the key is refused.
    */
   private async switchOff(networkId: string, steward: StewardWiring | undefined): Promise<void> {
     if (!steward?.enabled) return;
@@ -393,15 +419,21 @@ export class StewardService {
    * Who an applicant would meet here, without anything happening. Each of the
    * applicant's shareable intents is searched against this network's
    * network-visible intents; the nearest five people per intent are screened
-   * with the decision model, and every `reach` is a match. Writes nothing: no
-   * opportunities, no negotiations, no messages. At most
-   * {@link TRIAL_SCREEN_CAP} screens per trial.
+   * with the decision model, five at a time, and every `reach` is a match.
+   * Writes nothing: no opportunities, no negotiations, no messages. At most
+   * {@link TRIAL_SCREEN_CAP} screens per trial, within {@link TRIAL_BUDGET_MS}.
+   *
+   * Fails closed: a screen whose model call fails, or that has not finished
+   * when the budget runs out, is not a match (the shared `screens` default of
+   * reaching on failure is for negotiations, not for letting someone in).
    * @param networkId - The network.
    * @param applicantId - Someone with a join request here.
-   * @returns One plain line per match, and how many intents were tried.
-   * @throws StewardError 404 when the person has no join request here, 503 when no decision model is configured.
+   * @param since - Only counterpart intents created or linked into the network after this; a recheck's way to screen only people it has not screened before.
+   * @returns One plain line per match, how many intents were tried, and when the check started (the next recheck's `since`).
+   * @throws StewardError 404 when the person has no join request here, 503 when no decision model is configured or every screen failed.
    */
-  async trialMatch(networkId: string, applicantId: string): Promise<TrialMatchResult> {
+  async trialMatch(networkId: string, applicantId: string, since?: Date): Promise<TrialMatchResult> {
+    const checkedAt = new Date();
     if (!await this.db.getJoinRequest(networkId, applicantId)) {
       throw new StewardError('This person has not asked to join this network', 404);
     }
@@ -409,21 +441,22 @@ export class StewardService {
     if (!applicant) throw new StewardError('This person has not asked to join this network', 404);
 
     const intents = await this.db.listShareableIntents(applicantId);
-    if (intents.length === 0) return { matches: [], intentCount: 0 };
+    if (intents.length === 0) return { matches: [], intentCount: 0, checkedAt: checkedAt.toISOString() };
 
     const decide = trialDecide();
+    const budget = AbortSignal.timeout(TRIAL_BUDGET_MS);
     const user = { id: applicant.id, name: applicant.name, intro: applicant.intro, location: applicant.location, timezone: applicant.timezone };
-    const matches: TrialMatch[] = [];
-    const matched = new Set<string>();
-    let screened = 0;
 
+    // Who to screen, per intent, up to the cap.
+    const work: Array<{ intent: { id: string; statement: string }; userId: string; counterpart: Awaited<ReturnType<typeof intentDatabaseAdapter.listCounterpartyCandidates>>[number] }> = [];
     for (const intent of intents) {
-      if (screened >= TRIAL_SCREEN_CAP) break;
+      if (work.length >= TRIAL_SCREEN_CAP || budget.aborted) break;
       const found = await embedderAdapter.searchIntentCandidates(intent.embedding, {
         networkScope: [networkId],
         excludeUserId: applicantId,
         limit: TRIAL_SEARCH_LIMIT,
         minScore: 0,
+        ...(since ? { since } : {}),
       });
       const people = new Set<string>();
       const picked = found.filter((candidate) => {
@@ -431,29 +464,59 @@ export class StewardService {
         people.add(candidate.userId);
         return true;
       });
+      if (picked.length === 0) continue;
       const details = new Map(
         (await intentDatabaseAdapter.listCounterpartyCandidates(intent.id, picked.map((candidate) => candidate.id)))
           .map((row) => [row.id, row]),
       );
-
       for (const candidate of picked) {
-        if (screened >= TRIAL_SCREEN_CAP) break;
-        if (matched.has(candidate.userId)) continue;
+        if (work.length >= TRIAL_SCREEN_CAP) break;
         const counterpart = details.get(candidate.id);
-        if (!counterpart) continue;
-        screened += 1;
-        const verdict = await screens(
-          { user, intent: { id: intent.id, statement: intent.statement }, principalConversation: [], decide },
-          { statement: counterpart.statement, bio: counterpart.bio, location: counterpart.location, name: counterpart.name, joined: counterpart.joined },
-        );
-        if (verdict !== 'reach') continue;
-        matched.add(candidate.userId);
-        matches.push({ reason: trialMatchReason(intent.statement, counterpart.statement) });
+        if (counterpart) work.push({ intent: { id: intent.id, statement: intent.statement }, userId: candidate.userId, counterpart });
       }
     }
+    if (work.length === 0) return { matches: [], intentCount: intents.length, checkedAt: checkedAt.toISOString() };
 
-    logger.info('Trial match', { networkId, intentCount: intents.length, screened, matches: matches.length });
-    return { matches, intentCount: intents.length };
+    // Screen five at a time. A failed model call is recorded and is not a match.
+    const verdicts: Array<'match' | 'no' | 'failed' | undefined> = new Array(work.length);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      for (let index = next++; index < work.length && !budget.aborted; index = next++) {
+        const { intent, counterpart } = work[index]!;
+        let failed = false;
+        const recorded: Decide = (args) => decide(args).catch((error: unknown) => {
+          failed = true;
+          throw error;
+        });
+        const verdict = await screens(
+          { user, intent, principalConversation: [], decide: recorded, signal: budget },
+          { statement: counterpart.statement, bio: counterpart.bio, location: counterpart.location, name: counterpart.name, joined: counterpart.joined },
+        );
+        if (budget.aborted) return; // finished after the budget: not counted
+        verdicts[index] = failed ? 'failed' : verdict === 'reach' ? 'match' : 'no';
+      }
+    };
+    const workers = Promise.all(Array.from({ length: Math.min(TRIAL_CONCURRENCY, work.length) }, worker));
+    // Screens still running when the budget ends count as not a match.
+    await Promise.race([workers, new Promise<void>((resolve) => budget.addEventListener('abort', () => resolve(), { once: true }))]);
+
+    const finished = verdicts.filter((verdict) => verdict === 'match' || verdict === 'no').length;
+    const failed = verdicts.filter((verdict) => verdict === 'failed').length;
+    if (finished === 0) {
+      logger.warn('Trial match had no finished screen', { networkId, screens: work.length, failed });
+      throw new StewardError('Trial matches are not available right now', 503);
+    }
+
+    const matches: TrialMatch[] = [];
+    const matched = new Set<string>();
+    work.forEach(({ intent, userId, counterpart }, index) => {
+      if (verdicts[index] !== 'match' || matched.has(userId)) return;
+      matched.add(userId);
+      matches.push({ reason: trialMatchReason(intent.statement, counterpart.statement) });
+    });
+
+    logger.info('Trial match', { networkId, intentCount: intents.length, screens: work.length, finished, failed, matches: matches.length, incremental: since !== undefined });
+    return { matches, intentCount: intents.length, checkedAt: checkedAt.toISOString() };
   }
 
   /**

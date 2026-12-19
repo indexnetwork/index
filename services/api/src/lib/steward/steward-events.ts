@@ -131,28 +131,20 @@ export async function publishWaitlistedApplicantIntent(userId: string, intentId:
 }
 
 /**
- * Tell every steward whose network this person asked to join, or belongs to,
- * that their account is going away. Call before the account's rows are removed.
- * Never throws.
+ * Tell every network's steward that this person's account is going away. It
+ * goes to every network with an enabled steward, not only those the person
+ * asked to join or belongs to: a steward may hold notes about someone with no
+ * request or membership left there, and those must be forgotten too. Call
+ * before the account's rows are removed. Never throws.
  * @param userId - The user being deleted.
  */
 export async function publishUserDeletedToStewards(userId: string): Promise<void> {
   try {
-    const stewarded = sql`${schema.networks.permissions}->'steward'->>'enabled' = 'true'`;
-    const [requested, joined] = await Promise.all([
-      db
-        .select({ networkId: schema.networkJoinRequests.networkId })
-        .from(schema.networkJoinRequests)
-        .innerJoin(schema.networks, eq(schema.networks.id, schema.networkJoinRequests.networkId))
-        .where(and(eq(schema.networkJoinRequests.userId, userId), isNull(schema.networks.deletedAt), stewarded)),
-      db
-        .select({ networkId: schema.networkMembers.networkId })
-        .from(schema.networkMembers)
-        .innerJoin(schema.networks, eq(schema.networks.id, schema.networkMembers.networkId))
-        .where(and(eq(schema.networkMembers.userId, userId), isNull(schema.networkMembers.deletedAt), isNull(schema.networks.deletedAt), stewarded)),
-    ]);
-    const networkIds = new Set([...requested, ...joined].map((row) => row.networkId));
-    for (const networkId of networkIds) await publishStewardEvent(networkId, 'user.deleted', { userId });
+    const networks = await db
+      .select({ networkId: schema.networks.id })
+      .from(schema.networks)
+      .where(and(isNull(schema.networks.deletedAt), sql`${schema.networks.permissions}->'steward'->>'enabled' = 'true'`));
+    for (const { networkId } of networks) await publishStewardEvent(networkId, 'user.deleted', { userId });
   } catch (error: unknown) {
     logger.error('Failed to publish user.deleted to stewards', { userId, error: String(error) });
   }
