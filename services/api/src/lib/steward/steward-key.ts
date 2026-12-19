@@ -59,6 +59,20 @@ export async function revokeStewardKeysForNetwork(networkId: string): Promise<vo
   logger.info('Steward keys revoked for network', { networkId, count: deleted.length });
 }
 
+/**
+ * Whether a key is a steward key, by its id. The owner's own key routes hide
+ * and refuse these: only enabling and disabling the steward manage them.
+ * @param keyId - The key's id.
+ * @returns True when the key exists and is named `steward:…`.
+ */
+export async function isStewardKeyId(keyId: string): Promise<boolean> {
+  const db = (await import('../drizzle/drizzle')).default;
+  const { eq } = await import('drizzle-orm');
+  const { apikeys } = await import('../../schemas/database.schema');
+  const [row] = await db.select({ name: apikeys.name }).from(apikeys).where(eq(apikeys.id, keyId)).limit(1);
+  return typeof row?.name === 'string' && row.name.startsWith(STEWARD_KEY_NAME_PREFIX);
+}
+
 /** What a verified key says about stewardship. */
 export type StewardKeyScope =
   | { kind: 'none' }

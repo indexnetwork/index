@@ -7,6 +7,7 @@ import { bonfires } from "./bonfires.plugin";
 import { edgeCity } from "./edge-city.plugin";
 import { BOUND_LINK_PARAM, bindLinkToBrowser, browserKeyHashFrom, mayRedeemLink, otherBrowserRedirect } from "./magic-link-browser";
 import { mcpConsentSecurity } from "./mcp-consent.plugin";
+import { STEWARD_KEY_NAME_PREFIX, isStewardKeyId } from "../steward/steward-key";
 
 export const API_URL =
   process.env.API_URL || `http://localhost:${process.env.PORT || 3001}`;
@@ -22,6 +23,22 @@ export const WEB_APP_URL = process.env.WEB_APP_URL || 'https://index.network';
  * hosts.
  */
 const AUTH_VIA_WEB_APP = process.env.AUTH_VIA_WEB_APP === "true";
+
+/**
+ * Refuse a client's key call that touches a steward key: reading, updating or
+ * deleting one answers as if it did not exist, and no key may be created or
+ * renamed with the steward prefix.
+ */
+async function refuseStewardKeyAccess(path: string, body: unknown, query: unknown): Promise<void> {
+  const fields = { ...(query && typeof query === "object" ? query : {}), ...(body && typeof body === "object" ? body : {}) } as Record<string, unknown>;
+  if (typeof fields.name === "string" && fields.name.startsWith(STEWARD_KEY_NAME_PREFIX)) {
+    throw new APIError("BAD_REQUEST", { message: "That key name is reserved." });
+  }
+  const keyId = path === "/api-key/get" ? fields.id : fields.keyId;
+  if ((path === "/api-key/get" || path === "/api-key/update" || path === "/api-key/delete") && typeof keyId === "string" && await isStewardKeyId(keyId)) {
+    throw new APIError("NOT_FOUND", { message: "API Key not found" });
+  }
+}
 
 /** The same auth URL on the web app's origin, which proxies /api. */
 function onWebApp(url: string): string {
@@ -132,11 +149,30 @@ export function createAuth(deps: AuthDeps) {
           if (!(await mayRedeemLink(ctx))) throw ctx.redirect(otherBrowserRedirect(ctx, WEB_APP_URL));
           return;
         }
+        // A network steward's key is managed only by switching the steward on
+        // and off. Through the owner's key routes it does not exist, and no
+        // other key may take its name. Server-side calls (no request) are the
+        // steward's own enable, which mints it.
+        if (ctx.request && ctx.path.startsWith("/api-key/")) {
+          await refuseStewardKeyAccess(ctx.path, ctx.body, ctx.query);
+          return;
+        }
         if (process.env.NODE_ENV !== 'production') return;
         if (ctx.path !== "/sign-in/email" && ctx.path !== "/sign-up/email") return;
         if (String(ctx.body?.email ?? '').trim().toLowerCase() !== REVIEWER_EMAIL) {
           throw new APIError("FORBIDDEN", { message: "Password sign-in isn't available for this account. Use Google or an email link." });
         }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        // Steward keys never show in the owner's key list.
+        if (ctx.path !== "/api-key/list" || !ctx.request) return;
+        const returned = ctx.context.returned as { _flag?: string; body?: unknown } | Record<string, unknown> | undefined;
+        const body = (returned && "_flag" in returned && returned._flag === "json" ? returned.body : returned) as { apiKeys?: Array<{ name?: string | null }>; total?: number } | undefined;
+        if (!body || !Array.isArray(body.apiKeys)) return;
+        const apiKeys = body.apiKeys.filter((key) => !(typeof key.name === "string" && key.name.startsWith(STEWARD_KEY_NAME_PREFIX)));
+        const hidden = body.apiKeys.length - apiKeys.length;
+        if (hidden === 0) return;
+        return ctx.json({ ...body, apiKeys, ...(typeof body.total === "number" ? { total: body.total - hidden } : {}) });
       }),
     },
     emailVerification: {
