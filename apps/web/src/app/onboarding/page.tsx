@@ -28,13 +28,9 @@ const HOW_STEPS = [
 export default function OnboardingPage() {
   const navigate = useNavigate();
   const { user, isAuthenticated, isLoading, signOut } = useAuthContext();
-  const location = useLocation();
-  const state = location.state as { step?: Step; introduced?: Introduced } | null;
+  const state = useLocation().state as { step?: Step; introduced?: Introduced } | null;
   // Coming back from the first intent (the step after these) lands on how-it-works.
-  // So does someone just let into a network: their profile was set up before
-  // they asked to join, and the email that says they are in links to `?step=how`.
-  const cameBack = state?.step === "how"
-    || (new URLSearchParams(location.search).get("step") === "how" && !!user && !needsOnboarding(user));
+  const cameBack = state?.step === "how";
   // Introduced to someone and just said yes: only the review, then the chat.
   const introduced = state?.introduced ?? null;
   const [step, setStep] = useState<Step>(cameBack ? "how" : introduced ? "review" : "name");
@@ -59,7 +55,7 @@ export default function OnboardingPage() {
   }, [step, name]);
 
   if (isLoading) return null;
-  if (!isAuthenticated) return <Navigate to={`/login?next=${encodeURIComponent(`/onboarding${location.search}`)}`} replace />;
+  if (!isAuthenticated) return <Navigate to="/login?next=/onboarding" replace />;
   // Already confirmed (another tab, the Mac app): nothing to set up here.
   // Not when they stepped back here themselves.
   if (step === "name" && !moved && user && !needsOnboarding(user)) return <Navigate to="/" replace />;

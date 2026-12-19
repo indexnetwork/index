@@ -132,12 +132,8 @@ export function InviteActions({ title, inviteUrl }: { title: string; inviteUrl: 
  * going on inside, then what to do. No panels or caps bars; it stands on the
  * page like sign-in, which is where its main button goes.
  */
-export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = false, before, framed = false, children }: {
+export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = false, children }: {
   kicker?: ReactNode;
-  /** Said first, above the network: why the reader is here and what this page asks of them. */
-  before?: ReactNode;
-  /** Draws the network as a card of its own, so it reads as the thing being asked about. */
-  framed?: boolean;
   /** Inside the app shell, which clips: the page scrolls itself. */
   scroll?: boolean;
   title: string;
@@ -160,8 +156,6 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
   const page = (
     <SiteSignInPage>
       <div className="invite">
-        {before}
-        <div className={framed ? "invite-card" : "invite-plain"}>
         <div className="invite-intro">
           <div className="invite-head">
             {avatar}
@@ -193,13 +187,45 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
             </p>
           </div>
         )}
-        </div>
 
         {children}
       </div>
     </SiteSignInPage>
   );
   return scroll ? <div className="invite-scroll">{page}</div> : page;
+}
+
+/**
+ * Asking to join an invite-only network that takes requests, the same on the
+ * network's own page and on the page someone in no network gets in place of
+ * the app. Once sent, the button stays where it was and says so.
+ */
+export function RequestToJoin({ title, sent, requesting, failed, onRequest }: {
+  title: string;
+  /** A request is on file and waiting for approval. */
+  sent: boolean;
+  requesting: boolean;
+  failed: boolean;
+  onRequest: () => void;
+}) {
+  return (
+    <div className="invite-way">
+      {sent ? (
+        <button type="button" className="site-btn site-btn--secondary site-btn--block" disabled>request sent ✓</button>
+      ) : (
+        <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={onRequest}>
+          {requesting ? "sending…" : `request to join ${title} →`}
+        </button>
+      )}
+      <p className="invite-hint" role="status">
+        {sent
+          ? "your request is in. we'll let you know by email as soon as you're in."
+          : failed
+            ? "couldn't send your request right now. try again in a moment."
+            : "invite-only. we'll let you know by email. have an invitation link? open that link instead and you're in right away."}
+      </p>
+    </div>
+  );
 }
 
 /** What a network is, in its own words when it has some. */

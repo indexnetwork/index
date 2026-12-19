@@ -14,7 +14,7 @@ import { apiClient, isNotFoundError } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { rememberAfterFirstRun } from "@/lib/after-first-run";
 import { needsOnboarding } from "@/services/onboarding";
-import { NetworkJoinPage, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
+import { NetworkJoinPage, RequestToJoin, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
 import { networksService as publicNetworks } from "@/services/networks";
 import { useBack } from "@/hooks/useBack";
 import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
@@ -205,20 +205,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             </p>
           </div>
         ) : canRequest ? (
-          <div className="invite-way">
-            {standing === "pending" ? (
-              <p className="site-p" role="status">your request is in. we&apos;ll let you know by email.</p>
-            ) : (
-              <>
-                <button aria-busy={invite.requesting} type="button" className="site-btn site-btn--block" disabled={invite.requesting} onClick={() => void requestInvite()}>
-                  {invite.requesting ? "sending…" : "request an invite →"}
-                </button>
-                <p className="invite-hint" role="status">
-                  {invite.failed ? "couldn't send your request right now. try again in a moment." : "invite-only. we'll let you know by email. have an invitation link? open that link instead and you're in right away."}
-                </p>
-              </>
-            )}
-          </div>
+          <RequestToJoin title={network.title} sent={standing === "pending"} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
         ) : (
           <>
             <p className="site-p">this network is invite-only. ask a member for its invite link, and it lets you straight in.</p>

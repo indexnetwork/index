@@ -3,12 +3,12 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const EARLY = { id: "n1", title: "Index Early Birds", key: "index-early-birds", imageUrl: null };
-const state: { networks: Array<{ id: string }>; loading: boolean; signedIn: boolean; profile: boolean } = { networks: [], loading: false, signedIn: true, profile: true };
+const state: { networks: Array<{ id: string }>; loading: boolean; signedIn: boolean; profile: boolean; finished: boolean } = { networks: [], loading: false, signedIn: true, profile: true, finished: true };
 const api = { getIndexEarlyAccess: vi.fn(), requestIndexEarlyInvite: vi.fn() };
 const signOut = vi.fn();
 
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuthContext: () => ({ isAuthenticated: state.signedIn, signOut, user: { onboarding: { profileConfirmedAt: state.profile ? "2026-12-18" : null } } }),
+  useAuthContext: () => ({ isAuthenticated: state.signedIn, signOut, user: { onboarding: { profileConfirmedAt: state.profile ? "2026-12-18" : null, completedAt: state.finished ? "2026-12-18" : null } } }),
 }));
 vi.mock("@/contexts/NetworksContext", () => ({
   useNetworksState: () => ({ networks: state.networks, loading: state.loading, error: null }),
@@ -34,6 +34,8 @@ describe("the gate for someone in no network", () => {
     state.loading = false;
     state.signedIn = true;
     state.profile = true;
+    state.finished = true;
+    localStorage.clear();
     api.getIndexEarlyAccess.mockReset().mockResolvedValue({ network: EARLY, status: "none" });
     api.requestIndexEarlyInvite.mockReset().mockResolvedValue({ network: EARLY, status: "pending" });
   });
@@ -41,9 +43,17 @@ describe("the gate for someone in no network", () => {
   it("shows the request in place of the app, and the wait once it is sent", async () => {
     at();
     fireEvent.click(await screen.findByRole("button", { name: ASK }));
-    expect(await screen.findByText("your request is in")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "request sent ✓" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: ASK })).toBeNull();
     expect(screen.queryByText("the app")).toBeNull();
+  });
+
+  it("sends the request by itself for someone who asked on the network's page before signing up", async () => {
+    localStorage.setItem("index.afterFirstRun", JSON.stringify({ path: "/index-early-birds?request=1", at: Date.now() }));
+    at("/onboarding");
+    expect(await screen.findByRole("button", { name: "request sent ✓" })).toBeTruthy();
+    expect(api.requestIndexEarlyInvite).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("index.afterFirstRun")).toBeNull();
   });
 
   it("shows the network itself: its description, numbers and what people there want", async () => {
@@ -56,7 +66,7 @@ describe("the gate for someone in no network", () => {
   it("keeps showing the wait on a later visit", async () => {
     api.getIndexEarlyAccess.mockResolvedValue({ network: EARLY, status: "pending" });
     at("/i/new");
-    expect(await screen.findByText("your request is in")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "request sent ✓" })).toBeTruthy();
     expect(screen.queryByText("the app")).toBeNull();
   });
 
@@ -97,6 +107,19 @@ describe("the gate for someone in no network", () => {
     at("/onboarding");
     expect(screen.getByText("the app")).toBeTruthy();
     expect(api.getIndexEarlyAccess).not.toHaveBeenCalled();
+  });
+
+  it("lets first run go on to how-it-works and the first intent, then asks", async () => {
+    state.finished = false;
+    for (const path of ["/onboarding", "/i/new"]) {
+      const view = at(path);
+      expect(screen.getByText("the app")).toBeTruthy();
+      view.unmount();
+    }
+    // Skipped the intent and landed on home: the request page, not the app.
+    at("/");
+    expect(await screen.findByRole("button", { name: ASK })).toBeTruthy();
+    expect(screen.queryByText("the app")).toBeNull();
   });
 
   it("can sign out from the gate", async () => {
