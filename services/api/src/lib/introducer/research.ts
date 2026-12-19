@@ -8,8 +8,8 @@ const logger = log.lib.from('introducer/research');
 const PARALLEL_URL = 'https://api.parallel.ai/v1';
 const RESEARCH_TIMEOUT_MS = 180_000;
 
-/** Contact lookup is off: Google contacts are not sent to Parallel. */
-export const CONTACT_RESEARCH_ENABLED = false;
+/** Run the Parallel contact research experiment in Railway's main and dev environments. */
+export const CONTACT_RESEARCH_ENABLED = ['main', 'dev'].includes(process.env.RAILWAY_ENVIRONMENT_NAME ?? '');
 
 const researchSchema = z.object({
   found: z.boolean(),
