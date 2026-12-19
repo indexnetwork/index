@@ -78,10 +78,11 @@ export type HomeDashboardData = Pick<ReturnType<typeof useIntentsData>,
   "intents" | "intentsLoaded" | "radar" | "radarFailed" | "entriesByIntent" | "opportunityActionLoading" | "handleOpportunityAction" | "loadRadar">;
 
 /** The same body for personal Home and a network's scoped Home. */
-export function HomeDashboardBody({ data, embedded = false, questionIntentIds }: {
+export function HomeDashboardBody({ data, embedded = false, questionScope }: {
   data: HomeDashboardData;
   embedded?: boolean;
-  questionIntentIds?: string[];
+  /** A network's Home: only questions about its opportunities, or about your intents in it. */
+  questionScope?: { intentIds: string[]; opportunityIds: string[] };
 }) {
   const navigate = useNavigate();
   const { user } = useAuthContext();
@@ -107,8 +108,11 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   );
 
   const { questions: personalQuestions, all: allQuestions, loaded: personalQuestionsLoaded, answer } = usePersonalQuestions();
-  const questions = questionIntentIds === undefined ? personalQuestions : personalQuestions.filter((question) =>
-    question.intentIds.some((id) => questionIntentIds.includes(id)));
+  // A question about a match belongs where that match was found; one about your intent, wherever the intent is.
+  const questions = questionScope === undefined ? personalQuestions : personalQuestions.filter((question) =>
+    question.matches?.length
+      ? question.matches.some((match) => questionScope.opportunityIds.includes(match.opportunityId))
+      : question.intentIds.some((id) => questionScope.intentIds.includes(id)));
   const questionsLoaded = personalQuestionsLoaded && (!embedded || intentsLoaded);
   // A /q/<id> link lands here as ?q=<id>: that question's card is selected until answered.
   const [linkParams, setLinkParams] = useSearchParams();
