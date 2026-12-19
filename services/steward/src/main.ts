@@ -12,9 +12,23 @@ const intakes = new Map<string, StopIntake>();
 /** Set on shutdown: no new intakes start. */
 let shuttingDown = false;
 
-function run(reg: Registration): void {
+/** Registration calls per network, one at a time: POST and DELETE for a network never interleave. */
+const locks = new Map<string, Promise<unknown>>();
+
+function serialized<T>(networkId: string, work: () => Promise<T>): Promise<T> {
+  const previous = locks.get(networkId) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(work);
+  const settled = next.catch(() => {});
+  locks.set(networkId, settled);
+  void settled.then(() => { if (locks.get(networkId) === settled) locks.delete(networkId); });
+  return next;
+}
+
+/** Start a network's intake, stopping any that is already running first. */
+async function run(reg: Registration): Promise<void> {
+  await stop(reg.networkId);
   if (shuttingDown) return;
-  intakes.set(reg.networkId, startIntake(reg, (e) => dispatch(reg, e)));
+  intakes.set(reg.networkId, startIntake(reg, (e, signal) => dispatch(reg, e, signal)));
 }
 
 /** Stop a network's intake. Queued events are dropped; a running handler gets a bounded wait. */
@@ -53,11 +67,13 @@ async function handle(req: Request): Promise<Response> {
   if (req.method === 'POST' && pathname === '/stewards') {
     const parsed = RegisterBody.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: 'Invalid body' }, { status: 400 });
-    // The old run is stopped before the row changes, so its handlers cannot outlive it.
-    await stop(parsed.data.networkId);
-    const reg = await upsertRegistration(parsed.data);
-    run(reg);
-    console.info('[steward] registered', { networkId: reg.networkId });
+    await serialized(parsed.data.networkId, async () => {
+      // The old run is stopped before the row changes, so its handlers cannot outlive it.
+      await stop(parsed.data.networkId);
+      const reg = await upsertRegistration(parsed.data);
+      await run(reg);
+    });
+    console.info('[steward] registered', { networkId: parsed.data.networkId });
     return Response.json({ ok: true }, { status: 201 });
   }
 
@@ -69,10 +85,12 @@ async function handle(req: Request): Promise<Response> {
     } catch {
       return Response.json({ error: 'Invalid network id' }, { status: 400 });
     }
-    // Waits for a running handler, so nothing writes memory after it is forgotten.
-    await stop(networkId);
-    await deleteRegistration(networkId);
-    await forgetNetwork(networkId);
+    await serialized(networkId, async () => {
+      // Waits for a running handler, so nothing writes memory after it is forgotten.
+      await stop(networkId);
+      await deleteRegistration(networkId);
+      await forgetNetwork(networkId);
+    });
     console.info('[steward] unregistered', { networkId });
     return Response.json({ ok: true });
   }
@@ -81,7 +99,7 @@ async function handle(req: Request): Promise<Response> {
 }
 
 await bootstrapDb();
-for (const reg of await listRegistrations()) run(reg);
+for (const reg of await listRegistrations()) await serialized(reg.networkId, () => run(reg));
 console.info('[steward] intake started', { networks: intakes.size });
 
 const server = Bun.serve({

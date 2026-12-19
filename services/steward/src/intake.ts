@@ -26,7 +26,11 @@ const STEWARD_EVENT_TYPES: ReadonlySet<string> = new Set<StewardEventType>([
   'user.deleted',
 ]);
 
-export type StewardHandler = (reg: Registration, e: StewardEvent) => Promise<void>;
+/**
+ * Handles one event. `signal` aborts when the handler runs past
+ * {@link HANDLER_TIMEOUT_MS} or its intake stops; pass it to fetch and model calls.
+ */
+export type StewardHandler = (reg: Registration, e: StewardEvent, signal: AbortSignal) => Promise<void>;
 
 /**
  * What the steward does per event type. Tasks 7–10 fill this in; a type with no handler is ignored.
@@ -35,11 +39,11 @@ export type StewardHandler = (reg: Registration, e: StewardEvent) => Promise<voi
 export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {};
 
 /** Run the handler for an event, if there is one. Never throws. */
-export async function dispatch(reg: Registration, e: StewardEvent): Promise<void> {
+export async function dispatch(reg: Registration, e: StewardEvent, signal: AbortSignal): Promise<void> {
   const handler = handlers[e.type];
   if (!handler) return;
   try {
-    await handler(reg, e);
+    await handler(reg, e, signal);
   } catch (error: unknown) {
     console.error('[steward] handler failed', { networkId: reg.networkId, type: e.type, error: error instanceof Error ? error.message : String(error) });
   }
@@ -54,6 +58,8 @@ const IDLE_TIMEOUT_MS = 45_000;
 const SEEN_LIMIT = 500;
 /** Default bound on how long `stop` waits for handlers. */
 const STOP_WAIT_MS = 10_000;
+/** Longest one handler may run; then its signal aborts and the event counts as handled. */
+export const HANDLER_TIMEOUT_MS = 120_000;
 
 /** A frame from the stream or the log, as a StewardEvent; null for anything else. */
 function toStewardEvent(frame: unknown, networkId: string): StewardEvent | null {
@@ -80,7 +86,8 @@ export interface StopOptions {
 
 /**
  * Stop an intake: no new events are read. Resolves once the handler that is
- * running (and, with `drain`, those queued) has finished, or the wait runs out.
+ * running (and, with `drain`, those queued) has finished, or the wait runs out;
+ * then a handler still running has its signal aborted.
  */
 export type StopIntake = (options?: StopOptions) => Promise<void>;
 
@@ -99,7 +106,7 @@ export type StopIntake = (options?: StopOptions) => Promise<void>;
  * the key was revoked; intake stops for good.
  * @returns Stop function.
  */
-export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Promise<void>): StopIntake {
+export function startIntake(reg: Registration, onEvent: (e: StewardEvent, signal: AbortSignal) => Promise<void>): StopIntake {
   /** No more reading. */
   let stopped = false;
   /** Queued handlers must not start. */
@@ -108,6 +115,8 @@ export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Pro
   /** Newest id read, from the stream or the log; where the next replay starts. */
   let readCursor: string | undefined = reg.lastEventId ?? undefined;
   let tail: Promise<void> = Promise.resolve();
+  /** The running handler's abort, if one is running. */
+  let current: AbortController | undefined;
   const seen = new Set<string>();
   const headers = { 'x-api-key': reg.apiKey };
   const tag = { networkId: reg.networkId };
@@ -130,6 +139,26 @@ export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Pro
     });
   };
 
+  /** Run one handler under a deadline. Never throws; a timeout counts as handled. */
+  const runHandler = async (e: StewardEvent): Promise<void> => {
+    const abort = new AbortController();
+    current = abort;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), HANDLER_TIMEOUT_MS); });
+    try {
+      const outcome = await Promise.race([onEvent(e, abort.signal).then(() => 'done' as const), deadline]);
+      if (outcome === 'timeout') {
+        abort.abort(new Error('handler timed out'));
+        console.error('[steward] handler timed out; event counted as handled', { ...tag, type: e.type, eventId: e.eventId, timeoutMs: HANDLER_TIMEOUT_MS });
+      }
+    } catch (error: unknown) {
+      console.error('[steward] event failed', { ...tag, type: e.type, error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      clearTimeout(timer);
+      if (current === abort) current = undefined;
+    }
+  };
+
   const accept = (frame: unknown): void => {
     if (stopped) return;
     const rawId = (frame as { eventId?: unknown } | null)?.eventId;
@@ -143,13 +172,7 @@ export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Pro
     const e = toStewardEvent(frame, reg.networkId);
     if (!e && !eventId) return;
     enqueue(async () => {
-      if (e) {
-        try {
-          await onEvent(e);
-        } catch (error: unknown) {
-          console.error('[steward] event failed', { ...tag, type: e.type, error: error instanceof Error ? error.message : String(error) });
-        }
-      }
+      if (e) await runHandler(e);
       // Handled, failed or ignored: either way it is not run again.
       if (eventId) await persist(eventId);
     });
@@ -251,8 +274,11 @@ export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Pro
     const timedOut = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(true), options.timeoutMs ?? STOP_WAIT_MS); });
     const late = await Promise.race([tail.then(() => false), timedOut]);
     clearTimeout(timer);
-    // Whatever is still queued after the wait never starts.
+    // Whatever is still queued after the wait never starts, and a handler still running is aborted.
     cancelled = true;
-    if (late) console.warn('[steward] intake stop timed out with handlers still running', tag);
+    if (late) {
+      current?.abort(new Error('intake stopped'));
+      console.warn('[steward] intake stop timed out; the running handler was aborted', tag);
+    }
   };
 }
