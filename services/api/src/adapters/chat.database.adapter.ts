@@ -8,7 +8,7 @@ import { IntentEvents } from '../events/intent.event';
 import { publishUserInvalidation } from '../lib/user-events';
 import { syncMemberToLoops } from '../lib/loops';
 import { canApplyExpectedIntentUpdate, computeIntentFingerprint } from '../lib/intent/intent.fingerprint';
-import { toPublicNetworkPermissions } from '../lib/network-permissions';
+import { applicantFacingStatus, toPublicNetworkPermissions, type PublicNetworkPermissions } from '../lib/network-permissions';
 import { canonicalEmailSql } from '../lib/canonical-email';
 import { OpportunityDatabaseAdapter } from './opportunity.database.adapter';
 import { ConversationDatabaseAdapter } from './conversation.database.adapter';
@@ -1681,7 +1681,7 @@ export class ChatDatabaseAdapter {
     title: string;
     prompt: string | null;
     imageUrl: string | null;
-    permissions: schema.NetworkPermissionsState;
+    permissions: PublicNetworkPermissions;
     metadata: Record<string, unknown>;
   }> {
     const finalJoinPolicy = data.joinPolicy ?? 'invite_only';
@@ -2027,7 +2027,7 @@ export class ChatDatabaseAdapter {
    * which case the caller is recorded as a pending request instead.
    * @param code - The invitation link code
    * @param userId - The authenticated user accepting the invitation
-   * @returns The network and the outcome: joined, already_member, or pending
+   * @returns The network and the outcome: joined, already_member, pending, or waitlisted
    * @throws Error if the code is invalid, or the user was previously declined
    */
   async acceptNetworkInvitation(code: string, userId: string) {
@@ -2055,9 +2055,15 @@ export class ChatDatabaseAdapter {
       throw new Error('Your request to join this network was declined');
     }
 
+    // Waitlisted and blocked people are refused without a new row. A blocked
+    // person is told the same thing as a waitlisted one.
+    if (existingRequest && applicantFacingStatus(existingRequest.status) === 'waitlisted') {
+      return { status: 'waitlisted' as const, network, membership: null };
+    }
+
     if (network.requireAdminApproval) {
       await db.insert(networkJoinRequests)
-        .values({ networkId: network.id, userId })
+        .values({ networkId: network.id, userId, source: 'link' })
         .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] });
 
       return { status: 'pending' as const, network, membership: null };
@@ -2112,16 +2118,17 @@ export class ChatDatabaseAdapter {
 
   /**
    * Where someone stands with a network they are not necessarily in.
-   * @returns `member`, `pending` or `declined` for a request on file, else `none`
+   * @returns `member`, or the applicant-facing status of a request on file (a
+   *   blocked request reads as `waitlisted`), else `none`
    */
-  async getJoinStanding(networkId: string, userId: string): Promise<'member' | 'pending' | 'declined' | 'none'> {
+  async getJoinStanding(networkId: string, userId: string): Promise<'member' | 'pending' | 'waitlisted' | 'declined' | 'none'> {
     if (await this.isNetworkMember(networkId, userId)) return 'member';
     const [request] = await db
       .select({ status: networkJoinRequests.status })
       .from(networkJoinRequests)
       .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, userId)))
       .limit(1);
-    return request?.status ?? 'none';
+    return request ? applicantFacingStatus(request.status) : 'none';
   }
 
   /**
@@ -2130,7 +2137,7 @@ export class ChatDatabaseAdapter {
    * The caller decides whether the network takes requests at all.
    * @returns Where they stand afterwards
    */
-  async requestNetworkInvite(networkId: string, userId: string): Promise<'member' | 'pending' | 'declined'> {
+  async requestNetworkInvite(networkId: string, userId: string): Promise<'member' | 'pending' | 'waitlisted' | 'declined'> {
     const standing = await this.getJoinStanding(networkId, userId);
     if (standing !== 'none') return standing;
     await db.insert(networkJoinRequests)
@@ -2166,7 +2173,7 @@ export class ChatDatabaseAdapter {
       .innerJoin(users, eq(networkJoinRequests.userId, users.id))
       .where(and(
         eq(networkJoinRequests.networkId, networkId),
-        eq(networkJoinRequests.status, 'pending'),
+        inArray(networkJoinRequests.status, ['pending', 'waitlisted']),
         isNull(users.deletedAt),
       ))
       .orderBy(desc(networkJoinRequests.createdAt));
@@ -2179,7 +2186,7 @@ export class ChatDatabaseAdapter {
    * @param targetUserId - The person who asked to join
    * @param requestingUserId - The caller; must be an owner of the network
    * @param decision - Whether to approve or decline the request
-   * @throws Error if the caller is not an owner or the request is not pending
+   * @throws Error if the caller is not an owner or the request is not pending or waitlisted
    */
   async reviewNetworkJoinRequest(
     networkId: string,
@@ -2198,7 +2205,7 @@ export class ChatDatabaseAdapter {
       .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, targetUserId)))
       .limit(1);
 
-    if (request?.status !== 'pending') {
+    if (request?.status !== 'pending' && request?.status !== 'waitlisted') {
       throw new Error('Join request not found');
     }
 
@@ -2207,7 +2214,7 @@ export class ChatDatabaseAdapter {
       await this.addMemberToNetwork(networkId, targetUserId, 'member');
     } else {
       await db.update(networkJoinRequests)
-        .set({ status: 'declined', updatedAt: new Date() })
+        .set({ status: 'declined', decidedBy: 'owner', decidedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, targetUserId)));
     }
 

@@ -36,9 +36,15 @@ export interface NetworkPermissionsState {
   contextInjection?: { discovery: boolean };
   /** Only honoured while `joinPolicy` is `invite_only`: link joins wait for an owner. */
   requireAdminApproval?: boolean;
+  /** The network's steward agent. Only `enabled` is ever shown to clients. */
+  steward?: { enabled: boolean; agentId: string; ownerUserId: string; conversationId: string; apiKeyId: string };
 }
 
-export type NetworkJoinRequestStatus = 'pending' | 'declined';
+/**
+ * `waitlisted` and `blocked` are set by the network steward. Applicants only
+ * ever see `pending`, `waitlisted` or `declined`; `blocked` reads as `waitlisted`.
+ */
+export type NetworkJoinRequestStatus = 'pending' | 'waitlisted' | 'blocked' | 'declined';
 
 /**
  * Early-access "request a network" details, stored under `networks.metadata.request`.
@@ -672,6 +678,10 @@ export const networkJoinRequests = pgTable('network_join_requests', {
   networkId: text('network_id').notNull().references(() => networks.id),
   userId: text('user_id').notNull().references(() => users.id),
   status: text('status').$type<NetworkJoinRequestStatus>().notNull().default('pending'),
+  source: text('source').$type<'request' | 'link'>().notNull().default('request'),
+  decidedBy: text('decided_by').$type<'owner' | 'steward'>(),
+  reason: text('reason'),
+  decidedAt: timestamp('decided_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({

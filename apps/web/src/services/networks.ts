@@ -21,7 +21,7 @@ export interface Member {
 }
 
 /** Outcome of opening an invite link: joined now, already in, or waiting for an owner. */
-export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending';
+export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending' | 'waitlisted';
 
 /** Index Early, the invite-only network people ask to join, and where the viewer stands with it. */
 export interface IndexEarlyAccess {

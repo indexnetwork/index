@@ -50,8 +50,8 @@ export interface IndexEarlyAccess {
  * A decline is never shown to the person who asked: their request reads as
  * still waiting, the way a declined connection request does elsewhere.
  */
-function standingShown(standing: 'member' | 'pending' | 'declined' | 'none'): IndexEarlyAccess['status'] {
-  return standing === 'declined' ? 'pending' : standing;
+function standingShown(standing: 'member' | 'pending' | 'waitlisted' | 'declined' | 'none'): IndexEarlyAccess['status'] {
+  return standing === 'declined' || standing === 'waitlisted' ? 'pending' : standing;
 }
 
 /** Asked for an invite where none can be asked for. */

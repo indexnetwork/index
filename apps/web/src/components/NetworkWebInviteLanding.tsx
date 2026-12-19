@@ -168,7 +168,7 @@ export default function NetworkWebInviteLanding() {
         navigate(networkPath(result.network), { replace: true });
         return;
       }
-      if (result.status === "pending") {
+      if (result.status === "pending" || result.status === "waitlisted") {
         setJoining(false);
         setJoinOutcome("pending");
         return;
