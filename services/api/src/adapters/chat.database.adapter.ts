@@ -543,7 +543,7 @@ export class ChatDatabaseAdapter {
           .from(schema.networkJoinRequests)
           .where(and(
             inArray(schema.networkJoinRequests.networkId, ownedNetworkIds),
-            eq(schema.networkJoinRequests.status, 'pending'),
+            inArray(schema.networkJoinRequests.status, ['pending', 'waitlisted']),
           ))
           .groupBy(schema.networkJoinRequests.networkId)
       : [];
@@ -2223,14 +2223,15 @@ export class ChatDatabaseAdapter {
 
   /**
    * Admit everyone currently waiting on a network, used when its owner stops
-   * gating link joins. Declined requests stay declined.
+   * gating link joins. Pending and waitlisted people are admitted; declined and
+   * blocked requests stay as they are.
    * @param networkId - The network whose queue to drain
    */
   private async admitPendingJoinRequests(networkId: string): Promise<void> {
     const pending = await db
       .select({ userId: networkJoinRequests.userId })
       .from(networkJoinRequests)
-      .where(and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.status, 'pending')));
+      .where(and(eq(networkJoinRequests.networkId, networkId), inArray(networkJoinRequests.status, ['pending', 'waitlisted'])));
 
     for (const row of pending) {
       await this.addMemberToNetwork(networkId, row.userId, 'member');
