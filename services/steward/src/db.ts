@@ -15,6 +15,8 @@ export const stewardRegistrations = stewardSchema.table('steward_registrations',
   /** The steward's API key, AES-GCM sealed with STEWARD_KEY_SECRET (see registrations.ts). */
   apiKeyEnc: text('api_key_enc').notNull(),
   conversationId: text('conversation_id').notNull(),
+  /** Last event whose handler finished; intake replays `/events/log` after it on every connect. */
+  lastEventId: text('last_event_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -37,6 +39,7 @@ export async function bootstrapDb(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `;
+  await sql`ALTER TABLE steward.steward_registrations ADD COLUMN IF NOT EXISTS last_event_id text`;
 }
 
 /** Close the pool, on shutdown. */

@@ -10,6 +10,8 @@ export interface Registration {
   agentId: string;
   apiKey: string;
   conversationId: string;
+  /** Last event whose handler finished, or null before the first. */
+  lastEventId: string | null;
   createdAt: Date;
 }
 
@@ -56,12 +58,13 @@ async function fromRow(row: Row): Promise<Registration> {
     agentId: row.agentId,
     apiKey: await openApiKey(row.apiKeyEnc),
     conversationId: row.conversationId,
+    lastEventId: row.lastEventId,
     createdAt: row.createdAt,
   };
 }
 
-/** Insert or replace a network's registration. */
-export async function upsertRegistration(input: Omit<Registration, 'createdAt'>): Promise<Registration> {
+/** Insert or replace a network's registration. A re-registration keeps its event cursor. */
+export async function upsertRegistration(input: Omit<Registration, 'createdAt' | 'lastEventId'>): Promise<Registration> {
   const values = {
     networkId: input.networkId,
     ownerUserId: input.ownerUserId,
@@ -77,7 +80,12 @@ export async function upsertRegistration(input: Omit<Registration, 'createdAt'>)
       set: { ownerUserId: values.ownerUserId, agentId: values.agentId, apiKeyEnc: values.apiKeyEnc, conversationId: values.conversationId },
     })
     .returning();
-  return { ...input, createdAt: row.createdAt };
+  return { ...input, lastEventId: row.lastEventId, createdAt: row.createdAt };
+}
+
+/** Record that every event up to and including `eventId` was handled. */
+export async function setLastEventId(networkId: string, eventId: string): Promise<void> {
+  await db.update(stewardRegistrations).set({ lastEventId: eventId }).where(eq(stewardRegistrations.networkId, networkId));
 }
 
 /**

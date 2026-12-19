@@ -3,21 +3,25 @@ import { z } from 'zod';
 
 import { bootstrapDb, closeDb } from './db';
 import { env } from './env';
-import { dispatch, startIntake } from './intake';
+import { dispatch, startIntake, type StopIntake } from './intake';
 import { forgetNetwork, mastra } from './mastra';
 import { deleteRegistration, listRegistrations, upsertRegistration, type Registration } from './registrations';
 
 /** Running intakes, one per network. */
-const intakes = new Map<string, () => void>();
+const intakes = new Map<string, StopIntake>();
+/** Set on shutdown: no new intakes start. */
+let shuttingDown = false;
 
 function run(reg: Registration): void {
-  intakes.get(reg.networkId)?.();
+  if (shuttingDown) return;
   intakes.set(reg.networkId, startIntake(reg, (e) => dispatch(reg, e)));
 }
 
-function stop(networkId: string): void {
-  intakes.get(networkId)?.();
+/** Stop a network's intake. Queued events are dropped; a running handler gets a bounded wait. */
+async function stop(networkId: string): Promise<void> {
+  const stopIntake = intakes.get(networkId);
   intakes.delete(networkId);
+  await stopIntake?.();
 }
 
 const SECRET_DIGEST = new Bun.CryptoHasher('sha256').update(env.STEWARD_SERVICE_SECRET).digest();
@@ -49,6 +53,8 @@ async function handle(req: Request): Promise<Response> {
   if (req.method === 'POST' && pathname === '/stewards') {
     const parsed = RegisterBody.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: 'Invalid body' }, { status: 400 });
+    // The old run is stopped before the row changes, so its handlers cannot outlive it.
+    await stop(parsed.data.networkId);
     const reg = await upsertRegistration(parsed.data);
     run(reg);
     console.info('[steward] registered', { networkId: reg.networkId });
@@ -57,8 +63,14 @@ async function handle(req: Request): Promise<Response> {
 
   const match = /^\/stewards\/([^/]+)$/.exec(pathname);
   if (req.method === 'DELETE' && match) {
-    const networkId = decodeURIComponent(match[1]);
-    stop(networkId);
+    let networkId: string;
+    try {
+      networkId = decodeURIComponent(match[1]);
+    } catch {
+      return Response.json({ error: 'Invalid network id' }, { status: 400 });
+    }
+    // Waits for a running handler, so nothing writes memory after it is forgotten.
+    await stop(networkId);
     await deleteRegistration(networkId);
     await forgetNetwork(networkId);
     console.info('[steward] unregistered', { networkId });
@@ -86,9 +98,14 @@ const server = Bun.serve({
 });
 console.info(`[steward] listening on :${server.port}`);
 
+/** Stop reading, let each network's queued handlers finish (about 10s at most), then exit. */
 const shutdown = async () => {
-  for (const networkId of [...intakes.keys()]) stop(networkId);
+  if (shuttingDown) return;
+  shuttingDown = true;
   server.stop();
+  const running = [...intakes.values()];
+  intakes.clear();
+  await Promise.all(running.map((stopIntake) => stopIntake({ drain: true, timeoutMs: 10_000 })));
   await mastra.shutdown?.();
   await closeDb();
   process.exit(0);

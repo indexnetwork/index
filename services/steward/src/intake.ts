@@ -1,5 +1,5 @@
 import { env } from './env';
-import type { Registration } from './registrations';
+import { setLastEventId, type Registration } from './registrations';
 
 export type StewardEventType =
   | 'network.join_requested'
@@ -28,7 +28,10 @@ const STEWARD_EVENT_TYPES: ReadonlySet<string> = new Set<StewardEventType>([
 
 export type StewardHandler = (reg: Registration, e: StewardEvent) => Promise<void>;
 
-/** What the steward does per event type. Tasks 7–10 fill this in; a type with no handler is ignored. */
+/**
+ * What the steward does per event type. Tasks 7–10 fill this in; a type with no handler is ignored.
+ * Handlers must be idempotent: replay after a restart or reconnect can deliver an event twice.
+ */
 export const handlers: Partial<Record<StewardEventType, StewardHandler>> = {};
 
 /** Run the handler for an event, if there is one. Never throws. */
@@ -47,8 +50,10 @@ const BACKOFF_MIN_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 /** The API sends a keepalive every 15s; this long without a byte means the stream is dead. */
 const IDLE_TIMEOUT_MS = 45_000;
-/** Event ids remembered to drop a frame seen twice (catch-up and stream can overlap). */
+/** Event ids remembered to drop a frame seen twice (replay and stream can overlap). */
 const SEEN_LIMIT = 500;
+/** Default bound on how long `stop` waits for handlers. */
+const STOP_WAIT_MS = 10_000;
 
 /** A frame from the stream or the log, as a StewardEvent; null for anything else. */
 function toStewardEvent(frame: unknown, networkId: string): StewardEvent | null {
@@ -66,60 +71,113 @@ function toStewardEvent(frame: unknown, networkId: string): StewardEvent | null 
 /** Thrown to stop intake for good: the key no longer works. */
 class Unauthorized extends Error {}
 
+export interface StopOptions {
+  /** Run the events already queued before stopping (shutdown). Default: drop them (re-register, delete). */
+  drain?: boolean;
+  /** Longest wait for handlers, in ms. Default 10s. */
+  timeoutMs?: number;
+}
+
+/**
+ * Stop an intake: no new events are read. Resolves once the handler that is
+ * running (and, with `drain`, those queued) has finished, or the wait runs out.
+ */
+export type StopIntake = (options?: StopOptions) => Promise<void>;
+
 /**
  * Listen to one network's events: SSE `GET /events?consumer=<agentId>` with
- * the steward's key. The API keeps the consumer's offset. Events are handed to
- * `onEvent` one at a time, in order, so a network's handlers never race.
+ * the steward's key. Events go to `onEvent` one at a time, in order, so a
+ * network's handlers never race.
  *
- * The stream reconnects with backoff when it drops or goes quiet. After a
- * drop, frames after the last one seen are read from `GET /events/log` first,
- * since the API acknowledges a frame once it is written to the stream. A 401
- * means the key was revoked; intake stops for good.
+ * The API acknowledges a frame once it is written to the stream, not once it
+ * is handled. So the last handled event id is stored on the registration after
+ * each handler finishes (failed handlers are logged and count as handled), and
+ * on boot and every connect `GET /events/log?after=<that id>` is replayed
+ * before the stream is tailed. Frames are deduped by event id.
+ *
+ * Reconnects with backoff when the stream drops or goes quiet. A 401 means
+ * the key was revoked; intake stops for good.
  * @returns Stop function.
  */
-export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Promise<void>): () => void {
+export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Promise<void>): StopIntake {
+  /** No more reading. */
   let stopped = false;
+  /** Queued handlers must not start. */
+  let cancelled = false;
   let controller: AbortController | undefined;
-  let lastEventId: string | undefined;
+  /** Newest id read, from the stream or the log; where the next replay starts. */
+  let readCursor: string | undefined = reg.lastEventId ?? undefined;
   let tail: Promise<void> = Promise.resolve();
   const seen = new Set<string>();
   const headers = { 'x-api-key': reg.apiKey };
   const tag = { networkId: reg.networkId };
 
-  const accept = (frame: unknown): void => {
-    const e = toStewardEvent(frame, reg.networkId);
-    const eventId = (frame as { eventId?: unknown } | null)?.eventId;
-    if (typeof eventId === 'string') lastEventId = eventId;
-    if (!e) return;
-    if (e.eventId) {
-      if (seen.has(e.eventId)) return;
-      seen.add(e.eventId);
-      if (seen.size > SEEN_LIMIT) seen.delete(seen.values().next().value!);
-    }
-    tail = tail.then(() => onEvent(e)).catch((error: unknown) => {
-      console.error('[steward] event failed', { ...tag, type: e.type, error: error instanceof Error ? error.message : String(error) });
+  /** Queue work behind everything before it; skipped once the intake is cancelled. */
+  const enqueue = (work: () => Promise<void>): void => {
+    tail = tail.then(async () => {
+      if (cancelled) return;
+      await work();
+    }).catch((error: unknown) => {
+      console.error('[steward] intake job failed', { ...tag, error: error instanceof Error ? error.message : String(error) });
     });
   };
 
-  /** Read what was written after `lastEventId`, page by page. */
-  const catchUp = async (signal: AbortSignal): Promise<void> => {
-    let after = lastEventId;
+  /** Store the handled cursor; a failed write only means a longer replay next time. */
+  const persist = async (eventId: string): Promise<void> => {
+    if (cancelled) return;
+    await setLastEventId(reg.networkId, eventId).catch((error: unknown) => {
+      console.warn('[steward] event cursor not saved', { ...tag, error: error instanceof Error ? error.message : String(error) });
+    });
+  };
+
+  const accept = (frame: unknown): void => {
+    if (stopped) return;
+    const rawId = (frame as { eventId?: unknown } | null)?.eventId;
+    const eventId = typeof rawId === 'string' ? rawId : undefined;
+    if (eventId) {
+      if (seen.has(eventId)) return;
+      seen.add(eventId);
+      if (seen.size > SEEN_LIMIT) seen.delete(seen.values().next().value!);
+      readCursor = eventId;
+    }
+    const e = toStewardEvent(frame, reg.networkId);
+    if (!e && !eventId) return;
+    enqueue(async () => {
+      if (e) {
+        try {
+          await onEvent(e);
+        } catch (error: unknown) {
+          console.error('[steward] event failed', { ...tag, type: e.type, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      // Handled, failed or ignored: either way it is not run again.
+      if (eventId) await persist(eventId);
+    });
+  };
+
+  /** Replay what the log holds after the read cursor, page by page. */
+  const replay = async (signal: AbortSignal): Promise<void> => {
+    let after = readCursor;
     while (after && !stopped) {
       const response = await fetch(`${env.INDEX_API_URL}/events/log?after=${encodeURIComponent(after)}&limit=100`, { headers, signal });
       if (response.status === 401) throw new Unauthorized();
       if (!response.ok) throw new Error(`events log answered ${response.status}`);
       const page = (await response.json()) as { events: unknown[]; next: string | null };
       for (const frame of page.events) accept(frame);
-      after = page.next ?? undefined;
-      if (page.next) lastEventId = page.next;
+      if (!page.next) break;
+      // `next` may pass frames this key may not see; move the cursors past them too.
+      const next = page.next;
+      readCursor = next;
+      enqueue(() => persist(next));
+      after = next;
     }
   };
 
-  /** One connection: open, read frames until it ends. Resolves when the stream closes. */
+  /** One connection: replay, then read frames until the stream ends. */
   const connect = async (): Promise<void> => {
     controller = new AbortController();
     const { signal } = controller;
-    await catchUp(signal);
+    await replay(signal);
     const url = `${env.INDEX_API_URL}/events?consumer=${encodeURIComponent(reg.agentId)}`;
     const response = await fetch(url, { headers: { ...headers, accept: 'text/event-stream' }, signal });
     if (response.status === 401) throw new Unauthorized();
@@ -185,8 +243,16 @@ export function startIntake(reg: Registration, onEvent: (e: StewardEvent) => Pro
     }
   })();
 
-  return () => {
+  return async (options: StopOptions = {}) => {
     stopped = true;
+    if (!options.drain) cancelled = true;
     controller?.abort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(true), options.timeoutMs ?? STOP_WAIT_MS); });
+    const late = await Promise.race([tail.then(() => false), timedOut]);
+    clearTimeout(timer);
+    // Whatever is still queued after the wait never starts.
+    cancelled = true;
+    if (late) console.warn('[steward] intake stop timed out with handlers still running', tag);
   };
 }

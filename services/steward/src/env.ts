@@ -4,7 +4,12 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().min(1),
   INDEX_API_URL: z.string().url(),
   STEWARD_SERVICE_SECRET: z.string().min(16),
-  STEWARD_KEY_SECRET: z.string().min(16),
+  /**
+   * A long random secret (e.g. `openssl rand -base64 48`), only for sealing
+   * stored API keys: its SHA-256 is the AES-GCM key. Changing it makes every
+   * stored key unreadable until the API registers the steward again.
+   */
+  STEWARD_KEY_SECRET: z.string().min(32),
   OPENROUTER_API_KEY: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3003),
 });
