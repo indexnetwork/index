@@ -38,13 +38,20 @@ function DecisionLine({ about, viewerId }: { about: NonNullable<StewardChatMessa
     ? 'let in from the waitlist'
     : DECIDED[about.decision ?? ''] ?? about.decision;
   const muted = { color: 'var(--ink-2)' } as const;
+  // One intent can match several members: say it once, with each match under it.
+  const groups = [...about.matches.reduce((byWants, match) => {
+    byWants.set(match.wants, [...(byWants.get(match.wants) ?? []), match]);
+    return byWants;
+  }, new Map<string, typeof about.matches>())];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <span><strong style={{ fontWeight: 600 }}>{about.name}</strong>{decided && <span style={muted}> · {decided}</span>}</span>
-      {about.matches.length > 0 ? about.matches.map((match, index) => (
-        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span><span style={muted}>wants </span>{clip(match.wants)}</span>
-          <span><span style={muted}>matches {match.with.userId === viewerId ? 'you' : match.with.name}: </span>{clip(match.theirs)}</span>
+      {groups.length > 0 ? groups.map(([wants, matches]) => (
+        <div key={wants} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span><span style={muted}>wants </span>{clip(wants)}</span>
+          {matches.map((match, index) => (
+            <span key={index}><span style={muted}>matches {match.with.userId === viewerId ? 'you' : match.with.name}: </span>{clip(match.theirs)}</span>
+          ))}
         </div>
       )) : about.reason && <span style={muted}>{about.reason.charAt(0).toLowerCase() + about.reason.slice(1)}</span>}
     </div>
