@@ -121,14 +121,16 @@ export class AgentBudgetDatabaseAdapter {
   /**
    * What this owner's standing proposals hold back: each could be accepted at
    * any moment, and its acceptance charges the proposer, so it is paid for in
-   * advance against the cap.
+   * advance against the cap. A negotiation whose opportunity expired can no
+   * longer be accepted, so its proposal holds nothing back.
    *
    * @param except - The negotiation being decided now, counted by the caller itself.
    */
   private static async reservedCents(tx: Transaction, userId: string, except: string): Promise<number> {
     const rows = await tx.execute(sql`
       select count(*)::int as n from ${schema.negotiations} n
-      where n.outcome is null and n.opportunity_id <> ${except}
+      join ${schema.opportunities} o on o.id = n.opportunity_id
+      where n.outcome is null and o.status = 'negotiating' and n.opportunity_id <> ${except}
         and (n.initiator_user_id = ${userId} or n.responder_user_id = ${userId})
         and (select t.seat_user_id = ${userId} and t.action = 'propose' from ${schema.negotiationTurns} t
              where t.negotiation_id = n.id order by t.turn_index desc limit 1)`);
