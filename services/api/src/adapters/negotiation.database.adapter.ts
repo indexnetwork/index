@@ -637,15 +637,26 @@ export class NegotiationDatabaseAdapter {
         const state = negotiation ? await this.state(tx, negotiation, true) : null;
         const decision = decide(state);
         if (!decision.ok || !negotiation) return decision;
-        // An accept that settles is the one thing an agent pays for, from its
-        // own budget: the external agent the turn was fenced to, or the system
-        // negotiator for a hosted seat. The charge comes before the turn, so a
-        // refused accept leaves no turn.
-        if (decision.outcome === 'agreed' && turn.action === 'accept' && budgetEnabled()) {
-          const intentId = negotiation.initiatorUserId === callerUserId ? negotiation.initiatorIntentId : negotiation.responderIntentId;
-          const agentId = execution && 'agentId' in execution ? execution.agentId : HOSTED_AGENT_ID;
-          if (!await AgentBudgetDatabaseAdapter.chargeAccept(tx, callerUserId, agentId, opportunityId, intentId)) {
+        // An agreement costs each side $0.50, from each side's own agent's
+        // budget. A proposal is the commitment to pay if it is accepted, so it
+        // is reserved against the proposer's cap when made; the accept then
+        // charges both, and only the accepting side can be refused at that
+        // point. Charges come before the turn, so a refusal leaves no turn.
+        if (budgetEnabled()) {
+          const callerAgent = execution && 'agentId' in execution ? execution.agentId : HOSTED_AGENT_ID;
+          const callerIsInitiator = negotiation.initiatorUserId === callerUserId;
+          const callerIntent = callerIsInitiator ? negotiation.initiatorIntentId : negotiation.responderIntentId;
+          if (turn.action === 'propose' && decision.outcome !== 'agreed'
+            && !await AgentBudgetDatabaseAdapter.canPropose(tx, callerUserId, callerAgent, opportunityId)) {
             return { ok: false, rejection: 'budget_exhausted' };
+          }
+          if (decision.outcome === 'agreed' && turn.action === 'accept') {
+            if (!await AgentBudgetDatabaseAdapter.chargeAccept(tx, callerUserId, callerAgent, opportunityId, callerIntent)) {
+              return { ok: false, rejection: 'budget_exhausted' };
+            }
+            const proposer = callerIsInitiator ? negotiation.responderUserId : negotiation.initiatorUserId;
+            const proposerIntent = callerIsInitiator ? negotiation.responderIntentId : negotiation.initiatorIntentId;
+            await AgentBudgetDatabaseAdapter.chargeProposer(tx, proposer, await AgentBudgetDatabaseAdapter.executorOf(tx, proposer), opportunityId, proposerIntent);
           }
         }
         await tx.insert(negotiationTurns).values({

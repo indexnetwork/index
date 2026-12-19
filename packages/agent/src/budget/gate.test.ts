@@ -4,7 +4,7 @@ import { MockLanguageModelV4 } from "ai/test";
 
 import type { NegotiateInput, NegotiateResult } from "../types.ts";
 
-import { createBudgetGate } from "./gate.ts";
+import { createBudgetGate, createBudgetPlanner } from "./gate.ts";
 
 const NOW = () => new Date("2026-12-01T09:00:00Z");
 
@@ -97,5 +97,63 @@ describe("budget gate", () => {
   test("a failing judge defers: an error is never a reason to spend", async () => {
     const { out } = await gate(new Error("model down"), BUDGET);
     expect(out).toMatchObject({ held: expect.stringContaining("spend check failed") });
+  });
+});
+
+describe("daily ranking", () => {
+  const scored = (values: Record<string, number>) => new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      const text = JSON.stringify(prompt);
+      const value = Object.entries(values).find(([name]) => text.includes(name))?.[1] ?? 0;
+      return {
+        content: [{ type: "text", text: JSON.stringify({ value, reason: "r" }) }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+        warnings: [],
+      };
+    },
+  });
+  const forCounterpart = (id: string, counterpart: string): NegotiateInput => ({ ...input(), opportunity: { ...input().opportunity, id, counterpart } });
+
+  test("queues paid turns and spends the best first, until the day's bar stops it", async () => {
+    let state = { ...BUDGET };
+    const planner = createBudgetPlanner({ model: scored({ Ann: 0.5, Bob: 0.9, Cid: 0.7, Dee: 0.2 }), readBudget: async () => state, now: NOW });
+    for (const [id, name] of [["a", "Ann"], ["b", "Bob"], ["c", "Cid"]] as const) {
+      expect(await planner.hook(forCounterpart(id, name), async () => accept)).toMatchObject({ held: expect.stringContaining("morning") });
+    }
+    // Under the floor: declined now, never queued.
+    expect(await planner.hook(forCounterpart("d", "Dee"), async () => accept)).toMatchObject({ turn: { action: "decline" } });
+    expect(planner.queued("u1")).toBe(3);
+
+    const order: string[] = [];
+    const result = await planner.spend("u1", async (id) => {
+      order.push(id);
+      state = { ...state, acceptsToday: state.acceptsToday + 1, spentTodayCents: state.spentTodayCents + 50, spentCents: state.spentCents + 50 };
+      return true;
+    });
+    // Bob (0.9) clears 0.45, Cid (0.7) clears 0.53, Ann (0.5) misses 0.61 and waits.
+    expect(order).toEqual(["b", "c"]);
+    expect(result).toEqual({ spent: 2, declined: 0, waiting: 1 });
+  });
+
+  test("declines a paid turn that waited three mornings without clearing a bar", async () => {
+    const full = { ...BUDGET, waiting: 99 };
+    const planner = createBudgetPlanner({ model: scored({ Ann: 0.6 }), readBudget: async () => full, now: NOW });
+    await planner.hook(forCounterpart("a", "Ann"), async () => accept);
+    const sent: string[] = [];
+    const submit = async (_: string, turn: { action: string }) => { sent.push(turn.action); return true; };
+    expect((await planner.spend("u1", submit)).waiting).toBe(1);
+    expect((await planner.spend("u1", submit)).waiting).toBe(1);
+    expect(await planner.spend("u1", submit)).toEqual({ spent: 0, declined: 1, waiting: 0 });
+    expect(sent).toEqual(["decline"]);
+  });
+
+  test("only an accept is queued; counters and proposals go straight out", async () => {
+    const planner = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => BUDGET, now: NOW });
+    const counter: NegotiateResult = { turn: { action: "counter", message: "q" } };
+    expect(await planner.hook(forCounterpart("a", "Ann"), async () => counter)).toBe(counter);
+    const propose: NegotiateResult = { turn: { action: "propose", message: "p" } };
+    expect(await planner.hook(forCounterpart("a", "Ann"), async () => propose)).toBe(propose);
+    expect(planner.queued("u1") + planner.queued("a")).toBe(0);
   });
 });

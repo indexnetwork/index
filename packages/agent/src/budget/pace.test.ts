@@ -103,3 +103,17 @@ describe("verdictFor", () => {
     expect(verdictFor(0.5, 0.6, "r").kind).toBe("defer");
   });
 });
+
+describe("own inbox", () => {
+  test("an owner more than three days behind is shown nothing new", () => {
+    expect(pace(budget({ waiting: 6, reviewsPerDay: 2 }), "i", NOW).kind).toBe("judge");
+    expect(pace(budget({ waiting: 7, reviewsPerDay: 2 }), "i", NOW).kind).toBe("defer");
+    const full = pace(budget({ waiting: 10, reviewsPerDay: 3 }), "i", NOW);
+    expect(full).toMatchObject({ kind: "defer", reason: expect.stringContaining("waiting on the owner") });
+  });
+
+  test("reads as one decision a day when the owner has no history", () => {
+    expect(pace(budget({ waiting: 4 }), "i", NOW).kind).toBe("defer");
+    expect(pace(budget({ waiting: 3 }), "i", NOW).kind).toBe("judge");
+  });
+});

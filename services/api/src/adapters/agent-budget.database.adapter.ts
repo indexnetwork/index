@@ -18,6 +18,13 @@ import { SYSTEM_AGENT_IDS } from './agent.database.adapter';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/** The budget's clock. Replaceable so a simulation or test can stand a day anywhere; the platform never replaces it. */
+let clock: () => Date = () => new Date();
+/** @param next - The clock budget reads and charges use from now on. */
+export function setBudgetClock(next: () => Date): void {
+  clock = next;
+}
+
 /** What one agent accept costs, in US cents. */
 export const ACCEPT_CENTS = 50;
 /** The agent a hosted seat spends as: the system negotiator. */
@@ -30,6 +37,8 @@ export const DAILY_ACCEPTS = 3;
 export const MAX_MONTHLY_CENTS = 100_000;
 /** How far back an intent's record reaches when the agent weighs it. */
 const RECORD_DAYS = 30;
+/** How far back an owner's pace of decisions is read. */
+const DECISION_DAYS = 21;
 
 const DAY_MS = 86_400_000;
 
@@ -81,6 +90,10 @@ export interface AgentBudgetStatus {
   acceptsToday: number;
   /** The owner's active, public intents: the goals today's budget is split across. */
   activeIntents: number;
+  /** Agreed introductions waiting on this owner's own decision. Only ever the owner's own inbox. */
+  waiting: number;
+  /** How many introductions this owner decides on a day, over the last 21 days; at least 1. */
+  reviewsPerDay: number;
   intents: IntentSpendRecord[];
 }
 
@@ -90,6 +103,68 @@ export class AgentBudgetDatabaseAdapter {
     const [budget] = await connection.select({ monthlyCents: schema.agentBudgets.monthlyCents }).from(schema.agentBudgets)
       .where(and(eq(schema.agentBudgets.ownerId, userId), eq(schema.agentBudgets.agentId, agentId))).limit(1);
     return budget?.monthlyCents ?? DEFAULT_MONTHLY_CENTS;
+  }
+
+  /** Serialise one budget's decisions, so the sums read under it are the sums the writes land on. */
+  private static async lock(tx: Transaction, userId: string, agentId: string): Promise<void> {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent_budget:${userId}:${agentId}`}))`);
+  }
+
+  /** @returns What this budget spent this month, in cents. */
+  private static async spentThisMonth(tx: Transaction, userId: string, agentId: string, now: Date): Promise<number> {
+    const [{ spent }] = await tx.select({ spent: sql<number>`coalesce(sum(${schema.agentSpend.amountCents}), 0)::int` })
+      .from(schema.agentSpend)
+      .where(and(eq(schema.agentSpend.userId, userId), eq(schema.agentSpend.agentId, agentId), gte(schema.agentSpend.createdAt, monthOf(now).start)));
+    return spent;
+  }
+
+  /**
+   * What this owner's standing proposals hold back: each could be accepted at
+   * any moment, and its acceptance charges the proposer, so it is paid for in
+   * advance against the cap.
+   *
+   * @param except - The negotiation being decided now, counted by the caller itself.
+   */
+  private static async reservedCents(tx: Transaction, userId: string, except: string): Promise<number> {
+    const rows = await tx.execute(sql`
+      select count(*)::int as n from ${schema.negotiations} n
+      where n.outcome is null and n.opportunity_id <> ${except}
+        and (n.initiator_user_id = ${userId} or n.responder_user_id = ${userId})
+        and (select t.seat_user_id = ${userId} and t.action = 'propose' from ${schema.negotiationTurns} t
+             where t.negotiation_id = n.id order by t.turn_index desc limit 1)`);
+    return Number((rows as unknown as { n: number }[])[0]?.n ?? 0) * ACCEPT_CENTS;
+  }
+
+  /**
+   * Whether this owner's agent may put a proposal on the table: one it might
+   * have to pay for if the counterpart accepts. Refused, only the proposer
+   * learns it — nothing about the counterpart is read.
+   */
+  static async canPropose(tx: Transaction, userId: string, agentId: string, opportunityId: string, now = clock()): Promise<boolean> {
+    await this.lock(tx, userId, agentId);
+    const monthlyCents = await this.monthlyCents(tx, userId, agentId);
+    const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
+    return committed + ACCEPT_CENTS <= monthlyCents;
+  }
+
+  /**
+   * Charge the side whose proposal was just accepted. Its proposal was
+   * reserved against its cap when it was made, so this never refuses: a
+   * refusal here would tell the accepting side something about the
+   * proposer's budget.
+   */
+  static async chargeProposer(tx: Transaction, userId: string, agentId: string, opportunityId: string, intentId: string | null, now = clock()): Promise<void> {
+    await this.lock(tx, userId, agentId);
+    await tx.insert(schema.agentSpend).values({ userId, agentId, opportunityId, intentId, amountCents: ACCEPT_CENTS, createdAt: now })
+      .onConflictDoNothing({ target: [schema.agentSpend.userId, schema.agentSpend.opportunityId] });
+  }
+
+  /** @returns The agent that takes this owner's turns now: their selected external negotiator, else the hosted seat. */
+  static async executorOf(tx: Transaction, userId: string): Promise<string> {
+    const [selected] = await tx.select({ id: schema.agents.id }).from(schema.agents).where(and(
+      eq(schema.agents.ownerId, userId), eq(schema.agents.type, 'external'), eq(schema.agents.handleNegotiations, true), isNull(schema.agents.deletedAt),
+    )).limit(1);
+    return selected?.id ?? HOSTED_AGENT_ID;
   }
 
   /**
@@ -104,14 +179,11 @@ export class AgentBudgetDatabaseAdapter {
    * @param now - The clock.
    * @returns Whether the charge fit under the monthly cap. When it did not, nothing was written and the caller must refuse the accept.
    */
-  static async chargeAccept(tx: Transaction, userId: string, agentId: string, opportunityId: string, intentId: string | null, now = new Date()): Promise<boolean> {
-    // One budget's charges are decided one at a time, so the sum read below is the sum the insert lands on.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent_budget:${userId}:${agentId}`}))`);
+  static async chargeAccept(tx: Transaction, userId: string, agentId: string, opportunityId: string, intentId: string | null, now = clock()): Promise<boolean> {
+    await this.lock(tx, userId, agentId);
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
-    const [{ spent }] = await tx.select({ spent: sql<number>`coalesce(sum(${schema.agentSpend.amountCents}), 0)::int` })
-      .from(schema.agentSpend)
-      .where(and(eq(schema.agentSpend.userId, userId), eq(schema.agentSpend.agentId, agentId), gte(schema.agentSpend.createdAt, monthOf(now).start)));
-    if (spent + ACCEPT_CENTS > monthlyCents) return false;
+    const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
+    if (committed + ACCEPT_CENTS > monthlyCents) return false;
     await tx.insert(schema.agentSpend).values({ userId, agentId, opportunityId, intentId, amountCents: ACCEPT_CENTS, createdAt: now })
       .onConflictDoNothing({ target: [schema.agentSpend.userId, schema.agentSpend.opportunityId] });
     return true;
@@ -123,11 +195,20 @@ export class AgentBudgetDatabaseAdapter {
    * @param now - The clock.
    * @returns The agent's cap, what it spent this month and today, and each intent's record.
    */
-  static async status(userId: string, agentId: string, now = new Date()): Promise<AgentBudgetStatus> {
+  static async status(userId: string, agentId: string, now = clock()): Promise<AgentBudgetStatus> {
     const { start, end } = monthOf(now);
     const today = dayOf(now);
     const since = new Date(Math.min(start.getTime(), today.getTime() - (RECORD_DAYS - 1) * DAY_MS));
     const monthlyCents = await this.monthlyCents(db, userId, agentId);
+    const mine = sql`${schema.opportunities.actors} @> ${JSON.stringify([{ userId }])}::jsonb`;
+    const [{ waiting }] = await db.select({ waiting: count() }).from(schema.opportunities).where(and(
+      eq(schema.opportunities.status, 'pending'), mine,
+      sql`not exists (select 1 from ${schema.opportunityEvents} e where e.opportunity_id = ${schema.opportunities.id} and e.actor_user_id = ${userId} and e.type = 'committed')`,
+    ));
+    const decidedSince = new Date(today.getTime() - (DECISION_DAYS - 1) * DAY_MS);
+    const [{ decided }] = await db.select({ decided: count() }).from(schema.opportunityEvents)
+      .innerJoin(schema.opportunities, eq(schema.opportunities.id, schema.opportunityEvents.opportunityId))
+      .where(and(gte(schema.opportunityEvents.at, decidedSince), mine, sql`(${schema.opportunityEvents.type} = 'committed' and ${schema.opportunityEvents.actorUserId} = ${userId}) or ${schema.opportunityEvents.type} = 'declined'`));
     const [{ activeIntents }] = await db.select({ activeIntents: count() }).from(schema.intents).where(and(
       eq(schema.intents.userId, userId), isNull(schema.intents.archivedAt), eq(schema.intents.isPrivate, false), activeIntentLifecycleWhere(),
     ));
@@ -175,6 +256,8 @@ export class AgentBudgetDatabaseAdapter {
       spentTodayCents,
       acceptsToday,
       activeIntents,
+      waiting,
+      reviewsPerDay: Math.max(1, decided / DECISION_DAYS),
       intents: [...intents.values()],
     };
   }

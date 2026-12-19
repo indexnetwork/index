@@ -269,6 +269,10 @@ export interface AgentBudget {
   acceptsToday: number;
   /** The owner's active, public intents: the goals today's budget is split across. */
   activeIntents: number;
+  /** Agreed introductions waiting on this owner's own decision. Only ever the owner's own inbox. */
+  waiting?: number;
+  /** How many introductions this owner decides on a day, from their last 21 days; at least 1. */
+  reviewsPerDay?: number;
   intents: IntentSpend[];
 }
 

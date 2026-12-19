@@ -24,6 +24,8 @@ const FILL_SPAN = 0.25;
 const RECORD_WEIGHT = 0.2;
 /** Extra bar for an intent that already took its share of today. */
 const SHARE_PENALTY = 0.1;
+/** An owner with more than this many days of decisions waiting is shown nothing new until they catch up. */
+export const INBOX_DAYS = 3;
 
 const DAY_MS = 86_400_000;
 
@@ -46,6 +48,10 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
  */
 export function pace(budget: AgentBudget, intentId: string, now: Date): Pace {
   if (!budget.enabled) return { kind: "free" };
+  // The owner's own inbox, never anyone else's: new introductions wait while they are behind.
+  if (budget.waiting !== undefined && budget.waiting > INBOX_DAYS * Math.max(1, budget.reviewsPerDay ?? 1)) {
+    return { kind: "defer", reason: `${budget.waiting} introductions are already waiting on the owner; new ones wait until they catch up.` };
+  }
   const cost = budget.acceptCents;
   const remaining = budget.monthlyCents - budget.spentCents;
   if (remaining < cost) return { kind: "defer", reason: `This month's budget is spent; it renews ${budget.periodEnd.slice(0, 10)}.` };

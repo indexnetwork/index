@@ -5,9 +5,9 @@ import { z } from "zod";
 
 import type { NegotiateHook } from "../host.ts";
 import type { Model } from "../model.ts";
-import type { NegotiateInput } from "../types.ts";
+import type { NegotiateInput, NegotiationAction } from "../types.ts";
 
-import { pace, verdictFor, type Pace, type Verdict } from "./pace.ts";
+import { FLOOR, pace, verdictFor, type Pace, type Verdict } from "./pace.ts";
 
 // Mastra reports usage to PostHog unless told not to, and reads it at send
 // time. Index decides what leaves its servers, so it is off unless the host set it.
@@ -79,9 +79,9 @@ function caseOf(input: NegotiateInput, message: string): string {
  * Build the gate as a Mastra workflow.
  *
  * @param options - The judge's model and where the budget comes from.
- * @returns A function that decides one accept.
+ * @returns A function that decides one paid turn, and the judge on its own.
  */
-export function createSpendGate(options: BudgetGateOptions) {
+export function createSpendGate(options: BudgetGateOptions): ((input: NegotiateInput, message: string) => Promise<Verdict>) & { value: (input: NegotiateInput, message: string) => Promise<{ value: number; reason: string }> } {
   const now = options.now ?? (() => new Date());
   const judge = new Agent({
     id: "spend-judge",
@@ -144,7 +144,7 @@ export function createSpendGate(options: BudgetGateOptions) {
    * @param message - The accept's message.
    * @returns What to do with the accept. A failure defers: an error is never a reason to spend.
    */
-  return async function decide(input: NegotiateInput, message: string): Promise<Verdict> {
+  const decide = async function decide(input: NegotiateInput, message: string): Promise<Verdict> {
     try {
       const run = await workflow.createRun();
       const result = await run.start({
@@ -167,6 +167,25 @@ export function createSpendGate(options: BudgetGateOptions) {
       return { kind: "defer", reason: `The spend check failed (${error instanceof Error ? error.message : String(error)}).` };
     }
   };
+
+  /** The judge alone, for ranking a day's paid turns against each other before any of them is paced. */
+  const value = async (input: NegotiateInput, message: string): Promise<{ value: number; reason: string }> => {
+    if (input.opportunity.decision === "accept") return { value: 1, reason: "Its owner's agent already decided to accept." };
+    const { object } = await judge.generate(caseOf(input, message), { structuredOutput: { schema: judgement } });
+    return object;
+  };
+  return Object.assign(decide, { value });
+}
+
+/**
+ * Whether the agent judges this turn before paying for it: only an accept.
+ * A proposal is paid for too, if accepted, but the wake that opened the pair
+ * already chose it, and Index reserves its price at propose time and refuses
+ * it when the month is full. Judging it again declined most of an agent's own
+ * outreach in simulation.
+ */
+export function isPaidTurn(_input: NegotiateInput, action: string): boolean {
+  return action === "accept";
 }
 
 /** @returns The decline that passes on a pair not worth paying for. It names no budget: the counterpart's agent reads it. */
@@ -176,8 +195,8 @@ function passMessage(input: NegotiateInput): string {
 }
 
 /**
- * The gate as a negotiator hook. Every turn but an accept goes straight
- * through; an accept is spent, passed or deferred.
+ * The gate as a negotiator hook. Every turn that does not commit its owner to
+ * paying goes straight through; a paid turn is spent, passed or deferred.
  *
  * @param options - The judge's model and where the budget comes from.
  * @param inner - A hook to run inside this one, if the host has one.
@@ -188,7 +207,7 @@ export function createBudgetGate(options: BudgetGateOptions, inner?: NegotiateHo
   const log = options.log ?? (() => {});
   return async (input, next) => {
     const result = inner ? await inner(input, next) : await next();
-    if (!("turn" in result) || result.turn.action !== "accept") return result;
+    if (!("turn" in result) || !isPaidTurn(input, result.turn.action)) return result;
     const verdict = await decide(input, result.turn.message);
     log(`  spend ${verdict.kind} on ${input.opportunity.id}: ${verdict.reason}`);
     if (verdict.kind === "spend") return result;
@@ -197,4 +216,109 @@ export function createBudgetGate(options: BudgetGateOptions, inner?: NegotiateHo
     }
     return { held: verdict.reason };
   };
+}
+
+/** One paid turn waiting for the morning ranking. */
+interface Queued {
+  userId: string;
+  intentId: string;
+  opportunityId: string;
+  turn: { action: NegotiationAction; message: string };
+  value: number;
+  reason: string;
+  /** Mornings it has already waited through. */
+  mornings: number;
+  /** The decline to send if it never clears a bar. */
+  decline: string;
+  canDecline: boolean;
+}
+
+/** How many mornings a paid turn may wait for a bar it clears before the agent declines it. */
+export const QUEUE_MORNINGS = 3;
+
+export interface BudgetPlanner {
+  /** The hook for `Runtime.negotiate`: paid turns are judged and queued, never submitted. */
+  hook: NegotiateHook;
+  /** @returns How many paid turns are waiting for this owner's morning. */
+  queued: (userId: string) => number;
+  /** @returns Whether this opportunity's paid turn is already waiting, so the host need not run its negotiator again. */
+  isQueued: (userId: string, opportunityId: string) => boolean;
+  /**
+   * This owner's morning: rank every queued paid turn best-first and spend
+   * until the day's bar or their own inbox stops it. One that has waited
+   * {@link QUEUE_MORNINGS} mornings is declined, so no counterpart waits forever.
+   *
+   * @param submit - Submits one turn; false when Index refused it or the negotiation moved on.
+   */
+  spend: (userId: string, submit: (opportunityId: string, turn: { action: NegotiationAction; message: string }) => Promise<boolean>) => Promise<{ spent: number; declined: number; waiting: number }>;
+}
+
+/**
+ * The gate with a daily ranking: instead of deciding each paid turn the
+ * moment it comes up, the agent collects the day's, and each morning spends
+ * the day's budget on the best of them first.
+ *
+ * @param options - The judge's model and where the budget comes from.
+ * @param inner - A hook to run inside this one, if the host has one.
+ */
+export function createBudgetPlanner(options: BudgetGateOptions, inner?: NegotiateHook): BudgetPlanner {
+  const gate = createSpendGate(options);
+  const now = options.now ?? (() => new Date());
+  const log = options.log ?? (() => {});
+  const queues = new Map<string, Map<string, Queued>>();
+
+  const hook: NegotiateHook = async (input, next) => {
+    const result = inner ? await inner(input, next) : await next();
+    if (!("turn" in result) || !isPaidTurn(input, result.turn.action)) return result;
+    const canDecline = (input.opportunity.actions ?? ["decline"]).includes("decline");
+    let judged: { value: number; reason: string };
+    try {
+      judged = await gate.value(input, result.turn.message);
+    } catch (error) {
+      return { held: `The spend check failed (${error instanceof Error ? error.message : String(error)}).` };
+    }
+    if (judged.value < FLOOR && canDecline) {
+      log(`  spend pass on ${input.opportunity.id}: ${judged.reason}`);
+      return { turn: { action: "decline", message: passMessage(input) } };
+    }
+    const queue = queues.get(input.user.id) ?? new Map<string, Queued>();
+    const earlier = queue.get(input.opportunity.id);
+    queue.set(input.opportunity.id, {
+      userId: input.user.id, intentId: input.intent.id, opportunityId: input.opportunity.id, turn: result.turn,
+      value: judged.value, reason: judged.reason, mornings: earlier?.mornings ?? 0, decline: passMessage(input), canDecline,
+    });
+    queues.set(input.user.id, queue);
+    log(`  spend queued ${input.opportunity.id} at ${judged.value.toFixed(2)}: ${judged.reason}`);
+    return { held: "Queued for the morning ranking." };
+  };
+
+  const spend: BudgetPlanner["spend"] = async (userId, submit) => {
+    const queue = queues.get(userId);
+    let spent = 0, declined = 0;
+    if (!queue?.size) return { spent, declined, waiting: 0 };
+    let stopped = false;
+    for (const item of [...queue.values()].sort((a, b) => b.value - a.value)) {
+      if (!stopped) {
+        const budget = await options.readBudget(userId);
+        const paced: Pace = budget ? pace(budget, item.intentId, now()) : { kind: "free" };
+        const verdict: Verdict = paced.kind === "judge" ? verdictFor(item.value, paced.bar, item.reason)
+          : paced.kind === "free" ? { kind: "spend", reason: "Index charges nothing." } : { kind: "defer", reason: paced.reason };
+        if (verdict.kind === "spend") {
+          queue.delete(item.opportunityId);
+          if (await submit(item.opportunityId, item.turn)) spent++;
+          continue;
+        }
+        // Best-first: once one does not clear today's bar, nothing after it will.
+        stopped = true;
+      }
+      item.mornings++;
+      if (item.mornings >= QUEUE_MORNINGS) {
+        queue.delete(item.opportunityId);
+        if (item.canDecline && await submit(item.opportunityId, { action: "decline", message: item.decline })) declined++;
+      }
+    }
+    return { spent, declined, waiting: queue.size };
+  };
+
+  return { hook, queued: (userId) => queues.get(userId)?.size ?? 0, isQueued: (userId, opportunityId) => queues.get(userId)?.has(opportunityId) ?? false, spend };
 }
