@@ -124,6 +124,22 @@ export class IntentAgent {
   }
 
   /**
+   * Spend every owner's queued paid turns, for when no morning brief runs to
+   * do it (`DISABLE_MORNING_BRIEF`). Without it, queued accepts would never go out.
+   */
+  async spendAllQueued(): Promise<void> {
+    if (!this.running || !this.planner) return;
+    for (const userId of this.planner.owners()) {
+      if (!await this.holdsSeat(userId)) continue;
+      try {
+        await this.spendQueued(userId, new HostedIndex(userId));
+      } catch (error) {
+        logger.error('Queued spend failed', { userId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  }
+
+  /**
    * Spend the owner's queued paid turns, best first, once per morning: the
    * first intent's morning does it, and the rest find the queue empty.
    */

@@ -243,6 +243,8 @@ export interface BudgetPlanner {
   queued: (userId: string) => number;
   /** @returns Whether this opportunity's paid turn is already waiting, so the host need not run its negotiator again. */
   isQueued: (userId: string, opportunityId: string) => boolean;
+  /** @returns Every owner with paid turns waiting, for a host that spends them on its own schedule. */
+  owners: () => string[];
   /**
    * This owner's morning: rank every queued paid turn best-first and spend
    * until the day's bar or their own inbox stops it. One that has waited
@@ -320,5 +322,5 @@ export function createBudgetPlanner(options: BudgetGateOptions, inner?: Negotiat
     return { spent, declined, waiting: queue.size };
   };
 
-  return { hook, queued: (userId) => queues.get(userId)?.size ?? 0, isQueued: (userId, opportunityId) => queues.get(userId)?.has(opportunityId) ?? false, spend };
+  return { hook, queued: (userId) => queues.get(userId)?.size ?? 0, isQueued: (userId, opportunityId) => queues.get(userId)?.has(opportunityId) ?? false, owners: () => [...queues].filter(([, queue]) => queue.size).map(([userId]) => userId), spend };
 }
