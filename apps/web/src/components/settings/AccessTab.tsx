@@ -436,7 +436,7 @@ export default function AccessTab({
 
 function Toggle({ on, onClick, title, blurb }: { on: boolean; onClick: () => void; title: string; blurb: string }) {
   return (
-    <button type="button" onClick={onClick} role="switch" aria-checked={on} style={{ display: "flex", gap: 11, alignItems: "flex-start", textAlign: "left", width: "100%", padding: "10px 12px", cursor: "pointer", border: "1px solid #e6e6e6", borderRadius: 2, background: "#fff", boxShadow: "none" }}>
+    <button type="button" onClick={onClick} role="switch" aria-checked={on} style={{ display: "flex", gap: 11, alignItems: "flex-start", justifyContent: "flex-start", textAlign: "left", width: "100%", padding: "10px 12px", cursor: "pointer", border: "1px solid #e6e6e6", borderRadius: 2, background: "#fff", boxShadow: "none" }}>
       <span style={{ flex: "0 0 auto", width: 16, height: 16, marginTop: 1, border: "1px solid #000", background: on ? "#FF8A00" : "#EDEAE1", boxShadow: on ? "inset 1px 1px 0 #8A4500, inset -1px -1px 0 #FFD7A0" : "inset 1px 1px 0 #fff, inset -1px -1px 0 var(--ink-3)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--mac-mono)", fontSize: 11, fontWeight: 700 }}>{on ? "✓" : ""}</span>
       <span>
         <span style={{ display: "block", fontFamily: "var(--mac-mono)", fontSize: 12, fontWeight: 600 }}>{title}</span>
