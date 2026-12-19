@@ -5,6 +5,8 @@ import { bootstrapDb, closeDb } from './db';
 import { env } from './env';
 import { dispatch, startIntake, type StopIntake } from './intake';
 import { forgetNetwork, mastra } from './mastra';
+import { startDailySweep, stopDailySweep } from './schedule';
+import { cancelAllRechecks, cancelRecheck } from './workflows/recheck';
 import { deleteRegistration, listRegistrations, upsertRegistration, type Registration } from './registrations';
 
 /** Running intakes, one per network. */
@@ -35,6 +37,7 @@ async function run(reg: Registration): Promise<void> {
 async function stop(networkId: string): Promise<void> {
   const stopIntake = intakes.get(networkId);
   intakes.delete(networkId);
+  cancelRecheck(networkId);
   await stopIntake?.();
 }
 
@@ -101,6 +104,7 @@ async function handle(req: Request): Promise<Response> {
 await bootstrapDb();
 for (const reg of await listRegistrations()) await serialized(reg.networkId, () => run(reg));
 console.info('[steward] intake started', { networks: intakes.size });
+startDailySweep();
 
 const server = Bun.serve({
   port: env.PORT,
@@ -121,6 +125,8 @@ const shutdown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;
   server.stop();
+  stopDailySweep();
+  cancelAllRechecks();
   const running = [...intakes.values()];
   intakes.clear();
   await Promise.all(running.map((stopIntake) => stopIntake({ drain: true, timeoutMs: 10_000 })));
