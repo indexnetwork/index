@@ -107,7 +107,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
         pulse={pulse}
       >
         <div className="invite-actions">
-          <RequestToJoin title={network.title} sent={access.status === "pending"} requesting={requesting} failed={failed} onRequest={() => void request()} />
+          <RequestToJoin title={network.title} sent={access.status === "pending"} waitlisted={access.status === "waitlisted"} requesting={requesting} failed={failed} onRequest={() => void request()} />
         </div>
       </NetworkJoinPage>
     </>

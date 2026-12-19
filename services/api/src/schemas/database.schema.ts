@@ -44,7 +44,12 @@ export interface NetworkPermissionsState {
  * `waitlisted` and `blocked` are set by the network steward. Applicants only
  * ever see `pending`, `waitlisted` or `declined`; `blocked` reads as `waitlisted`.
  */
-export type NetworkJoinRequestStatus = 'pending' | 'waitlisted' | 'blocked' | 'declined';
+/**
+ * Where a join request stands. `admitted` is the record of a decided admit
+ * kept beside the membership; it is inert for every queue and for the
+ * applicant, and is cleared when the membership ends.
+ */
+export type NetworkJoinRequestStatus = 'pending' | 'waitlisted' | 'blocked' | 'declined' | 'admitted';
 
 /**
  * Early-access "request a network" details, stored under `networks.metadata.request`.

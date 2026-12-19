@@ -160,14 +160,24 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
  * network's own page and on the page someone in no network gets in place of
  * the app. Once sent, the button stays where it was and says so.
  */
-export function RequestToJoin({ title, sent, requesting, failed, onRequest }: {
+export function RequestToJoin({ title, sent, waitlisted = false, requesting, failed, onRequest }: {
   title: string;
   /** A request is on file and waiting for approval. */
   sent: boolean;
+  /** The request is on the waitlist. */
+  waitlisted?: boolean;
   requesting: boolean;
   failed: boolean;
   onRequest: () => void;
 }) {
+  if (waitlisted) {
+    return (
+      <div className="invite-way">
+        <button type="button" className="site-btn site-btn--secondary site-btn--block" disabled>on the waitlist</button>
+        <p className="invite-hint" role="status">You&apos;re on the waitlist. You&apos;ll get in once someone here is a match for what you&apos;re looking for.</p>
+      </div>
+    );
+  }
   return (
     <div className="invite-way">
       {sent ? (

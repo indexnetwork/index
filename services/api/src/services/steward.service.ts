@@ -42,6 +42,8 @@ export interface StewardActor {
   actingUserId: string;
   /** The caller's own user id. */
   callerUserId: string;
+  /** What the caller is: the steward's key, or an owner's or admin's session. */
+  callerRole: 'steward' | 'owner' | 'admin';
   decidedBy: 'owner' | 'steward';
 }
 
@@ -159,8 +161,10 @@ export class StewardService {
         undo.push(() => this.agents.deleteAgent(agent.id));
       }
 
+      // Owners and admins sit in the steward chat.
+      const seated = await this.db.listOwnerAndAdminIds(networkId);
       const participants = [
-        ...owners.map((id) => ({ participantId: id, participantType: 'user' as const })),
+        ...seated.map((id) => ({ participantId: id, participantType: 'user' as const })),
         { participantId: agentId, participantType: 'agent' as const },
       ];
       let conversationId: string;
@@ -328,7 +332,7 @@ export class StewardService {
       if (caller.stewardNetworkId !== networkId || !steward?.enabled || steward.apiKeyId !== caller.apiKeyId) {
         throw new StewardError("This key does not belong to this network's steward", 403);
       }
-      return { network, actingUserId: steward.ownerUserId, callerUserId: caller.userId, decidedBy: 'steward' };
+      return { network, actingUserId: steward.ownerUserId, callerUserId: caller.userId, callerRole: 'steward', decidedBy: 'steward' };
     }
     if (caller.apiKeyId !== undefined) {
       throw new StewardError("Only the network's steward or an owner's session can do this", 403);
@@ -339,13 +343,13 @@ export class StewardService {
       throw new StewardError('Only an owner or admin of this network can do this', 403);
     }
     if (permissions.includes('owner')) {
-      return { network, actingUserId: caller.userId, callerUserId: caller.userId, decidedBy: 'owner' };
+      return { network, actingUserId: caller.userId, callerUserId: caller.userId, callerRole: 'owner', decidedBy: 'owner' };
     }
     // An admin's owner-level actions run as the steward's owner, else the first owner.
     const owners = await this.db.listOwnerIds(networkId);
     const actingUserId = steward?.ownerUserId && owners.includes(steward.ownerUserId) ? steward.ownerUserId : owners[0];
     if (!actingUserId) throw new StewardError('This network has no owner to act for', 409);
-    return { network, actingUserId, callerUserId: caller.userId, decidedBy: 'owner' };
+    return { network, actingUserId, callerUserId: caller.userId, callerRole: 'admin', decidedBy: 'owner' };
   }
 
   /**
@@ -380,7 +384,7 @@ export class StewardService {
    * @throws StewardError 404 when the person has no join request here, 503 when no decision model is configured.
    */
   async trialMatch(networkId: string, applicantId: string): Promise<TrialMatchResult> {
-    if (!await this.db.getJoinRequestStatus(networkId, applicantId)) {
+    if (!await this.db.getJoinRequest(networkId, applicantId)) {
       throw new StewardError('This person has not asked to join this network', 404);
     }
     const applicant = await this.db.getPerson(applicantId);
@@ -437,8 +441,10 @@ export class StewardService {
   /**
    * Decide a join request. `admit` goes through the owner's approve path and
    * emails a person let in from the waitlist; `waitlist` and `block` record
-   * the status with who decided and why. Only someone with a join request
-   * here can be decided: a blocked request is admitted only after an undo.
+   * the status with who decided and why. An admit keeps the request row as
+   * an `admitted` record of who decided and why, which is what makes it
+   * undoable. Only someone with a join request here can be decided: a
+   * blocked request is admitted only after an undo.
    * @param actor - From {@link authorize}.
    * @param userId - The applicant.
    * @param decision - What to do.
@@ -448,22 +454,27 @@ export class StewardService {
    */
   async decide(actor: StewardActor, userId: string, decision: StewardDecision, reason: string): Promise<{ status: 'member' | 'waitlisted' | 'blocked' }> {
     const networkId = actor.network.id;
-    const prior = await this.db.getJoinRequestStatus(networkId, userId);
-    if (!prior) throw new StewardError('This person has not asked to join this network', 404);
+    const prior = (await this.db.getJoinRequest(networkId, userId))?.status;
+    // An `admitted` record outside a membership is stale: no request.
+    if (!prior || (prior === 'admitted' && !await this.db.getMemberPermissions(networkId, userId))) {
+      throw new StewardError('This person has not asked to join this network', 404);
+    }
     if (prior !== 'pending' && prior !== 'waitlisted') {
-      throw new StewardError(
-        prior === 'blocked' ? 'This request is blocked; undo it before deciding again' : 'This request was already declined',
-        409,
-      );
+      const why = prior === 'blocked' ? 'This request is blocked; undo it before deciding again'
+        : prior === 'admitted' ? 'This person is already a member'
+          : 'This request was already declined';
+      throw new StewardError(why, 409);
     }
 
     if (decision === 'admit') {
       try {
-        // The owner's approve path. It clears the request row, so the decision lives in the log.
+        // The owner's approve path. It clears the request row; the admit is
+        // written back as the record beside the new membership.
         await chatDatabaseAdapter.reviewNetworkJoinRequest(networkId, userId, actor.actingUserId, 'approve');
       } catch (error: unknown) {
         asStewardError(error);
       }
+      await this.db.upsertJoinRequest(networkId, userId, { status: 'admitted', decidedBy: actor.decidedBy, reason });
       void this.emailAdmitted(actor.network, userId, prior);
       logger.info('Join request admitted', { networkId, userId, decidedBy: actor.decidedBy, prior });
       return { status: 'member' };
@@ -481,35 +492,38 @@ export class StewardService {
   }
 
   /**
-   * Take back an admit or a block. An admitted member is removed and put on
-   * the waitlist; a blocked request goes back to the waitlist. Either way the
-   * steward hears `network.intent_added` for the applicant, so it checks them
-   * again.
+   * Take back the steward's admit, or a block. A member whose `admitted`
+   * record says the steward let them in is removed and put on the waitlist;
+   * a blocked request goes back to the waitlist. Either way the steward hears
+   * `network.intent_added` for the applicant, so it checks them again.
+   * Nothing else can be undone: not an owner's admit, not any other member.
    * @param actor - From {@link authorize}.
    * @param userId - The person.
-   * @throws StewardError 403 for an owner, 409 when there is nothing to undo.
+   * @throws StewardError 409 "Nothing to undo." otherwise.
    */
   async undo(actor: StewardActor, userId: string): Promise<{ status: 'waitlisted' }> {
     const networkId = actor.network.id;
     const decision = { status: 'waitlisted' as const, decidedBy: actor.decidedBy, reason: null };
-    const permissions = await this.db.getMemberPermissions(networkId, userId);
+    const [permissions, request] = await Promise.all([
+      this.db.getMemberPermissions(networkId, userId),
+      this.db.getJoinRequest(networkId, userId),
+    ]);
 
-    if (permissions) {
-      if (permissions.includes('owner')) throw new StewardError('An owner cannot be moved to the waitlist', 403);
+    const stewardAdmit = permissions !== null && request?.status === 'admitted' && request.decidedBy === 'steward'
+      && !permissions.includes('owner') && !permissions.includes('admin');
+    if (stewardAdmit) {
       try {
+        // Removal also clears the `admitted` record.
         await chatDatabaseAdapter.removeMemberForOwner(networkId, userId, actor.actingUserId);
       } catch (error: unknown) {
         asStewardError(error);
       }
       await this.db.upsertJoinRequest(networkId, userId, decision);
+    } else if (permissions === null && request?.status === 'blocked') {
+      const updated = await this.db.decideJoinRequest(networkId, userId, ['blocked'], decision);
+      if (!updated) throw new StewardError('Nothing to undo.', 409);
     } else {
-      const status = await this.db.getJoinRequestStatus(networkId, userId);
-      if (status === 'blocked') {
-        const updated = await this.db.decideJoinRequest(networkId, userId, ['blocked'], decision);
-        if (!updated) throw new StewardError('This request changed meanwhile; read it again', 409);
-      } else if (status !== 'waitlisted') {
-        throw new StewardError('There is no admit or block to undo for this person', 409);
-      }
+      throw new StewardError('Nothing to undo.', 409);
     }
 
     logger.info('Steward decision undone', { networkId, userId, decidedBy: actor.decidedBy });
@@ -519,17 +533,22 @@ export class StewardService {
 
   /**
    * Remove a member, as the owner. With `block`, a blocked join request is
-   * recorded so they cannot come back in. Owners are never removed here.
+   * recorded so they cannot come back in. Owners are never removed here; the
+   * steward's key and an admin's session remove plain members only, never
+   * an admin.
    * @param actor - From {@link authorize}.
    * @param memberId - The member.
    * @param options - Whether to block, and why.
-   * @throws StewardError 404 when they are not a member, 403 for an owner.
+   * @throws StewardError 404 when they are not a member, 403 for an owner, or an admin removed by anyone but an owner.
    */
   async removeMember(actor: StewardActor, memberId: string, options: { block: boolean; reason: string }): Promise<void> {
     const networkId = actor.network.id;
     const permissions = await this.db.getMemberPermissions(networkId, memberId);
     if (!permissions) throw new StewardError('Member not found', 404);
     if (permissions.includes('owner')) throw new StewardError('An owner cannot be removed', 403);
+    if (permissions.includes('admin') && actor.callerRole !== 'owner') {
+      throw new StewardError('Only an owner can remove an admin', 403);
+    }
     try {
       await chatDatabaseAdapter.removeMemberForOwner(networkId, memberId, actor.actingUserId);
     } catch (error: unknown) {
@@ -559,7 +578,7 @@ export class StewardService {
    * @param text - The message.
    * @param metadata - Optional metadata kept with the message.
    * @returns The new message's id.
-   * @throws StewardError 409 when the network has no steward chat, 403 when the poster is not in it.
+   * @throws StewardError 409 when the network has no steward chat. An owner or admin missing from the chat is seated first.
    */
   async postChat(actor: StewardActor, text: string, metadata?: Record<string, unknown>): Promise<{ messageId: string }> {
     const conversationId = this.chatId(actor);
@@ -572,9 +591,9 @@ export class StewardService {
       const message = await this.conversations.createMessage({ conversationId, senderId: agentId, role: 'agent', parts, metadata });
       return { messageId: message.id };
     }
-    if (!await this.conversations.isParticipant(conversationId, actor.callerUserId)) {
-      throw new StewardError('You are not in this steward chat', 403);
-    }
+    // Owners and admins belong in the steward chat; seat one who is missing
+    // (an admin from before admins were seated at enable).
+    await this.db.addParticipants(conversationId, [{ participantId: actor.callerUserId, participantType: 'user' }]);
     const message = await this.conversations.createMessage({ conversationId, senderId: actor.callerUserId, role: 'user', parts, metadata });
     // As the conversation routes do for any user message: the other owners get
     // their message emails, and the steward hears it on its owner's stream.

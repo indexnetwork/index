@@ -43,15 +43,18 @@ export class NetworkKeyError extends Error {
 /** Index Early, and where one person stands with it. */
 export interface IndexEarlyAccess {
   network: { id: string; title: string; key: string | null; imageUrl: string | null } | null;
-  status: 'member' | 'pending' | 'none';
+  /** A blocked request reads as `waitlisted`, a declined one as `pending`. */
+  status: 'member' | 'pending' | 'waitlisted' | 'none';
 }
 
 /**
  * A decline is never shown to the person who asked: their request reads as
- * still waiting, the way a declined connection request does elsewhere.
+ * still waiting, the way a declined connection request does elsewhere. A
+ * waitlisted one (blocked included, already mapped by the adapter) is shown
+ * as waitlisted.
  */
 function standingShown(standing: 'member' | 'pending' | 'waitlisted' | 'declined' | 'none'): IndexEarlyAccess['status'] {
-  return standing === 'declined' || standing === 'waitlisted' ? 'pending' : standing;
+  return standing === 'declined' ? 'pending' : standing;
 }
 
 /** Asked for an invite where none can be asked for. */

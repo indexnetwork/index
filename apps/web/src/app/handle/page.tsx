@@ -204,7 +204,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             </p>
           </div>
         ) : canRequest ? (
-          <RequestToJoin title={network.title} sent={standing === "pending"} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
+          <RequestToJoin title={network.title} sent={standing === "pending"} waitlisted={standing === "waitlisted"} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
         ) : (
           <>
             <p className="site-p">this network is invite-only. ask a member for its invite link, and it lets you straight in.</p>

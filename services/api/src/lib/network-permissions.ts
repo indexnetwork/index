@@ -7,9 +7,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Permissions as clients see them: the steward's wiring is reduced to `enabled`. */
 export type PublicNetworkPermissions = Omit<NetworkPermissionsState, 'steward'> & { steward?: { enabled: boolean } };
 
-/** What an applicant is told: a blocked request reads as waitlisted. */
-export function applicantFacingStatus(status: NetworkJoinRequestStatus): 'pending' | 'waitlisted' | 'declined' {
-  return status === 'blocked' ? 'waitlisted' : status;
+/**
+ * What an applicant is told: a blocked request reads as waitlisted, and an
+ * `admitted` record (inert once the membership is gone) as no request at all.
+ */
+export function applicantFacingStatus(status: NetworkJoinRequestStatus): 'pending' | 'waitlisted' | 'declined' | 'none' {
+  if (status === 'blocked') return 'waitlisted';
+  if (status === 'admitted') return 'none';
+  return status;
 }
 
 /**

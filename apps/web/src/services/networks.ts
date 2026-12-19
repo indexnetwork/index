@@ -26,8 +26,11 @@ export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending' | '
 /** Index Early, the invite-only network people ask to join, and where the viewer stands with it. */
 export interface IndexEarlyAccess {
   network: { id: string; title: string; key: string | null; imageUrl: string | null } | null;
-  /** A declined request reads as `pending`: a decline is never shown to the person who asked. */
-  status: 'member' | 'pending' | 'none';
+  /**
+   * A declined request reads as `pending`: a decline is never shown to the
+   * person who asked. A waitlisted (or blocked) one reads as `waitlisted`.
+   */
+  status: 'member' | 'pending' | 'waitlisted' | 'none';
 }
 
 // A person waiting for an owner to approve their link join

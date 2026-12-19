@@ -1,4 +1,4 @@
-import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
+import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, ne, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
 import { publishIntentsAddedToNetwork, publishStewardEvent } from '../lib/steward/steward-events';
 import { unregisterSteward } from '../lib/steward/steward-service-client';
 import { STEWARD_KEY_NAME_PREFIX } from '../lib/steward/steward-key';
@@ -1773,9 +1773,12 @@ export class ChatDatabaseAdapter {
     }).onConflictDoNothing({ target: [networkMembers.networkId, networkMembers.userId] }).returning();
 
     // Membership settles any outstanding join request, however it was granted.
-    await db.delete(networkJoinRequests).where(
-      and(eq(networkJoinRequests.networkId, networkId), eq(networkJoinRequests.userId, userId)),
-    );
+    // A repeat call for an existing member keeps the record of their admit.
+    await db.delete(networkJoinRequests).where(and(
+      eq(networkJoinRequests.networkId, networkId),
+      eq(networkJoinRequests.userId, userId),
+      ...(result.length > 0 ? [] : [ne(networkJoinRequests.status, 'admitted')]),
+    ));
 
     // A repeat call (sign-in, already a member) must not restore intents the
     // member removed. Only a newly created membership imports existing ones.
@@ -1823,9 +1826,22 @@ export class ChatDatabaseAdapter {
       .delete(networkMembers)
       .where(and(eq(networkMembers.networkId, networkId), eq(networkMembers.userId, userId)));
     await this.unlinkMemberIntents(networkId, userId);
+    await this.clearAdmittedRecord(networkId, userId);
     void publishStewardEvent(networkId, 'network.member_left', { userId });
 
     return { success: true };
+  }
+
+  /**
+   * Drop the record of a departed member's admit: with the membership gone it
+   * means nothing, and a later request starts afresh.
+   */
+  private async clearAdmittedRecord(networkId: string, userId: string): Promise<void> {
+    await db.delete(networkJoinRequests).where(and(
+      eq(networkJoinRequests.networkId, networkId),
+      eq(networkJoinRequests.userId, userId),
+      eq(networkJoinRequests.status, 'admitted'),
+    ));
   }
 
   /**
@@ -2075,9 +2091,11 @@ export class ChatDatabaseAdapter {
     }
 
     if (await this.isNetworkMember(network.id, userId)) {
-      await db.delete(networkJoinRequests).where(
-        and(eq(networkJoinRequests.networkId, network.id), eq(networkJoinRequests.userId, userId)),
-      );
+      await db.delete(networkJoinRequests).where(and(
+        eq(networkJoinRequests.networkId, network.id),
+        eq(networkJoinRequests.userId, userId),
+        ne(networkJoinRequests.status, 'admitted'),
+      ));
       return { status: 'already_member' as const, network, membership: null };
     }
 
@@ -2100,10 +2118,7 @@ export class ChatDatabaseAdapter {
     }
 
     if (network.requireAdminApproval) {
-      const inserted = await db.insert(networkJoinRequests)
-        .values({ networkId: network.id, userId, source: 'link' })
-        .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] })
-        .returning({ userId: networkJoinRequests.userId });
+      const inserted = await this.insertJoinRequest(network.id, userId, 'link');
       if (inserted.length > 0) void publishStewardEvent(network.id, 'network.join_requested', { userId, source: 'link' });
 
       return { status: 'pending' as const, network, membership: null };
@@ -2139,6 +2154,23 @@ export class ChatDatabaseAdapter {
           }
         : null,
     };
+  }
+
+  /**
+   * File a pending join request. An existing request is left as it is, except
+   * a stale `admitted` record (its membership has ended), which starts afresh.
+   * @returns The row when one was filed, else nothing.
+   */
+  private async insertJoinRequest(networkId: string, userId: string, source: 'request' | 'link') {
+    const now = new Date();
+    return db.insert(networkJoinRequests)
+      .values({ networkId, userId, source })
+      .onConflictDoUpdate({
+        target: [networkJoinRequests.networkId, networkJoinRequests.userId],
+        set: { status: 'pending', source, decidedBy: null, reason: null, decidedAt: null, createdAt: now, updatedAt: now },
+        setWhere: eq(networkJoinRequests.status, 'admitted'),
+      })
+      .returning({ userId: networkJoinRequests.userId });
   }
 
   /**
@@ -2180,10 +2212,7 @@ export class ChatDatabaseAdapter {
   async requestNetworkInvite(networkId: string, userId: string): Promise<'member' | 'pending' | 'waitlisted' | 'declined'> {
     const standing = await this.getJoinStanding(networkId, userId);
     if (standing !== 'none') return standing;
-    const inserted = await db.insert(networkJoinRequests)
-      .values({ networkId, userId })
-      .onConflictDoNothing({ target: [networkJoinRequests.networkId, networkJoinRequests.userId] })
-      .returning({ userId: networkJoinRequests.userId });
+    const inserted = await this.insertJoinRequest(networkId, userId, 'request');
     if (inserted.length > 0) void publishStewardEvent(networkId, 'network.join_requested', { userId, source: 'request' });
     // A concurrent request or approval may have landed first; report what is there.
     const after = await this.getJoinStanding(networkId, userId);
@@ -2474,6 +2503,7 @@ export class ChatDatabaseAdapter {
       throw new Error('Member not found');
     }
     await this.unlinkMemberIntents(networkId, memberUserId);
+    await this.clearAdmittedRecord(networkId, memberUserId);
     void publishStewardEvent(networkId, 'network.member_left', { userId: memberUserId });
   }
 
@@ -2518,6 +2548,7 @@ export class ChatDatabaseAdapter {
       throw new Error('You are not a member of this network');
     }
     await this.unlinkMemberIntents(networkId, userId);
+    await this.clearAdmittedRecord(networkId, userId);
     void publishStewardEvent(networkId, 'network.member_left', { userId });
   }
 

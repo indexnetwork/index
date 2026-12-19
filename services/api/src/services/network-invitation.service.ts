@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm/sql';
+import { and, eq, isNull, ne } from 'drizzle-orm/sql';
 
 import db from '../lib/drizzle/drizzle';
 import { linkMemberIntents } from '../adapters/database.shared';
@@ -197,12 +197,14 @@ class NetworkInvitationService {
       void publishIntentsAddedToNetwork(networkId, linked, userId);
     }
 
-    // An owner adding someone settles any request they had waiting.
+    // An owner adding someone settles any request they had waiting. An
+    // existing member keeps the record of their admit.
     await db
       .delete(schema.networkJoinRequests)
       .where(and(
         eq(schema.networkJoinRequests.networkId, networkId),
         eq(schema.networkJoinRequests.userId, userId),
+        ...(inserted.length > 0 ? [] : [ne(schema.networkJoinRequests.status, 'admitted')]),
       ));
 
     return { alreadyMember: inserted.length === 0 };

@@ -90,6 +90,24 @@ export class StewardDatabaseAdapter {
   }
 
   /**
+   * Who sits in the steward chat besides the steward: current owners and admins.
+   * @param networkId - The network.
+   * @returns Their user ids, oldest membership first.
+   */
+  async listOwnerAndAdminIds(networkId: string): Promise<string[]> {
+    const rows = await db
+      .select({ userId: schema.networkMembers.userId })
+      .from(schema.networkMembers)
+      .where(and(
+        eq(schema.networkMembers.networkId, networkId),
+        sql`${schema.networkMembers.permissions} && ARRAY['owner', 'admin']::text[]`,
+        isNull(schema.networkMembers.deletedAt),
+      ))
+      .orderBy(schema.networkMembers.createdAt);
+    return rows.map((row) => row.userId);
+  }
+
+  /**
    * Replace the steward wiring, leaving every other permission as it is.
    * The row is locked for the read-modify-write, since `permissions` is a
    * `json` column and cannot be patched in place.
@@ -246,15 +264,18 @@ export class StewardDatabaseAdapter {
 
   /**
    * One person's join request in a network.
-   * @returns Its status, or null when they have none.
+   * @returns Its status and who decided it, or null when they have none.
    */
-  async getJoinRequestStatus(networkId: string, userId: string): Promise<schema.NetworkJoinRequestStatus | null> {
+  async getJoinRequest(
+    networkId: string,
+    userId: string,
+  ): Promise<{ status: schema.NetworkJoinRequestStatus; decidedBy: 'owner' | 'steward' | null } | null> {
     const [row] = await db
-      .select({ status: schema.networkJoinRequests.status })
+      .select({ status: schema.networkJoinRequests.status, decidedBy: schema.networkJoinRequests.decidedBy })
       .from(schema.networkJoinRequests)
       .where(and(eq(schema.networkJoinRequests.networkId, networkId), eq(schema.networkJoinRequests.userId, userId)))
       .limit(1);
-    return row?.status ?? null;
+    return row ?? null;
   }
 
   /**
@@ -287,9 +308,9 @@ export class StewardDatabaseAdapter {
   }
 
   /**
-   * Write a join request in the given state, creating it when there is none.
-   * Used after someone leaves the member list (undo, removal), when the
-   * membership has already cleared their earlier request.
+   * Write a join request in the given state, creating it when there is none:
+   * the `admitted` record beside a new membership, or the waitlisted or
+   * blocked request after someone leaves the member list (undo, removal).
    * @param networkId - The network.
    * @param userId - The person.
    * @param decision - The status, who decided, and why.
