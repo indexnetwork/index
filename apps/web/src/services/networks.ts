@@ -34,6 +34,15 @@ export interface IndexEarlyAccess {
 }
 
 // A person waiting for an owner to approve their link join
+/** One message in a network's steward chat. `role` is `agent` for the steward, `user` for an owner. */
+export interface StewardChatMessage {
+  id: string;
+  senderId: string;
+  role: 'user' | 'agent';
+  parts: { kind: string; text?: string }[];
+  createdAt: string;
+}
+
 export interface JoinRequest {
   id: string;
   name: string;
@@ -257,6 +266,26 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
     }
     return response.network;
   },
+
+  /** Switch a private network's steward on. Returns the id of the steward's chat. */
+  enableSteward: (networkId: string): Promise<{ conversationId: string }> =>
+    api.post<{ conversationId: string }>(`/networks/${networkId}/steward/enable`, {}),
+
+  /** Switch a network's steward off. */
+  disableSteward: async (networkId: string): Promise<void> => {
+    await api.post(`/networks/${networkId}/steward/disable`, {});
+  },
+
+  /** The steward chat, oldest first; with `after`, only what came after that message. */
+  getStewardChat: async (networkId: string, after?: string): Promise<StewardChatMessage[]> => {
+    const query = after ? `?after=${encodeURIComponent(after)}` : '';
+    const response = await api.get<{ messages?: StewardChatMessage[] }>(`/networks/${networkId}/steward/chat${query}`);
+    return response.messages ?? [];
+  },
+
+  /** Say something in the steward chat. */
+  postStewardChat: (networkId: string, text: string): Promise<{ messageId: string }> =>
+    api.post<{ messageId: string }>(`/networks/${networkId}/steward/chat`, { text }),
 
   // Regenerate invitation link for private networks
   regenerateInvitationLink: async (networkId: string): Promise<Network> => {

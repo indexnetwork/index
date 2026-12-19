@@ -5,11 +5,12 @@ import { useNotifications } from '@/contexts/NotificationContext';
 
 import SettingsTab from '@/components/settings/SettingsTab';
 import AccessTab from '@/components/settings/AccessTab';
+import StewardTab from '@/components/settings/StewardTab';
 
 interface NetworkSettingsPanelProps {
   network: Network;
   onDeleted?: () => void;
-  activeTab: 'settings' | 'access';
+  activeTab: 'settings' | 'access' | 'steward';
 }
 
 export default function NetworkSettingsPanel({ network, onDeleted, activeTab }: NetworkSettingsPanelProps) {
@@ -48,6 +49,10 @@ export default function NetworkSettingsPanel({ network, onDeleted, activeTab }: 
         info={info}
       />
     );
+  }
+
+  if (activeTab === 'steward') {
+    return <StewardTab networkId={network.id} networkService={networksService} error={error} />;
   }
 
   return null;
