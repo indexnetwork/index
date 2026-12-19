@@ -485,9 +485,9 @@ export class NetworkController {
   @UseGuards(AuthGuard)
   async joinPublicNetwork(_req: Request, user: AuthenticatedUser, params: Record<string, string>) {
     try {
-      const network = await networkService.joinPublicNetwork(params.id, user.id);
-      logger.verbose('User joined public network', { networkId: params.id, userId: user.id });
-      return Response.json({ network });
+      const { status, network } = await networkService.joinPublicNetwork(params.id, user.id);
+      logger.verbose('Public network join', { networkId: params.id, userId: user.id, status });
+      return Response.json({ status, network, alreadyMember: status === 'already_member' });
     } catch (err: unknown) {
       const msg = errorMessage(err);
       if (msg.includes('not found')) {

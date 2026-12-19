@@ -89,7 +89,7 @@ export default function AccessTab({
     loadMembers(); // eslint-disable-line react-hooks/set-state-in-effect -- load on mount
   }, [loadMembers]);
 
-  const isGated = !anyoneCanJoin && requireApproval;
+  const isGated = (!anyoneCanJoin && requireApproval) || stewardOn;
 
   const loadJoinRequests = useCallback(async () => {
     try {
@@ -313,18 +313,26 @@ export default function AccessTab({
         </div>
       </div>
 
-      {!anyoneCanJoin && (
-        <div>
-          <RuleLabel>Approval</RuleLabel>
+      <div>
+        <RuleLabel>Approval</RuleLabel>
+        {!anyoneCanJoin && (
           <div style={{ marginTop: 12 }}>
             <Toggle on={requireApproval || stewardOn} locked={stewardOn} onClick={() => void handleUpdateApproval(!requireApproval)} title="Require admin approval" blurb="Require an admin to approve new members joining via the group link." />
           </div>
-          <div style={{ marginTop: 10 }}>
-            <Toggle on={stewardOn} locked={stewardBusy} onClick={() => void handleToggleSteward()} title="Let a steward handle requests" blurb="It lets people in when they'd match someone here, and waitlists the rest. You can undo anything in the steward chat." />
-            {stewardError && <div role="alert" style={{ marginTop: 6, fontFamily: "var(--mac-sans)", fontSize: 12, color: "var(--ink-warn)" }}>{stewardError}</div>}
-          </div>
+        )}
+        <div style={{ marginTop: anyoneCanJoin ? 12 : 10 }}>
+          <Toggle
+            on={stewardOn}
+            locked={stewardBusy}
+            onClick={() => void handleToggleSteward()}
+            title={anyoneCanJoin ? "Let a steward handle joins" : "Let a steward handle requests"}
+            blurb={anyoneCanJoin
+              ? "Anyone can still ask to join. The steward lets them in when they'd match someone here, and waitlists the rest. You can undo anything in the steward chat."
+              : "It lets people in when they'd match someone here, and waitlists the rest. You can undo anything in the steward chat."}
+          />
+          {stewardError && <div role="alert" style={{ marginTop: 6, fontFamily: "var(--mac-sans)", fontSize: 12, color: "var(--ink-warn)" }}>{stewardError}</div>}
         </div>
-      )}
+      </div>
 
       <div>
         <RuleLabel>Invitation link</RuleLabel>

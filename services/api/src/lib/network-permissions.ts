@@ -42,3 +42,15 @@ export function toPublicNetworkPermissions(value: unknown): PublicNetworkPermiss
       : {}),
   };
 }
+
+/**
+ * Whether joining waits for a decision instead of going straight in. A private
+ * network waits when owner approval is on; a public one waits only while its
+ * steward is on (the steward lets people in). Stale approval flags on a public
+ * network without a steward are ignored.
+ */
+export function joinWaitsForDecision(value: unknown): boolean {
+  const { joinPolicy, requireAdminApproval, steward } = toPublicNetworkPermissions(value);
+  if (steward?.enabled) return true;
+  return joinPolicy === 'invite_only' && requireAdminApproval === true;
+}

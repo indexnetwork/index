@@ -285,7 +285,7 @@ export interface DatabaseIdentityQueries {
   /**
    * Get network by ID with permissions (e.g. joinPolicy). Used when a member joins a community.
    */
-  getNetworkWithPermissions(networkId: string): Promise<{ id: string; title: string; permissions: { joinPolicy: 'anyone' | 'invite_only' } } | null>;
+  getNetworkWithPermissions(networkId: string): Promise<{ id: string; title: string; permissions: { joinPolicy: 'anyone' | 'invite_only'; stewardOn?: boolean } } | null>;
 
   /**
    * Associates an intent with one or more networks.

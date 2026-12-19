@@ -108,7 +108,9 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   const autoRequested = useRef(false);
   // Asking is answered here; a read still in flight has nothing to say yet.
   const standing = invite.access?.network?.id === network.id ? invite.access.status : null;
-  const waiting = standing === "pending" || standing === "waitlisted";
+  // A public network with a steward: joining asks, then waits for it.
+  const [asked, setAsked] = useState(false);
+  const waiting = asked || standing === "pending" || standing === "waitlisted";
 
   useEffect(() => {
     if (!shown || isMember) return;
@@ -131,6 +133,10 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     try {
       const result = await networksService.joinNetwork(network.id);
       setParams({}, { replace: true });
+      if (!result.network) {
+        setAsked(true);
+        return;
+      }
       // Keep membership current before leaving for onboarding, including when
       // the server already knows the member but this tab's list is stale.
       addNetwork(result.network);

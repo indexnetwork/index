@@ -1,3 +1,4 @@
+import NetworkAccessTag from '@/components/NetworkAccessTag';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import * as Tabs from '@radix-ui/react-tabs';
@@ -222,7 +223,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
           </span>}
           back={{ label: "networks", onClick: () => navigate('/networks') }}
           actions={ready && !isOwner && <button type="button" className="sv-btn sm" onClick={() => setLeaveRequested(true)}>leave</button>}
-          sub={ready ? [isPublic ? "public" : "private", network._count?.members !== undefined ? `${network._count.members} people` : null, isOwner ? "owner" : "member"].filter(Boolean).join(" · ") : undefined}
+          sub={ready ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><NetworkAccessTag isPublic={isPublic} long /><span>{[network._count?.members !== undefined ? `${network._count.members} people` : null, isOwner ? "owner" : "member"].filter(Boolean).join(" · ")}</span></span> : undefined}
           seg={ready && <Tabs.List className="sv-seg" aria-label="network views">
             {tabs.map((tab) => <Tabs.Trigger key={tab} value={tab} aria-pressed={activeTab === tab}>{tab === "overview" ? "intents" : tab}</Tabs.Trigger>)}
           </Tabs.List>}
@@ -273,7 +274,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 16, fontWeight: 500, color: "var(--ink)" }}>{network.title}</div>
                 <div style={{ marginTop: 5, display: "flex", flexWrap: "wrap", gap: "4px 16px", fontSize: 12, color: "#666" }}>
-                  <span>{isPublic ? "public" : "private"}</span>
+                  <NetworkAccessTag isPublic={isPublic} long />
                   {network._count?.members !== undefined && <span>{network._count.members} members</span>}
                   {isOwner && <span>owner</span>}
                 </div>

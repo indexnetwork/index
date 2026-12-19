@@ -24,6 +24,8 @@ export interface Member {
 export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending' | 'waitlisted';
 
 /** Index Early, the invite-only network people ask to join, and where the viewer stands with it. */
+export type PublicJoinStatus = 'joined' | 'already_member' | 'pending' | 'waitlisted';
+
 export interface IndexEarlyAccess {
   network: { id: string; title: string; key: string | null; imageUrl: string | null } | null;
   /**
@@ -94,8 +96,8 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
 
   // Discover public networks (anyone can join). Everyone gets the featured ones;
   // staff (canFeature) get every public network, to pick which are featured.
-  discoverPublicNetworks: async (page: number = 1, limit: number = 10): Promise<PaginatedResponse<Network & { isMember?: boolean; featured?: boolean }> & { canFeature: boolean }> => {
-    const response = await api.get<APIResponse<Network & { isMember?: boolean; featured?: boolean }> & { canFeature?: boolean }>(`/networks/discovery/public?page=${page}&limit=${limit}`);
+  discoverPublicNetworks: async (page: number = 1, limit: number = 10): Promise<PaginatedResponse<Network & { isMember?: boolean; isOwner?: boolean; featured?: boolean }> & { canFeature: boolean }> => {
+    const response = await api.get<APIResponse<Network & { isMember?: boolean; isOwner?: boolean; featured?: boolean }> & { canFeature?: boolean }>(`/networks/discovery/public?page=${page}&limit=${limit}`);
     return {
       data: response.networks || [],
       pagination: response.pagination || { current: 1, total: 0, count: 0, totalCount: 0 },
@@ -323,14 +325,17 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
   },
 
   // Join a public network
-  joinNetwork: async (networkId: string): Promise<{ network: Network; membership?: Member; alreadyMember?: boolean }> => {
+  // Join a public network. With its steward on, this asks instead: status is
+  // pending (or waitlisted) and there is no network until the steward lets them in.
+  joinNetwork: async (networkId: string): Promise<{ status: PublicJoinStatus; network: Network | null; membership?: Member; alreadyMember?: boolean }> => {
     const response = await api.post<{
-      message: string;
-      network: Network;
+      status?: PublicJoinStatus;
+      network: Network | null;
       membership?: Member;
       alreadyMember?: boolean;
     }>(`/networks/${networkId}/join`);
     return {
+      status: response.status ?? (response.alreadyMember ? 'already_member' : 'joined'),
       network: response.network,
       membership: response.membership,
       alreadyMember: response.alreadyMember

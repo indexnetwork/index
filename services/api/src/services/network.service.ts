@@ -467,12 +467,17 @@ export class NetworkService {
   }
 
   /**
-   * Join a public network.
+   * Join a public network. With its steward on, this files a request instead
+   * and the network is not returned until the steward lets them in.
+   * @returns The outcome, and the network once joined.
    */
   async joinPublicNetwork(networkId: string, userId: string) {
     logger.verbose('Joining public network', { networkId, userId });
-    await this.adapter.joinPublicNetwork(networkId, userId);
-    return this.adapter.getNetworkDetail(networkId, userId);
+    const result = await this.adapter.joinPublicNetwork(networkId, userId);
+    if (result.status === 'pending' || result.status === 'waitlisted') {
+      return { status: result.status, network: null };
+    }
+    return { status: result.status, network: await this.adapter.getNetworkDetail(networkId, userId) };
   }
 
   /**
