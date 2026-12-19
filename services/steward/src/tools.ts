@@ -183,11 +183,11 @@ export function classifyAnswer(text: string): 'yes' | 'no' | null {
 
 /** The network's open removal question, or null; a lapsed one is dropped. */
 export async function getPendingQuestion(networkId: string): Promise<PendingQuestion | null> {
-  const [row] = await sql<{ member_id: string; action: string; asked_message_id: string; created_at: Date }[]>`
+  const [row] = await sql<{ member_id: string; action: string; asked_message_id: string; created_at: Date | string }[]>`
     SELECT member_id, action, asked_message_id, created_at FROM steward.pending_questions WHERE network_id = ${networkId}
   `;
   if (!row) return null;
-  if (Date.now() - row.created_at.getTime() > QUESTION_TTL_MS) {
+  if (Date.now() - new Date(row.created_at).getTime() > QUESTION_TTL_MS) {
     await sql`DELETE FROM steward.pending_questions WHERE network_id = ${networkId} AND asked_message_id = ${row.asked_message_id}`;
     return null;
   }
