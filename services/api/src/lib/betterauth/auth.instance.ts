@@ -1,6 +1,7 @@
 import { AuthDatabaseAdapter } from '../../adapters/auth.adapter';
 import { getRedisClient } from '../../adapters/cache.adapter';
 import { ChatDatabaseAdapter } from '../../adapters/chat.database.adapter';
+import { agentVillageService } from '../../services/agent-village.service';
 import { getTrustedOrigins } from '../cors';
 import { sendVerificationEmail } from '../email/verification.handler';
 import { sendMagicLinkEmail } from '../email/magic-link.handler';
@@ -39,7 +40,6 @@ const secondaryStorage: AuthSecondaryStorage | undefined = isRedisConfigured()
 
 const edgeCityNetworkId = process.env.EDGE_CITY_NETWORK_ID;
 const bonfiresNetworkId = process.env.BONFIRES_NETWORK_ID?.trim();
-const agentVillageNetworkId = process.env.AGENT_VILLAGE_NETWORK_ID?.trim();
 const networkDb = new ChatDatabaseAdapter();
 
 export const auth = createAuth({
@@ -58,9 +58,7 @@ export const auth = createAuth({
         await networkDb.addMemberToNetwork(bonfiresNetworkId, userId, 'member');
       }
     : undefined,
-  onAgentVillageSignIn: agentVillageNetworkId
-    ? async (userId) => {
-        await networkDb.addMemberToNetwork(agentVillageNetworkId, userId, 'member');
-      }
-    : undefined,
+  onAgentVillageSignIn: async (userId, collectiveIds) => {
+    await agentVillageService.onSignIn(userId, collectiveIds);
+  },
 });

@@ -12,7 +12,8 @@ export interface AgentVillageOptions {
   jwksUrl?: string;
   /** This API's origin. Must match the token's `aud`, so a token made for another service is refused. */
   audience: string;
-  onSignIn?: (userId: string) => Promise<void>;
+  /** Runs after each sign-in with the collective ids the token lists right now. */
+  onSignIn?: (userId: string, collectiveIds: string[]) => Promise<void>;
 }
 
 /** The header type Agent Village puts on assertions for partners. */
@@ -27,9 +28,10 @@ const CLOCK_TOLERANCE_S = 30;
  * Agent Village account service for an Index session, server to server, then
  * creates an API key for the member's agent. There is no browser step.
  *
- * Like Bonfires, except that `sub` is the person's Agent Village account id, not
- * their email, and is the account id here: a later email change at their end
- * still finds the same Index user.
+ * Unlike Bonfires, `sub` is the person's Agent Village account id (stable across
+ * collectives) and is the account id here, so a later email change at their end
+ * still finds the same Index user. `collectives` lists the collectives the person
+ * belongs to now; the caller maps them to networks and never removes any here.
  */
 export const agentVillage = (opts: AgentVillageOptions) => {
   const issuer = opts.issuer.replace(/\/+$/, "");
@@ -78,6 +80,9 @@ export const agentVillage = (opts: AgentVillageOptions) => {
             used.set(jti, now + ttl);
           }
 
+          const collectiveIds = Array.isArray(claims.collectives)
+            ? [...new Set(claims.collectives.filter((id): id is string => typeof id === "string" && id.length > 0))]
+            : [];
           const name = (typeof claims.name === "string" && claims.name.trim()) || email.split("@")[0];
 
           const result = await handleOAuthUserInfo(ctx, {
@@ -89,7 +94,7 @@ export const agentVillage = (opts: AgentVillageOptions) => {
             throw new APIError("UNAUTHORIZED", { message: result.error ?? "Agent Village sign-in failed" });
           }
 
-          await opts.onSignIn?.(result.data.user.id);
+          await opts.onSignIn?.(result.data.user.id, collectiveIds);
           await setSessionCookie(ctx, result.data);
           return ctx.json({ token: result.data.session.token, user: result.data.user });
         },
