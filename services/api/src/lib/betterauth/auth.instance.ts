@@ -57,4 +57,7 @@ export const auth = createAuth({
         await networkDb.addMemberToNetwork(bonfiresNetworkId, userId, 'member');
       }
     : undefined,
+  onAgentVillageSignIn: async (userId, collectiveIds) => {
+    await networkDb.joinCollectiveNetworks(userId, collectiveIds);
+  },
 });

@@ -3,6 +3,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink, bearer, jwt, deviceAuthorization, mcp } from "better-auth/plugins";
 import { apiKey } from "@better-auth/api-key";
 
+import { agentVillage } from "./agent-village.plugin";
 import { bonfires } from "./bonfires.plugin";
 import { edgeCity } from "./edge-city.plugin";
 import { BOUND_LINK_PARAM, bindLinkToBrowser, browserKeyHashFrom, mayRedeemLink, otherBrowserRedirect } from "./magic-link-browser";
@@ -90,6 +91,8 @@ export interface AuthDeps {
   onEdgeCitySignIn?: (userId: string) => Promise<void>;
   /** Runs after every successful Bonfires sign-in (e.g. network auto-join). */
   onBonfiresSignIn?: (userId: string) => Promise<void>;
+  /** Runs after every successful Agent Village sign-in with the collectives the token lists. */
+  onAgentVillageSignIn?: (userId: string, collectiveIds: string[]) => Promise<void>;
 }
 
 /**
@@ -101,7 +104,7 @@ export interface AuthDeps {
  * REVIEWER_EMAIL — everyone else uses magic link or social OAuth.
  */
 export function createAuth(deps: AuthDeps) {
-  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn } = deps;
+  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn, onAgentVillageSignIn } = deps;
 
   return betterAuth({
     baseURL: API_URL,
@@ -285,6 +288,16 @@ export function createAuth(deps: AuthDeps) {
               jwksUrl: process.env.BONFIRES_JWKS_URL,
               audience: API_URL,
               onSignIn: onBonfiresSignIn,
+            }),
+          ]
+        : []),
+      ...(process.env.AGENT_VILLAGE_ISSUER
+        ? [
+            agentVillage({
+              issuer: process.env.AGENT_VILLAGE_ISSUER,
+              jwksUrl: process.env.AGENT_VILLAGE_JWKS_URL,
+              audience: API_URL,
+              onSignIn: onAgentVillageSignIn,
             }),
           ]
         : []),
