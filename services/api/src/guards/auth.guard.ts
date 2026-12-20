@@ -1,5 +1,6 @@
 import { jwtVerify, createRemoteJWKSet } from 'jose';
 
+import { noteActivity } from '../adapters/dormancy.database.adapter';
 import { API_URL, JWT_AUDIENCE } from '../lib/betterauth/betterauth';
 import { log } from '../lib/log';
 import { getRequestAuthContext, recordRequestAuthContext } from '../lib/request-auth-context';
@@ -57,6 +58,7 @@ const resolveSessionUser = async (req: Request): Promise<AuthenticatedUser> => {
     try {
       const { payload } = await jwtVerify(token, JWKS, { issuer: API_URL, audience: JWT_AUDIENCE });
       recordRequestAuthContext(req, { kind: 'session' });
+      noteActivity(payload.id as string);
       return {
         id: payload.id as string,
         email: (payload.email as string) ?? null,
@@ -75,6 +77,7 @@ const resolveSessionUser = async (req: Request): Promise<AuthenticatedUser> => {
     throw new Error('Invalid or expired access token');
   }
   recordRequestAuthContext(req, { kind: 'session' });
+  noteActivity(session.user.id);
   return {
     id: session.user.id,
     email: session.user.email ?? null,

@@ -33,6 +33,9 @@ import { log } from './log';
  * introduction they opened, in which they hold no seat, moved or heard back.
  * They carry the phase (and the note) only, never the turns or which side.
  *
+ * `owner.returned` is the agent's: its owner was quiet (see dormancy) and just
+ * did something, so their intents are worth a pass now. It carries nothing.
+ *
  * `message` is the exception to the pointer shape: it is human-addressed and
  * carries its text inline, so a desktop toast needs no follow-up read.
  */
@@ -57,6 +60,7 @@ export type UserEventType =
   | 'network.intent_added'
   | 'network.steward_message'
   | 'user.deleted'
+  | 'owner.returned'
   | 'message';
 
 /**

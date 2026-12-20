@@ -15,6 +15,7 @@ import { closeInitiation, createBudgetPlanner, encodeActions, expireUnanswered, 
 
 import { AgentDatabaseAdapter } from '../../adapters/agent.database.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
+import { isDormant } from '../../adapters/dormancy.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../../adapters/question-groups.database.adapter';
 import { createRedisClient, getRedisClient } from '../../adapters/cache.adapter';
 import { budgetEnabled } from '../../services/agent-budget.service';
@@ -25,6 +26,7 @@ import { ackPendingUserEvents, ackUserEvent, ensureUserEventGroup, readUserEvent
 
 import { HostedIndex } from './hosted.index';
 import { HostedSession } from './hosted.session';
+import { networkedIntentIds } from './morning.store';
 
 const logger = log.agent.from('IntentAgent');
 
@@ -309,6 +311,9 @@ export class IntentAgent {
       case 'intent.created':
         if (intentId) this.session.run(this.session.wake(userId, intentId));
         break;
+      case 'owner.returned':
+        this.session.run(this.welcomeBack(userId));
+        break;
       case 'intent.lifecycle':
         // A resumed intent is worth a think pass; pausing and removing are not.
         if (intentId && status === 'active') this.session.run(this.session.wake(userId, intentId));
@@ -339,9 +344,30 @@ export class IntentAgent {
     logger.verbose('note' in result ? 'Reported to introducer' : 'No report to introducer', { userId, opportunityId, ...('skipped' in result ? { reason: result.skipped } : {}) });
   }
 
-  /** @param userId - The owner in question. @returns Whether Index still holds their seat. */
+  /**
+   * @param userId - The owner in question.
+   * @returns Whether Index still holds their seat and should work it: no
+   * external negotiator is selected, and the owner is not quiet (dormancy).
+   */
   private async holdsSeat(userId: string): Promise<boolean> {
-    return this.running && await this.registry.getSelectedNegotiator(userId) === null;
+    return this.running && await this.registry.getSelectedNegotiator(userId) === null && !await isDormant(userId);
+  }
+
+  /**
+   * A quiet owner just acted: give every intent they are sharing a pass now,
+   * so the people they come back to are found this visit, not next morning,
+   * then take up whatever their open negotiations still owe.
+   *
+   * @param userId - The owner who came back.
+   */
+  private async welcomeBack(userId: string): Promise<void> {
+    if (!await this.holdsSeat(userId)) return;
+    const networks = await networkedIntentIds(userId);
+    const intents = (await new HostedIndex(userId).listIntents())
+      .filter((item) => item.status === 'active' && !item.isPrivate && networks.has(item.id));
+    logger.info('Owner is back; waking their intents', { userId, intents: intents.length });
+    for (const item of intents) this.session.run(this.session.wake(userId, item.id));
+    await this.recover(userId);
   }
 
   /**

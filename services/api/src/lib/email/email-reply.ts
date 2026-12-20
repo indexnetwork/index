@@ -78,6 +78,10 @@ export class EmailReplyService {
 
     const text = replyText(email).slice(0, MAX_TURN_TEXT).trim();
     if (!text) return 'empty';
+    // A real reply from the account's own address is the member acting.
+    if (process.env.NODE_ENV !== 'test') {
+      void import('../../adapters/dormancy.database.adapter').then(({ noteActivity }) => noteActivity(user.id)).catch(() => undefined);
+    }
 
     const hourKey = `email-reply:count:${user.id}:${Math.floor(Date.now() / 3_600_000)}`;
     const count = await redis.incr(hourKey);

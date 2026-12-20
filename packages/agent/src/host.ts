@@ -27,6 +27,11 @@ function budgetRefused(error: unknown): boolean {
   return status === 402 || (error instanceof Error && error.message.includes("budget_exhausted"));
 }
 
+/** @returns Whether Index refused a turn because its owner is away: the seat waits for them. */
+function ownerAway(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("owner_dormant");
+}
+
 /** What every run needs beyond Index: a model, a clock, a way to be cancelled, and somewhere to report. */
 export interface Runtime {
   model: Model;
@@ -743,6 +748,7 @@ export async function runNegotiate(
     } catch (error) {
       // The cap is Index's to enforce; an accept it refused waits for the budget like a deferred one.
       if (budgetRefused(error)) return { held: "Index refused the accept: the monthly budget cannot cover it." };
+      if (ownerAway(error)) return { held: "Index is holding this seat until its owner is back." };
       throw error;
     }
     return result;
