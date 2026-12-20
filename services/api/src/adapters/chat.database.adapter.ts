@@ -1,4 +1,4 @@
-import { COLLECTIVE_ID_KEY, isCollectiveNetworkSql, linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, ne, networkJoinRequests, networkMembers, networks, not, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
+import { linkMemberIntents, upsertIntentNetworkAssignment, schema, negotiations, negotiationTurns, opportunities, ActiveIntentRow, ArchiveResultShape, CreateIntentInput, CreateOpportunityInput, CreatedIntentRow, Id, NetworkMembershipRow, OnboardingState, OpportunityRow, UpdateIntentInput, UserIdentity, activeIntentLifecycleWhere, activeOwnIntentsWhere, and, buildProfileFromUser, buildProfileWithIdFromUser, count, db, desc, eq, ilike, inArray, intentNetworks, intents, isNull, logger, ne, networkJoinRequests, networkMembers, networks, notInArray, or, persistProfileIdentityToUser, sql, traceAppOperation, users } from './database.shared';
 import { publishIntentsAddedToNetwork, publishStewardEvent } from '../lib/steward/steward-events';
 import { takesInviteRequests } from '../lib/index-early';
 
@@ -879,8 +879,6 @@ export class ChatDatabaseAdapter {
             eq(schema.networkMembers.userId, userId),
             isNull(schema.networkMembers.deletedAt),
             isNull(schema.networks.deletedAt),
-            // A collective's network takes only intents made for it by name.
-            not(isCollectiveNetworkSql(sql`${schema.networks.id}`)),
           )
         );
       return result.map((r) => ({ networkId: r.networkId }));
@@ -1790,50 +1788,6 @@ export class ChatDatabaseAdapter {
     }
 
     return { success: true, alreadyMember: result.length === 0 };
-  }
-
-  /**
-   * Agent Village sign-in: add the person to the network of each collective the
-   * token lists. Removes nothing (leaving is a separate event) and imports none
-   * of their existing intents, so what they share elsewhere stays there.
-   * Collective ids without a network on Index are ignored.
-   *
-   * @returns The networks the person was newly added to.
-   */
-  async joinCollectiveNetworks(userId: string, collectiveIds: string[]): Promise<string[]> {
-    if (collectiveIds.length === 0) return [];
-    const rows = await db
-      .select({ id: networks.id, prompt: networks.prompt })
-      .from(networks)
-      .where(and(
-        isNull(networks.deletedAt),
-        inArray(sql<string>`${networks.metadata} ->> ${COLLECTIVE_ID_KEY}`, collectiveIds),
-      ));
-    if (rows.length === 0) return [];
-
-    const inserted = await db.insert(networkMembers)
-      .values(rows.map((row) => ({
-        networkId: row.id,
-        userId,
-        permissions: ['member'],
-        prompt: row.prompt,
-        autoAssign: true,
-      })))
-      .onConflictDoNothing({ target: [networkMembers.networkId, networkMembers.userId] })
-      .returning({ networkId: networkMembers.networkId });
-    const joined = inserted.map((row) => row.networkId);
-
-    // Membership settles any outstanding join request; an existing member keeps the record of their admit.
-    await db.delete(networkJoinRequests).where(and(
-      eq(networkJoinRequests.userId, userId),
-      inArray(networkJoinRequests.networkId, rows.map((row) => row.id)),
-      joined.length > 0
-        ? or(inArray(networkJoinRequests.networkId, joined), ne(networkJoinRequests.status, 'admitted'))
-        : ne(networkJoinRequests.status, 'admitted'),
-    ));
-    // Fire-and-forget, as in addMemberToNetwork. No intents came with the join.
-    for (const networkId of joined) void publishStewardEvent(networkId, 'network.member_joined', { userId });
-    return joined;
   }
 
   async removeMemberFromNetwork(

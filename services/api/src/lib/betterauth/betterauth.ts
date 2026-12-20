@@ -91,8 +91,8 @@ export interface AuthDeps {
   onEdgeCitySignIn?: (userId: string) => Promise<void>;
   /** Runs after every successful Bonfires sign-in (e.g. network auto-join). */
   onBonfiresSignIn?: (userId: string) => Promise<void>;
-  /** Runs after every successful Agent Village sign-in with the collectives the token lists. */
-  onAgentVillageSignIn?: (userId: string, collectiveIds: string[]) => Promise<void>;
+  /** Runs after every successful Agent Village sign-in (e.g. network auto-join). */
+  onAgentVillageSignIn?: (userId: string) => Promise<void>;
 }
 
 /**

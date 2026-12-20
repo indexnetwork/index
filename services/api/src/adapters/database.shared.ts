@@ -4,7 +4,6 @@
  * No dependency on lib/protocol. Imported by every database/*.adapter.ts file.
  */
 import { eq, and, or, isNull, isNotNull, sql, count, desc, gt, gte, lt, lte, ne, inArray, ilike, notInArray, asc, not } from 'drizzle-orm/sql';
-import type { SQL } from 'drizzle-orm';
 import * as schema from '../schemas/database.schema';
 import db from '../lib/drizzle/drizzle';
 import { traceAppOperation } from '../lib/sentry-performance';
@@ -249,19 +248,6 @@ export function activeOwnIntentsWhere(userId: string) {
 type DbExecutor = Pick<typeof db, 'execute'>;
 
 /**
- * `networks.metadata` key naming the Agent Village collective a network stands
- * for. Such a network holds only intents made for it: joining it imports none,
- * an intent made without naming a network does not land in it, and an intent
- * made in it is not imported into networks the person joins later.
- */
-export const COLLECTIVE_ID_KEY = 'agentVillageCollectiveId';
-
-/** True for a network that stands for an Agent Village collective. */
-export function isCollectiveNetworkSql(networkId: SQL) {
-  return sql`exists (select 1 from ${schema.networks} cn where cn.id = ${networkId} and cn.metadata ? ${COLLECTIVE_ID_KEY})`;
-}
-
-/**
  * Share a member's existing active intents in a network they just joined.
  * Every path that creates a membership (joining, invitation, an approved
  * network request) calls this so a new member never starts with an empty
@@ -274,12 +260,7 @@ export function isCollectiveNetworkSql(networkId: SQL) {
  * @returns The intents newly linked; a caller outside a transaction announces them to the steward.
  */
 export async function linkMemberIntents(executor: DbExecutor, networkId: string, userId: string): Promise<string[]> {
-  // An intent made in a collective stays there: it is not imported elsewhere.
-  const inCollective = sql`exists (
-    select 1 from ${schema.intentNetworks} cin
-    where cin.intent_id = ${schema.intents.id} and ${isCollectiveNetworkSql(sql`cin.network_id`)}
-  )`;
-  const eligible = and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false), not(inCollective));
+  const eligible = and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false));
   const linked = await executor.execute(sql`
     insert into ${schema.intentNetworks} (intent_id, network_id)
     select ${schema.intents.id}, ${networkId}

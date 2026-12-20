@@ -39,6 +39,7 @@ const secondaryStorage: AuthSecondaryStorage | undefined = isRedisConfigured()
 
 const edgeCityNetworkId = process.env.EDGE_CITY_NETWORK_ID;
 const bonfiresNetworkId = process.env.BONFIRES_NETWORK_ID?.trim();
+const agentVillageNetworkId = process.env.AGENT_VILLAGE_NETWORK_ID?.trim();
 const networkDb = new ChatDatabaseAdapter();
 
 export const auth = createAuth({
@@ -57,7 +58,9 @@ export const auth = createAuth({
         await networkDb.addMemberToNetwork(bonfiresNetworkId, userId, 'member');
       }
     : undefined,
-  onAgentVillageSignIn: async (userId, collectiveIds) => {
-    await networkDb.joinCollectiveNetworks(userId, collectiveIds);
-  },
+  onAgentVillageSignIn: agentVillageNetworkId
+    ? async (userId) => {
+        await networkDb.addMemberToNetwork(agentVillageNetworkId, userId, 'member');
+      }
+    : undefined,
 });
