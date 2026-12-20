@@ -33,6 +33,12 @@ export const HOSTED_AGENT_ID = SYSTEM_AGENT_IDS.negotiator;
 export const DEFAULT_MONTHLY_CENTS = 5000;
 /** How many accepts a day the agent paces toward. */
 export const DAILY_ACCEPTS = 3;
+/** Hard ceiling on one agent's accepts in a UTC day: the even share plus one exceptional. */
+export const DAILY_ACCEPT_LIMIT = DAILY_ACCEPTS + 1;
+/** Most proposals one owner may have standing at once, each awaiting the counterpart's answer. */
+export const OPEN_PROPOSALS = 5;
+/** An owner more than this many days of reviews behind is sent nothing new (mirrors the agent's INBOX_DAYS). */
+export const INBOX_DAYS = 3;
 /** The most an owner may set, so a typo cannot authorise thousands. */
 export const MAX_MONTHLY_CENTS = 100_000;
 /** How far back an intent's record reaches when the agent weighs it. */
@@ -139,6 +145,11 @@ export class AgentBudgetDatabaseAdapter {
    * @param except - The negotiation being decided now, counted by the caller itself.
    */
   private static async reservedCents(tx: Transaction, userId: string, except: string): Promise<number> {
+    return await this.openProposals(tx, userId, except) * ACCEPT_CENTS;
+  }
+
+  /** @returns How many of this owner's proposals stand unanswered, leaving out `except`. */
+  private static async openProposals(tx: Transaction, userId: string, except: string): Promise<number> {
     const rows = await tx.execute(sql`
       select count(*)::int as n from ${schema.negotiations} n
       join ${schema.opportunities} o on o.id = n.opportunity_id
@@ -146,17 +157,59 @@ export class AgentBudgetDatabaseAdapter {
         and (n.initiator_user_id = ${userId} or n.responder_user_id = ${userId})
         and (select t.seat_user_id = ${userId} and t.action = 'propose' from ${schema.negotiationTurns} t
              where t.negotiation_id = n.id order by t.turn_index desc limit 1)`);
-    return Number((rows as unknown as { n: number }[])[0]?.n ?? 0) * ACCEPT_CENTS;
+    return Number((rows as unknown as { n: number }[])[0]?.n ?? 0);
+  }
+
+  /**
+   * The owner's own inbox, never anyone else's: agreed introductions waiting
+   * on their decision, and how many they decide on a day over the last
+   * {@link DECISION_DAYS} days (at least 1).
+   */
+  private static async inbox(connection: typeof db | Transaction, userId: string, now: Date): Promise<{ waiting: number; reviewsPerDay: number }> {
+    const mine = sql`${schema.opportunities.actors} @> ${JSON.stringify([{ userId }])}::jsonb`;
+    const [{ waiting }] = await connection.select({ waiting: count() }).from(schema.opportunities).where(and(
+      eq(schema.opportunities.status, 'pending'), mine,
+      sql`not exists (select 1 from ${schema.opportunityEvents} e where e.opportunity_id = ${schema.opportunities.id} and e.actor_user_id = ${userId} and e.type = 'committed')`,
+    ));
+    const decidedSince = new Date(dayOf(now).getTime() - (DECISION_DAYS - 1) * DAY_MS);
+    const [{ decided }] = await connection.select({ decided: count() }).from(schema.opportunityEvents)
+      .innerJoin(schema.opportunities, eq(schema.opportunities.id, schema.opportunityEvents.opportunityId))
+      .where(and(gte(schema.opportunityEvents.at, decidedSince), mine, or(
+        and(eq(schema.opportunityEvents.type, 'committed'), eq(schema.opportunityEvents.actorUserId, userId)),
+        // A decline carries no actor; one after the pair was agreed is a human passing on an introduction, not a negotiation ending.
+        and(eq(schema.opportunityEvents.type, 'declined'), sql`exists (select 1 from ${schema.opportunityEvents} a where a.opportunity_id = ${schema.opportunities.id} and a.type = 'agreed')`),
+      )));
+    return { waiting, reviewsPerDay: Math.max(1, decided / DECISION_DAYS) };
+  }
+
+  /** @returns Whether the owner is more than {@link INBOX_DAYS} days of reviews behind. */
+  private static async inboxFull(tx: Transaction, userId: string, now: Date): Promise<boolean> {
+    const { waiting, reviewsPerDay } = await this.inbox(tx, userId, now);
+    return waiting > INBOX_DAYS * reviewsPerDay;
+  }
+
+  /** @returns How many accepts this budget paid for since the start of today (UTC). */
+  private static async acceptsToday(tx: Transaction, userId: string, agentId: string, now: Date): Promise<number> {
+    const [{ n }] = await tx.select({ n: count() }).from(schema.agentSpend)
+      .where(and(eq(schema.agentSpend.userId, userId), eq(schema.agentSpend.agentId, agentId), gte(schema.agentSpend.createdAt, dayOf(now))));
+    return n;
   }
 
   /**
    * Whether this owner's agent may put a proposal on the table: one it might
    * have to pay for if the counterpart accepts. Refused, only the proposer
    * learns it — nothing about the counterpart is read.
+   *
+   * Held here, not only in the agent, so no path skips it (discovery's
+   * opening proposals, external negotiators): at most {@link OPEN_PROPOSALS}
+   * standing at once, none while the owner's own inbox is full, and never
+   * past the monthly cap.
    */
   static async canPropose(tx: Transaction, userId: string, agentId: string, opportunityId: string, now = clock()): Promise<boolean> {
     if (!await this.pays(tx, userId)) return true;
     await this.lock(tx, userId, agentId);
+    if (await this.openProposals(tx, userId, opportunityId) >= OPEN_PROPOSALS) return false;
+    if (await this.inboxFull(tx, userId, now)) return false;
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
     return committed + ACCEPT_CENTS <= monthlyCents;
@@ -193,11 +246,14 @@ export class AgentBudgetDatabaseAdapter {
    * @param opportunityId - The opportunity it settled.
    * @param intentId - The intent that seat stood on, if any.
    * @param now - The clock.
-   * @returns Whether the charge fit under the monthly cap. When it did not, nothing was written and the caller must refuse the accept.
+   * @returns Whether the charge fit: under {@link DAILY_ACCEPT_LIMIT} today, the owner's own inbox not full, and under the monthly cap. When it did not, nothing was written and the caller must refuse the accept.
    */
   static async chargeAccept(tx: Transaction, userId: string, agentId: string, opportunityId: string, intentId: string | null, now = clock()): Promise<boolean> {
     if (!await this.pays(tx, userId)) return true;
     await this.lock(tx, userId, agentId);
+    // The owner's own day and inbox only; nothing about the proposer is read, so a refusal tells the counterpart nothing.
+    if (await this.acceptsToday(tx, userId, agentId, now) >= DAILY_ACCEPT_LIMIT) return false;
+    if (await this.inboxFull(tx, userId, now)) return false;
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
     if (committed + ACCEPT_CENTS > monthlyCents) return false;
@@ -217,19 +273,7 @@ export class AgentBudgetDatabaseAdapter {
     const today = dayOf(now);
     const since = new Date(Math.min(start.getTime(), today.getTime() - (RECORD_DAYS - 1) * DAY_MS));
     const monthlyCents = await this.monthlyCents(db, userId, agentId);
-    const mine = sql`${schema.opportunities.actors} @> ${JSON.stringify([{ userId }])}::jsonb`;
-    const [{ waiting }] = await db.select({ waiting: count() }).from(schema.opportunities).where(and(
-      eq(schema.opportunities.status, 'pending'), mine,
-      sql`not exists (select 1 from ${schema.opportunityEvents} e where e.opportunity_id = ${schema.opportunities.id} and e.actor_user_id = ${userId} and e.type = 'committed')`,
-    ));
-    const decidedSince = new Date(today.getTime() - (DECISION_DAYS - 1) * DAY_MS);
-    const [{ decided }] = await db.select({ decided: count() }).from(schema.opportunityEvents)
-      .innerJoin(schema.opportunities, eq(schema.opportunities.id, schema.opportunityEvents.opportunityId))
-      .where(and(gte(schema.opportunityEvents.at, decidedSince), mine, or(
-        and(eq(schema.opportunityEvents.type, 'committed'), eq(schema.opportunityEvents.actorUserId, userId)),
-        // A decline carries no actor; one after the pair was agreed is a human passing on an introduction, not a negotiation ending.
-        and(eq(schema.opportunityEvents.type, 'declined'), sql`exists (select 1 from ${schema.opportunityEvents} a where a.opportunity_id = ${schema.opportunities.id} and a.type = 'agreed')`),
-      )));
+    const { waiting, reviewsPerDay } = await this.inbox(db, userId, now);
     const [{ activeIntents }] = await db.select({ activeIntents: count() }).from(schema.intents).where(and(
       eq(schema.intents.userId, userId), isNull(schema.intents.archivedAt), eq(schema.intents.isPrivate, false), activeIntentLifecycleWhere(),
     ));
@@ -278,7 +322,7 @@ export class AgentBudgetDatabaseAdapter {
       acceptsToday,
       activeIntents,
       waiting,
-      reviewsPerDay: Math.max(1, decided / DECISION_DAYS),
+      reviewsPerDay,
       intents: [...intents.values()],
     };
   }

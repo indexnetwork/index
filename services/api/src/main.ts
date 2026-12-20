@@ -9,7 +9,6 @@ import { ScrapeController } from './controllers/scrape.controller';
 import { S3StorageAdapter } from './adapters/storage.adapter';
 import { NetworkController } from './controllers/network.controller';
 import { NetworkRequestController } from './controllers/network-request.controller';
-import { FunnelController } from './controllers/funnel.controller';
 import { IntentController } from './controllers/intent.controller';
 import { OpportunityController } from './controllers/opportunity.controller';
 import { AgentBudgetController } from './controllers/agent-budget.controller';
@@ -120,7 +119,6 @@ controllerInstances.set(StewardController, new StewardController());
 controllerInstances.set(DebugController, new DebugController());
 controllerInstances.set(DocsController, new DocsController());
 controllerInstances.set(ScrapeController, new ScrapeController());
-controllerInstances.set(FunnelController, new FunnelController());
 
 logger.info('Routes registered', { prefix: GLOBAL_PREFIX });
 
