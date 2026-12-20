@@ -220,14 +220,16 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
     });
   };
 
+  // Not on Index and nobody introducing them: "invite" is the yes, and it opens the invite.
+  const invites = (person: Person) => person.notOnIndex && !person.entries[0].item.introducer;
   const act = (person: Person, action: Decision) => {
     decide(person.key, action);
     // Someone introduced, not set up yet: the review comes first, once the accept is in.
     const review = action === "accepted" && person.userId && !person.notOnIndex
       ? reviewAfterYes(user, { id: person.userId, name: person.name }, person.entries.find((e) => e.item.introducer)?.item.introducer?.name)
       : null;
-    // Accepting opens the chat at once; the accept itself finishes behind it.
-    const chatting = !review && action === "accepted" && !!person.userId && !person.notOnIndex;
+    // Accepting opens the chat at once (for someone not on Index, the invite); the accept itself finishes behind it.
+    const chatting = !review && action === "accepted" && ((!!person.userId && !person.notOnIndex) || invites(person));
     if (chatting) openChat(person);
     // A decision applies to every intent where they are waiting on you.
     const pending = person.entries.filter((e) => e.stage === "awaiting" && !opportunityActionLoading[e.item.opportunityId]);
@@ -248,7 +250,7 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
       const next = rest.find((p) => waitingRows.findIndex((row) => row.person.key === p.key) > at) ?? rest[0];
       if (next) openMatch(next); else setLog(null);
     }
-    later(`passed on ${person.name.split(" ")[0]}`, send, () => decide(person.key, null));
+    later(`${invites(person) ? "skipped" : "passed on"} ${person.name.split(" ")[0]}`, send, () => decide(person.key, null));
   };
 
   // Straight from creating intents: "in progress" is open from the start and loading, so the
@@ -414,19 +416,16 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
                     <b>{person.name}</b>
                     {person.notOnIndex && <span className="sv-via"> · not on index</span>}
                     {canChat && <button type="button" className="sv-open" onClick={() => openChat(person)}>open chat ›</button>}
+                    {decision === "accepted" && invites(person) && <button type="button" className="sv-open" onClick={() => openChat(person)}>invite ›</button>}
                   </div>
                   {blurb && <div className="sv-blurb">{blurb}</div>}
                   {!decision ? (
                     <div className="sv-actions">
-                      <button type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act(person, "accepted")}>accept</button>
-                      <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act(person, "rejected")}>pass</button>
+                      <button type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act(person, "accepted")}>{invites(person) ? "invite" : "accept"}</button>
+                      <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act(person, "rejected")}>{invites(person) ? "skip" : "pass"}</button>
                     </div>
-                  ) : decision === "accepted" && person.notOnIndex && lead.item.introducer ? (
+                  ) : decision === "accepted" && person.notOnIndex && lead.item.introducer && (
                     <IntroEmailed name={person.name} />
-                  ) : decision === "accepted" && person.notOnIndex && (
-                    <div className="sv-actions">
-                      <button type="button" className="sv-btn" onClick={() => navigate(lead.intentId.startsWith("opportunity:") ? `/u/${person.userId}` : `/i/${lead.intentId}`)}>send invite</button>
-                    </div>
                   )}
                 </div>
               </div>

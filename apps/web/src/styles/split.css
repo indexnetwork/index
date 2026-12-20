@@ -712,3 +712,13 @@ a.sv-soc:hover { background: var(--sv-sel); }
   .ih-phone > .ih-agentwin { position: fixed; top: 0; left: 0; right: 0; z-index: 40; width: auto; height: var(--vv-h, 100dvh); border: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   .ih-phone .sv-toast { bottom: calc(72px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); }
 }
+
+/* someone not on Index: the chat tab is the invite, its message in the warm well and the ways to send it as the foot */
+.sv-invite { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sv-invite .sv-well { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.sv-invite .sv-inv-note { margin: 0; color: var(--sv-ink2); font-size: 13px; line-height: 1.45; }
+.sv-invite textarea { flex: 1; min-height: 160px; resize: none; padding: 10px 12px; background: var(--sv-paper); border: 1px solid var(--sv-well-line); border-radius: 3px; font: 400 13.5px/1.5 var(--sv-sans); color: var(--sv-ink); outline: none; }
+.sv-invite textarea:focus { border-color: var(--sv-edge); }
+.sv-invite .sv-wellbar { flex-wrap: wrap; }
+.sv-invite .sv-btn { display: inline-flex; align-items: center; gap: 6px; }
+.sv-invite .sv-btn svg { width: 12px; height: 12px; }
