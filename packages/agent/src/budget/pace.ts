@@ -54,6 +54,20 @@ export function inboxFull(budget: AgentBudget): string | null {
 }
 
 /**
+ * Index lets only so many of an owner's proposals stand at once. A proposal
+ * past that is refused, so a negotiator about to make one waits for a slot
+ * rather than spending a model run on a turn that cannot land.
+ *
+ * @param budget - The owner's budget as Index reports it.
+ * @returns Why the proposal waits, or null when a slot is free.
+ */
+export function proposalsFull(budget: AgentBudget): string | null {
+  if (!budget.enabled || budget.openProposals === undefined || budget.openProposalLimit === undefined) return null;
+  if (budget.openProposals < budget.openProposalLimit) return null;
+  return `${budget.openProposals} proposals are already waiting on counterparts; this one goes out when one of them answers.`;
+}
+
+/**
  * @param budget - The owner's budget as Index reports it.
  * @param intentId - The intent this accept stands on.
  * @param now - The clock.

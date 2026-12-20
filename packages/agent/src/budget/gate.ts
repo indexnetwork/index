@@ -7,7 +7,7 @@ import type { NegotiateHook } from "../host.ts";
 import type { Model } from "../model.ts";
 import type { NegotiateInput, NegotiateResult, NegotiationAction } from "../types.ts";
 
-import { FLOOR, inboxFull, pace, verdictFor, type Pace, type Verdict } from "./pace.ts";
+import { FLOOR, inboxFull, pace, proposalsFull, verdictFor, type Pace, type Verdict } from "./pace.ts";
 
 // Mastra reports usage to PostHog unless told not to, and reads it at send
 // time. Index decides what leaves its servers, so it is off unless the host set it.
@@ -191,15 +191,39 @@ export function isPaidTurn(_input: NegotiateInput, action: string): boolean {
 /**
  * A proposal, if accepted, lands one more introduction on its owner. While
  * their own inbox is full it waits, so a flooded owner's agent stops
- * refilling it. A budget that cannot be read never holds a turn.
+ * refilling it. It also waits while the owner already has as many proposals
+ * standing as Index allows: Index would refuse it. A budget that cannot be
+ * read never holds a turn.
  *
  * @returns The hold, or null when the turn goes ahead.
  */
 async function heldProposal(input: NegotiateInput, result: NegotiateResult | { held: string }, options: BudgetGateOptions): Promise<{ held: string } | null> {
   if (!("turn" in result) || result.turn.action !== "propose") return null;
   const budget = await options.readBudget(input.user.id).catch(() => null);
-  const full = budget ? inboxFull(budget) : null;
+  const full = budget ? inboxFull(budget) ?? proposalsFull(budget) : null;
   return full ? { held: full } : null;
+}
+
+/**
+ * An opening turn is always a proposal, so when no proposal could land now
+ * the negotiator is not run at all: the opening waits for a slot, and the
+ * host runs it again once a counterpart answers one of the standing ones.
+ *
+ * @returns The hold, or null when the negotiator should run.
+ */
+async function heldOpening(input: NegotiateInput, options: BudgetGateOptions, inFlight = 0): Promise<{ held: string } | null> {
+  if (!isOpening(input)) return null;
+  const budget = await options.readBudget(input.user.id).catch(() => null);
+  if (!budget) return null;
+  const counted = budget.openProposals === undefined ? budget : { ...budget, openProposals: budget.openProposals + inFlight };
+  const full = inboxFull(budget) ?? proposalsFull(counted);
+  return full ? { held: full } : null;
+}
+
+/** @returns Whether this run would take the negotiation's first turn, which is always a proposal. */
+function isOpening(input: NegotiateInput): boolean {
+  const { opportunity } = input;
+  return (opportunity.turns?.length ?? opportunity.turnCount ?? 0) === 0 && (opportunity.actions ?? ["propose"]).includes("propose");
 }
 
 /** @returns The decline that passes on a pair not worth paying for. It names no budget: the counterpart's agent reads it. */
@@ -220,6 +244,8 @@ export function createBudgetGate(options: BudgetGateOptions, inner?: NegotiateHo
   const decide = createSpendGate(options);
   const log = options.log ?? (() => {});
   return async (input, next) => {
+    const waiting = await heldOpening(input, options);
+    if (waiting) return waiting;
     const result = inner ? await inner(input, next) : await next();
     const full = await heldProposal(input, result, options);
     if (full) return full;
@@ -287,9 +313,28 @@ export function createBudgetPlanner(options: BudgetGateOptions, inner?: Negotiat
   const now = options.now ?? (() => new Date());
   const log = options.log ?? (() => {});
   const queues = new Map<string, Map<string, Queued>>();
+  /** Openings each owner's negotiators are writing now: proposals about to stand, which Index does not count yet. */
+  const opening = new Map<string, number>();
 
   const hook: NegotiateHook = async (input, next) => {
-    const result = inner ? await inner(input, next) : await next();
+    const owner = input.user.id;
+    // Counted before the budget is read, so openings started together each see the others.
+    const counted = isOpening(input);
+    const others = opening.get(owner) ?? 0;
+    if (counted) opening.set(owner, others + 1);
+    const release = () => {
+      if (!counted) return;
+      const left = (opening.get(owner) ?? 1) - 1;
+      if (left > 0) opening.set(owner, left); else opening.delete(owner);
+    };
+    let result: NegotiateResult | { held: string };
+    try {
+      const waiting = await heldOpening(input, options, others);
+      if (waiting) return waiting;
+      result = inner ? await inner(input, next) : await next();
+    } finally {
+      release();
+    }
     const full = await heldProposal(input, result, options);
     if (full) return full;
     if (!("turn" in result) || !isPaidTurn(input, result.turn.action)) return result;

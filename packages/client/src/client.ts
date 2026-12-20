@@ -273,6 +273,10 @@ export interface AgentBudget {
   waiting?: number;
   /** How many introductions this owner decides on a day, from their last 21 days; at least 1. */
   reviewsPerDay?: number;
+  /** The owner's proposals standing now, each awaiting the counterpart's answer. */
+  openProposals?: number;
+  /** The most proposals Index lets stand at once; a proposal past it is refused. */
+  openProposalLimit?: number;
   intents: IntentSpend[];
 }
 

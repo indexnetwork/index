@@ -11,7 +11,7 @@ import { negotiationScope, opportunityFromScope } from '@indexnetwork/client';
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { closeInitiation, createBudgetPlanner, encodeActions, expireUnanswered, owedWork, runMorning, runNegotiate, runReport, runWake, type Decide, type BudgetPlanner, type Intent, type Model } from '@indexnetwork/agent';
+import { closeInitiation, createBudgetPlanner, encodeActions, expireUnanswered, inboxFull, owedWork, runMorning, runNegotiate, runReport, runWake, type Decide, type BudgetPlanner, type Intent, type Model } from '@indexnetwork/agent';
 
 import { AgentDatabaseAdapter } from '../../adapters/agent.database.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
@@ -53,6 +53,8 @@ export class IntentAgent {
   private readonly aside = new Set<string>();
   /** Owners whose owed work is being recovered, one at a time. */
   private recovery: Promise<void> = Promise.resolve();
+  /** Owners whose held openings are being matched to free proposal slots, one pass at a time. */
+  private readonly refilling = new Set<string>();
   private abort = new AbortController();
   private reader?: ReturnType<typeof createRedisClient>;
   private running = false;
@@ -290,10 +292,13 @@ export class IntentAgent {
     switch (frame.type) {
       case 'negotiation.turn':
         if (intentId && opportunityId) this.session.run(this.session.negotiate(userId, intentId, opportunityId));
+        // A counterpart answering one of this owner's proposals frees its slot.
+        this.session.run(this.refill(userId));
         break;
       case 'negotiation.settled':
         // An introduced pair's talks ended: tell whoever introduced them how it went.
         if (intentId && opportunityId) this.session.run(this.report(userId, intentId, opportunityId));
+        this.session.run(this.refill(userId));
         break;
       case 'principal.input':
         // An answer releases only the stalls its question asked about, which the
@@ -378,6 +383,52 @@ export class IntentAgent {
       steer,
       onNegotiate: (opportunityId) => this.session.run(this.session.negotiate(userId, intent.id, opportunityId)),
     });
+  }
+
+  /**
+   * Open as many held negotiations as this owner has free proposal slots.
+   * Index lets only so many proposals stand at once, so a wake that opens
+   * more people than that leaves the rest at turn zero; without this they
+   * would wait for the next morning, even after every counterpart answered.
+   *
+   * The newest intent goes first, so one the owner just wrote is what the
+   * free slots go to, and slots are shared across intents in turn.
+   *
+   * @param userId - The owner.
+   */
+  private async refill(userId: string): Promise<void> {
+    if (!this.running || !this.planner || this.refilling.has(userId)) return;
+    this.refilling.add(userId);
+    try {
+      if (!await this.holdsSeat(userId)) return;
+      const index = new HostedIndex(userId);
+      const budget = await index.getBudget();
+      if (!budget.enabled || inboxFull(budget) || budget.openProposalLimit === undefined) return;
+      const free = budget.openProposalLimit - (budget.openProposals ?? 0);
+      if (free <= 0) return;
+      const byIntent = new Map<string, { opportunityId: string; createdAt: string }[]>();
+      for (const negotiation of await index.listNegotiations()) {
+        if (negotiation.settledAt || negotiation.turnCount > 0 || negotiation.awaitingUserId !== userId) continue;
+        const intentId = negotiationScope(negotiation.intentId, negotiation.opportunityId);
+        const list = byIntent.get(intentId) ?? [];
+        list.push({ opportunityId: negotiation.opportunityId, createdAt: negotiation.createdAt });
+        byIntent.set(intentId, list);
+      }
+      const queues = [...byIntent.entries()]
+        .map(([intentId, list]) => ({ intentId, list: list.sort((a, b) => a.createdAt.localeCompare(b.createdAt)) }))
+        .sort((a, b) => b.list[b.list.length - 1].createdAt.localeCompare(a.list[a.list.length - 1].createdAt));
+      const picked: { intentId: string; opportunityId: string }[] = [];
+      while (picked.length < free && queues.some((queue) => queue.list.length)) {
+        for (const queue of queues) {
+          const next = queue.list.shift();
+          if (next && picked.length < free) picked.push({ intentId: queue.intentId, opportunityId: next.opportunityId });
+        }
+      }
+      if (picked.length) logger.verbose('Refilling proposal slots', { userId, free, opening: picked.length });
+      for (const { intentId, opportunityId } of picked) this.session.run(this.session.negotiate(userId, intentId, opportunityId));
+    } finally {
+      this.refilling.delete(userId);
+    }
   }
 
   /**
