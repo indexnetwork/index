@@ -267,6 +267,13 @@
       "when": 1797807719169,
       "tag": "0037_last_active",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797810493119,
+      "tag": "0038_intro_potential",
+      "breakpoints": true
     }
   ]
 }

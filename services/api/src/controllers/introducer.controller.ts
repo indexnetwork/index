@@ -20,6 +20,9 @@ const CONTACTS_QUERY = z.object({
 
 const PEOPLE_QUERY = z.object({ q: z.string().max(100).default('') });
 
+const INTENT_ID = z.string().min(1).max(200);
+const SUGGEST_BODY = z.object({ contactId: z.string().min(1).max(200) });
+
 const GENERATE_BODY = z.object({ kind: z.enum(['contact', 'member']), id: z.string().min(1).max(100) });
 
 const OPEN_REFUSALS = {
@@ -138,10 +141,58 @@ export class IntroducerController {
     if (!id.success) return Response.json({ error: 'Invalid id' }, { status: 400 });
     const body = OPEN_BODY.safeParse(await req.json().catch(() => null));
     if (!body.success) return Response.json({ error: 'Write an intro of up to 2000 characters' }, { status: 400 });
+    // Test mode (INTRODUCER_DRY_RUN=true, for a local API on a shared database): the intro is
+    // accepted and nothing happens. No introduction is made, no agent is woken, nobody is emailed.
+    if (process.env.INTRODUCER_DRY_RUN === 'true') {
+      logger.info('Dry run: introduction not sent', { userId: user.id, proposalId: id.data });
+      return Response.json({ ok: true, dryRun: true }, { status: 202 });
+    }
     const outcome = await introducerService.wake(user.id, id.data, body.data.context.trim());
     if (outcome.kind === 'ok') return Response.json({ ok: true }, { status: 202 });
     const refusal = OPEN_REFUSALS[outcome.kind];
     return Response.json({ error: refusal.error }, { status: refusal.status });
+  }
+
+  /**
+   * GET /introducer/help — people you can help, for Home: one row per intent
+   * a warm introduction would help, each with the contacts of yours who fit it.
+   */
+  @Get('/help')
+  @UseGuards(AuthGuard)
+  async help(_req: Request, user: AuthenticatedUser) {
+    return Response.json({ people: await introducerService.help(user.id) });
+  }
+
+  /** GET /introducer/help/contacts?q= — your contacts by name, to suggest one yourself. */
+  @Get('/help/contacts')
+  @UseGuards(AuthGuard)
+  async helpContacts(req: Request, user: AuthenticatedUser) {
+    const query = PEOPLE_QUERY.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+    if (!query.success) return Response.json({ error: 'Invalid query' }, { status: 400 });
+    return Response.json({ people: await introducerService.helpContacts(user.id, query.data.q) });
+  }
+
+  /** POST /introducer/help/:intentId/suggest — `{ contactId }`: pair one of your contacts with this intent yourself. */
+  @Post('/help/:intentId/suggest')
+  @UseGuards(AuthGuard)
+  async suggest(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const intentId = INTENT_ID.safeParse(params?.intentId);
+    const body = SUGGEST_BODY.safeParse(await req.json().catch(() => null));
+    if (!intentId.success || !body.success) return Response.json({ error: 'Invalid request' }, { status: 400 });
+    if (!await introducerService.suggest(user.id, intentId.data, body.data.contactId)) {
+      return Response.json({ error: "Can't introduce them for this" }, { status: 404 });
+    }
+    return Response.json({ ok: true });
+  }
+
+  /** POST /introducer/help/:intentId/dismiss — "skip": skip that intent's pairs. */
+  @Post('/help/:intentId/dismiss')
+  @UseGuards(AuthGuard)
+  async dismissHelp(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const intentId = INTENT_ID.safeParse(params?.intentId);
+    if (!intentId.success) return Response.json({ error: 'Invalid id' }, { status: 400 });
+    await introducerService.dismissHelp(user.id, intentId.data);
+    return Response.json({ ok: true });
   }
 
   /** GET /introducer/contacts?q=&filter=&offset= — your imported contacts, 50 at a time. */

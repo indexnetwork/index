@@ -1,0 +1,152 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+
+import type { HelpRow } from "@/services/introducer";
+
+// "undo" sends at once here.
+vi.mock("@/components/intents-home/undo", () => ({ useUndo: () => (_text: string, commit: () => unknown) => commit() }));
+vi.mock("@/contexts/NotificationContext", () => ({ useNotifications: () => ({ error: vi.fn() }) }));
+const connect = vi.fn();
+const doImport = vi.fn();
+vi.mock("@/hooks/useContactsImport", () => ({ useContactsImport: () => ({ importing: false, error: null, connect, doImport }) }));
+
+import PeopleYouCanHelp from "./PeopleYouCanHelp";
+import type { HelpState } from "./useHelpRows";
+
+const contact = (id: string, name: string) => ({ id, name, line: `${name} invests at seed`, detail: null, avatar: null, ghostUserId: null });
+const row = (intentId: string, name: string, people: string[]): HelpRow => ({
+  intentId, intentText: `${name} is raising a seed round`,
+  member: { userId: `u-${intentId}`, name, avatar: null },
+  candidates: people.map((person, at) => ({ proposalId: `${intentId}-${at}`, status: "proposed", contact: contact(`${intentId}-c${at}`, person), draft: `Meet ${person}.` })),
+});
+
+const ROWS = [
+  row("a", "Seren Sandikci", ["Maya Chen", "Daniel Okafor"]),
+  row("b", "Ashish Rao", ["Priya Nair"]),
+  row("c", "Lena Ortiz", ["Rafael Sousa"]),
+  row("d", "Jun Park", ["Omar Haddad"]),
+];
+
+const statusWith = (total: number, connected = false): NonNullable<HelpState["status"]> => ({
+  google: { linked: connected, contactsScope: connected, gmailScope: false, calendarScope: false },
+  contacts: { total, onIndex: 0, lastImportAt: null },
+});
+
+function Section({ service, rows = ROWS, status = statusWith(40, true) }: { service: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"] }) {
+  const [state, setState] = useState<HelpRow[] | null>(rows);
+  return <MemoryRouter><PeopleYouCanHelp rows={state} setRows={setState} service={service as HelpState["service"]} status={status} /></MemoryRouter>;
+}
+
+describe("people you can help", () => {
+  it("shows nothing when there is nobody to help", () => {
+    const { container } = render(<Section service={{}} rows={[]} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("offers to connect Google when you have no contacts yet, until you say skip", () => {
+    localStorage.clear();
+    render(<Section service={{}} rows={[]} status={statusWith(0)} />);
+    expect(screen.getByText("people you can help")).toBeTruthy();
+    fireEvent.click(screen.getByText("connect Google contacts ▸"));
+    expect(connect).toHaveBeenCalled();
+    fireEvent.click(screen.getByText("skip"));
+    expect(screen.queryByText("connect Google contacts ▸")).toBeNull();
+  });
+
+  it("comes back a week after skip, and stays away after the third", () => {
+    localStorage.clear();
+    const week = 7 * 24 * 60 * 60 * 1000;
+    const now = vi.spyOn(Date, "now");
+    let at = 1_000_000_000_000;
+    now.mockImplementation(() => at);
+    const shown = () => {
+      const view = render(<Section service={{}} rows={[]} status={statusWith(0)} />);
+      const there = screen.queryByText("skip");
+      if (there) fireEvent.click(there);
+      view.unmount();
+      return !!there;
+    };
+    expect(shown()).toBe(true);   // first "skip"
+    at += week - 1000;
+    expect(shown()).toBe(false);  // still resting
+    at += 2000;
+    expect(shown()).toBe(true);   // a week on: second "skip"
+    at += week + 1000;
+    expect(shown()).toBe(true);   // third "skip"
+    at += 52 * week;
+    expect(shown()).toBe(false);  // never again
+    now.mockRestore();
+  });
+
+  it("syncs in place when Google is connected but no contacts came through", () => {
+    localStorage.clear();
+    render(<Section service={{}} rows={[]} status={statusWith(0, true)} />);
+    fireEvent.click(screen.getByText("sync contacts ▸"));
+    expect(doImport).toHaveBeenCalled();
+  });
+
+  it("shows three people folded, one line each", () => {
+    render(<Section service={{}} />);
+    expect(screen.getByText("people you can help · 4")).toBeTruthy();
+    expect(screen.getAllByRole("button", { expanded: false }).filter((b) => b.className === "sv-hp-line")).toHaveLength(3);
+    expect(screen.queryByText("Jun Park")).toBeNull();
+    expect(screen.queryByText("Maya Chen")).toBeNull();
+  });
+
+  it("opens one line at a time into the people who fit", () => {
+    render(<Section service={{}} />);
+    fireEvent.click(screen.getByText("Seren Sandikci"));
+    expect(screen.getByText("Maya Chen")).toBeTruthy();
+    fireEvent.click(screen.getByText("Lena Ortiz"));
+    expect(screen.queryByText("Maya Chen")).toBeNull();
+    expect(screen.getByText("Rafael Sousa")).toBeTruthy();
+  });
+
+  it("introduces with the draft, once you send it", async () => {
+    const open = vi.fn().mockResolvedValue({ ok: true });
+    render(<Section service={{ open }} />);
+    fireEvent.click(screen.getByText("Seren Sandikci"));
+    fireEvent.click(screen.getAllByText("introduce")[0]);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("send intro"));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("a-0", "Meet Maya Chen."));
+    expect(await screen.findByText("introduced. both agents are talking it over.")).toBeTruthy();
+  });
+
+  it("drops someone on \"skip\", and the person with them once nobody is left", () => {
+    const skip = vi.fn().mockResolvedValue({ ok: true });
+    render(<Section service={{ skip }} />);
+    fireEvent.click(screen.getByText("Seren Sandikci"));
+    fireEvent.click(screen.getAllByText("skip")[1]);
+    expect(skip).toHaveBeenCalledWith("a-0");
+    expect(screen.getByText("Seren Sandikci")).toBeTruthy();
+    fireEvent.click(screen.getByText("Lena Ortiz"));
+    fireEvent.click(screen.getAllByText("skip")[1]);
+    expect(screen.queryByText("Lena Ortiz")).toBeNull();
+  });
+
+  it("adds a contact you type in yourself, with an empty intro to write", async () => {
+    const helpContacts = vi.fn().mockResolvedValue([{ kind: "contact", id: "c-nora", name: "Nora Vale", avatar: null, line: "Partner at a seed fund" }]);
+    const suggest = vi.fn().mockResolvedValue({ ok: true });
+    const withNora = [{ ...ROWS[0], candidates: [{ proposalId: "a-new", status: "proposed" as const, contact: contact("c-nora", "Nora Vale"), draft: "" }, ...ROWS[0].candidates] }, ...ROWS.slice(1)];
+    const help = vi.fn().mockResolvedValue(withNora);
+    render(<Section service={{ helpContacts, suggest, help }} />);
+    fireEvent.click(screen.getByText("Seren Sandikci"));
+    fireEvent.change(screen.getByLabelText("suggest one of your contacts for Seren"), { target: { value: "nora" } });
+    fireEvent.click(await screen.findByText("Nora Vale"));
+    await waitFor(() => expect(suggest).toHaveBeenCalledWith("a", "c-nora"));
+    expect(await screen.findByText("Nora Vale invests at seed")).toBeTruthy();
+  });
+
+  it("takes a person off on \"skip\"", () => {
+    const dismissHelp = vi.fn().mockResolvedValue({ ok: true });
+    render(<Section service={{ dismissHelp }} />);
+    fireEvent.click(screen.getByText("Seren Sandikci"));
+    fireEvent.click(screen.getByLabelText("skip Seren Sandikci"));
+    expect(dismissHelp).toHaveBeenCalledWith("a");
+    expect(screen.queryByText("Seren Sandikci")).toBeNull();
+    expect(screen.getByText("people you can help · 3")).toBeTruthy();
+  });
+});
