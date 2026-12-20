@@ -105,6 +105,18 @@ export class AgentBudgetDatabaseAdapter {
     return budget?.monthlyCents ?? DEFAULT_MONTHLY_CENTS;
   }
 
+  /**
+   * Whether this owner pays for accepts at all. A seat nobody has claimed yet
+   * (a ghost: an account whose email was never verified) has no budget: its
+   * agent's accepts go through free, and nothing is reserved or charged to it.
+   * The member on the other side still pays as usual.
+   */
+  static async pays(connection: typeof db | Transaction, userId: string): Promise<boolean> {
+    const [user] = await connection.select({ emailVerified: schema.users.emailVerified }).from(schema.users)
+      .where(eq(schema.users.id, userId)).limit(1);
+    return user?.emailVerified ?? true;
+  }
+
   /** Serialise one budget's decisions, so the sums read under it are the sums the writes land on. */
   private static async lock(tx: Transaction, userId: string, agentId: string): Promise<void> {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent_budget:${userId}:${agentId}`}))`);
@@ -143,6 +155,7 @@ export class AgentBudgetDatabaseAdapter {
    * learns it — nothing about the counterpart is read.
    */
   static async canPropose(tx: Transaction, userId: string, agentId: string, opportunityId: string, now = clock()): Promise<boolean> {
+    if (!await this.pays(tx, userId)) return true;
     await this.lock(tx, userId, agentId);
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
@@ -156,6 +169,7 @@ export class AgentBudgetDatabaseAdapter {
    * proposer's budget.
    */
   static async chargeProposer(tx: Transaction, userId: string, agentId: string, opportunityId: string, intentId: string | null, now = clock()): Promise<void> {
+    if (!await this.pays(tx, userId)) return;
     await this.lock(tx, userId, agentId);
     await tx.insert(schema.agentSpend).values({ userId, agentId, opportunityId, intentId, amountCents: ACCEPT_CENTS, createdAt: now })
       .onConflictDoNothing({ target: [schema.agentSpend.userId, schema.agentSpend.opportunityId] });
@@ -182,6 +196,7 @@ export class AgentBudgetDatabaseAdapter {
    * @returns Whether the charge fit under the monthly cap. When it did not, nothing was written and the caller must refuse the accept.
    */
   static async chargeAccept(tx: Transaction, userId: string, agentId: string, opportunityId: string, intentId: string | null, now = clock()): Promise<boolean> {
+    if (!await this.pays(tx, userId)) return true;
     await this.lock(tx, userId, agentId);
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
@@ -251,7 +266,7 @@ export class AgentBudgetDatabaseAdapter {
     }
 
     return {
-      enabled: budgetEnabled(),
+      enabled: budgetEnabled() && await this.pays(db, userId),
       agentId,
       monthlyCents,
       acceptCents: ACCEPT_CENTS,
