@@ -43,6 +43,12 @@ const questionSweep = cron.schedule('*/15 * * * *', () => {
     logger.error('Question sweep failed', { error: error instanceof Error ? error.message : String(error) });
   });
 });
+// Free proposal slots go to held openings; a slot can free with time, which no event announces.
+const refillSweep = cron.schedule('*/10 * * * *', () => {
+  void intentAgent.refillAll().catch((error: unknown) => {
+    logger.error('Refill sweep failed', { error: error instanceof Error ? error.message : String(error) });
+  });
+});
 const mcpEventDispatcher = new McpEventDispatcher();
 mcpEventDispatcher.start();
 logger.info('Hosted agents running');
@@ -52,6 +58,7 @@ const shutdown = async () => {
   morning.stop();
   spendSweep?.stop();
   questionSweep.stop();
+  refillSweep.stop();
   await mcpEventDispatcher.stop();
   await intentAgent.stop();
   await Sentry.close(2000);

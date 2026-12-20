@@ -37,6 +37,13 @@ export const DAILY_ACCEPTS = 3;
 export const DAILY_ACCEPT_LIMIT = DAILY_ACCEPTS + 1;
 /** Most proposals one owner may have standing at once, each awaiting the counterpart's answer. */
 export const OPEN_PROPOSALS = 5;
+/**
+ * A proposal left unanswered this long stops holding one of those slots. It
+ * stays open and can still be answered, but a counterpart who never answers
+ * (quiet, or an external negotiator that went silent) cannot freeze the
+ * owner's outreach for good.
+ */
+export const PROPOSAL_SLOT_HOURS = 24;
 /** An owner more than this many days of reviews behind is sent nothing new (mirrors the agent's INBOX_DAYS). */
 export const INBOX_DAYS = 3;
 /** The most an owner may set, so a typo cannot authorise thousands. */
@@ -100,7 +107,7 @@ export interface AgentBudgetStatus {
   waiting: number;
   /** How many introductions this owner decides on a day, over the last 21 days; at least 1. */
   reviewsPerDay: number;
-  /** This owner's proposals standing now, each awaiting the counterpart's answer. */
+  /** This owner's proposals holding a slot now: unanswered, and made within {@link PROPOSAL_SLOT_HOURS}. */
   openProposals: number;
   /** The most proposals Index lets stand at once ({@link OPEN_PROPOSALS}). */
   openProposalLimit: number;
@@ -152,14 +159,23 @@ export class AgentBudgetDatabaseAdapter {
     return await this.openProposals(tx, userId, except) * ACCEPT_CENTS;
   }
 
-  /** @returns How many of this owner's proposals stand unanswered, leaving out `except`. */
-  private static async openProposals(tx: typeof db | Transaction, userId: string, except: string): Promise<number> {
+  /**
+   * @param now - When given, count only the proposals that still hold a slot:
+   *   one left unanswered past {@link PROPOSAL_SLOT_HOURS} stays open but no
+   *   longer blocks the next. Without it every standing proposal counts, as
+   *   the money reserved against the cap must.
+   * @returns How many of this owner's proposals stand unanswered, leaving out `except`.
+   */
+  private static async openProposals(tx: typeof db | Transaction, userId: string, except: string, now?: Date): Promise<number> {
+    const since = now ? new Date(now.getTime() - PROPOSAL_SLOT_HOURS * 3_600_000).toISOString() : null;
     const rows = await tx.execute(sql`
       select count(*)::int as n from ${schema.negotiations} n
       join ${schema.opportunities} o on o.id = n.opportunity_id
       where n.outcome is null and o.status = 'negotiating' and n.opportunity_id <> ${except}
         and (n.initiator_user_id = ${userId} or n.responder_user_id = ${userId})
-        and (select t.seat_user_id = ${userId} and t.action = 'propose' from ${schema.negotiationTurns} t
+        and (select t.seat_user_id = ${userId} and t.action = 'propose'
+               and (${since}::timestamptz is null or t.created_at > ${since}::timestamptz)
+             from ${schema.negotiationTurns} t
              where t.negotiation_id = n.id order by t.turn_index desc limit 1)`);
     return Number((rows as unknown as { n: number }[])[0]?.n ?? 0);
   }
@@ -212,7 +228,7 @@ export class AgentBudgetDatabaseAdapter {
   static async canPropose(tx: Transaction, userId: string, agentId: string, opportunityId: string, now = clock()): Promise<boolean> {
     if (!await this.pays(tx, userId)) return true;
     await this.lock(tx, userId, agentId);
-    if (await this.openProposals(tx, userId, opportunityId) >= OPEN_PROPOSALS) return false;
+    if (await this.openProposals(tx, userId, opportunityId, now) >= OPEN_PROPOSALS) return false;
     if (await this.inboxFull(tx, userId, now)) return false;
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
@@ -278,7 +294,7 @@ export class AgentBudgetDatabaseAdapter {
     const since = new Date(Math.min(start.getTime(), today.getTime() - (RECORD_DAYS - 1) * DAY_MS));
     const monthlyCents = await this.monthlyCents(db, userId, agentId);
     const { waiting, reviewsPerDay } = await this.inbox(db, userId, now);
-    const openProposals = await this.openProposals(db, userId, '');
+    const openProposals = await this.openProposals(db, userId, '', now);
     const [{ activeIntents }] = await db.select({ activeIntents: count() }).from(schema.intents).where(and(
       eq(schema.intents.userId, userId), isNull(schema.intents.archivedAt), eq(schema.intents.isPrivate, false), activeIntentLifecycleWhere(),
     ));

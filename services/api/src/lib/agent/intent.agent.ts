@@ -15,6 +15,7 @@ import { closeInitiation, createBudgetPlanner, encodeActions, expireUnanswered, 
 
 import { AgentDatabaseAdapter } from '../../adapters/agent.database.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
+import { listOwnersWithHeldOpenings } from '../../adapters/negotiation.database.adapter';
 import { isDormant } from '../../adapters/dormancy.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../../adapters/question-groups.database.adapter';
 import { createRedisClient, getRedisClient } from '../../adapters/cache.adapter';
@@ -38,6 +39,8 @@ const WAKE_BLOCK_MS = 2000;
 const QUESTION_TTL_HOURS = 72;
 /** Shorter than the sweep interval, so one replica takes each sweep and a dead one does not hold the next. */
 const QUESTION_SWEEP_LOCK_SEC = 600;
+/** Shorter than the refill interval, so one replica takes each sweep and a dead one does not hold the next. */
+const REFILL_SWEEP_LOCK_SEC = 540;
 /** Each released negotiation is a model run, so a backlog drains over several sweeps. */
 const QUESTION_SWEEP_INTENTS = 20;
 /** One frame as this host reads it; every other field is somebody else's business. */
@@ -198,6 +201,27 @@ export class IntentAgent {
         logger.error('Question expiry failed', { userId, intentId, error: error instanceof Error ? error.message : String(error) });
       }
     }
+  }
+
+  /**
+   * Give every owner's free proposal slots to the openings their agent held.
+   * Slots free on events (a counterpart answers) and also with time (a
+   * proposal left unanswered stops holding one), and nothing fires an event
+   * for the second, so this runs on a timer. One replica takes each sweep.
+   */
+  async refillAll(): Promise<void> {
+    if (!this.running || !this.planner) return;
+    if (await getRedisClient().set('hosted:refill-sweep', '1', 'EX', REFILL_SWEEP_LOCK_SEC, 'NX') !== 'OK') return;
+    const owners = await listOwnersWithHeldOpenings();
+    for (const userId of owners) {
+      if (!this.running) return;
+      try {
+        await this.refill(userId);
+      } catch (error) {
+        logger.error('Refill failed', { userId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    logger.info('Refill sweep done', { owners: owners.length });
   }
 
   /** Stop answering, cancel the runs in flight, and drop the reader. */
@@ -450,7 +474,7 @@ export class IntentAgent {
           if (next && picked.length < free) picked.push({ intentId: queue.intentId, opportunityId: next.opportunityId });
         }
       }
-      if (picked.length) logger.verbose('Refilling proposal slots', { userId, free, opening: picked.length });
+      if (picked.length) logger.info('Refilling proposal slots', { userId, free, opening: picked.length });
       for (const { intentId, opportunityId } of picked) this.session.run(this.session.negotiate(userId, intentId, opportunityId));
     } finally {
       this.refilling.delete(userId);
