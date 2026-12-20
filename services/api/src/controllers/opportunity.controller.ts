@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isSignedAction } from '../lib/app-link';
 import { isBotUserAgent } from '../lib/bot-agent';
 import { opportunityService } from '../services/opportunity.service';
+import { recordActivity } from '../services/dormancy.service';
 import { introducerService } from '../services/introducer.service';
 import { intentService } from '../services/intent.service';
 import { userService } from '../services/user.service';
@@ -49,6 +50,7 @@ const REJECTION_RESPONSES: Record<SubmitTurnRejection, { status: number; error: 
   invalid_turn: { status: 400, error: 'Invalid negotiation action or message' },
   raced: { status: 409, error: 'The other seat moved first; re-read the negotiation' },
   budget_exhausted: { status: 402, error: "Your agent's budget cannot cover this turn now: the month, today, its open proposals or your inbox is full" },
+  owner_dormant: { status: 409, error: 'Index holds this seat while its owner is away; it resumes when they are back' },
 };
 
 /** How each refusal to resume reads on the wire. */
@@ -159,6 +161,8 @@ export class OpportunityController {
     if (!isSignedAction(id, viewer, action, sig)) {
       return Response.json({ error: 'Invalid link' }, { status: 403 });
     }
+    // A yes or no from the email is the member themselves, signed in or not.
+    recordActivity(viewer);
 
     const opportunity = await opportunityService.getStoredOpportunity(id);
     const userId = opportunity?.actors.find((entry) => entry.userId !== viewer)?.userId;

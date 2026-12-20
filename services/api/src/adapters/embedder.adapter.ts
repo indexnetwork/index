@@ -9,6 +9,7 @@ import { OPENROUTER_EMBEDDING_BASE_URL, OPENROUTER_EMBEDDING_DIMENSIONS, OPENROU
 import { embeddingConfigurationFingerprint } from '../lib/embedding/embedding.identity';
 import { traceAppOperation } from '../lib/sentry-performance';
 import { canonicalEmailSql } from '../lib/canonical-email';
+import { notDormantSql } from './dormancy.database.adapter';
 import * as schema from '../schemas/database.schema';
 // ─────────────────────────────────────────────────────────────────────────────
 // Local types (structurally aligned with lib/protocol/interfaces/embedder.interface)
@@ -187,7 +188,7 @@ export class EmbedderAdapter {
     throw new Error(`Unknown collection: ${collection}`);
   }
 
-  /** Search member intent embeddings, including unclaimed ghosts, with current lifecycle, broadcast and membership eligibility. */
+  /** Search member intent embeddings, including unclaimed ghosts, with current lifecycle, broadcast and membership eligibility. Quiet members are left out (see dormancy). */
   async searchIntentCandidates(embedding: number[], options: IntentSearchOptions): Promise<IntentCandidate[]> {
     options.signal?.throwIfAborted();
     return traceAppOperation({
@@ -228,6 +229,8 @@ export class EmbedderAdapter {
       isNull(intents.archivedAt),
       or(isNull(intents.status), eq(intents.status, 'active')),
       isNull(schema.users.deletedAt),
+      // A quiet member is matched with nobody until they act again.
+      notDormantSql(),
       isNull(schema.networkMembers.deletedAt),
       isNull(schema.networks.deletedAt),
       isNotNull(intents.embedding),

@@ -4,6 +4,7 @@ import { parseReceivedEvent } from '../lib/email/inbound-email';
 import { parseResendEvent, verifyResendWebhook } from '../lib/email/resend-webhook';
 import { Controller, Post } from '../lib/router/router.decorators';
 import { emailEventService } from '../services/email-event.service';
+import { recordEmailClick } from '../services/dormancy.service';
 
 const logger = log.controller.from('resend-webhook');
 
@@ -51,6 +52,8 @@ export class ResendWebhookController {
 
     try {
       await emailEventService.record(messageId, event);
+      // A click well after delivery is the member acting; opens never are.
+      if (event.type === 'clicked' && event.userId) await recordEmailClick(event.userId, event.emailId, event.occurredAt);
     } catch (error) {
       logger.error('Failed to store email event', {
         type: event.type,

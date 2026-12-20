@@ -121,6 +121,14 @@ export const users = pgTable('users', {
    * them, and the sender is not told. Clearing it reveals those messages.
    */
   shadowbannedAt: timestamp('shadowbanned_at', { withTimezone: true }),
+  /**
+   * The member's own last activity: a signed-in request, their external
+   * agent, an email link or reply, or an email click well after delivery.
+   * Never the hosted agent acting alone. Written at most hourly. A verified
+   * member quiet past DORMANT_DAYS is left out of matching; see
+   * dormancy.database.adapter.ts.
+   */
+  lastActiveAt: timestamp('last_active_at', { withTimezone: true }).defaultNow(),
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -128,6 +136,7 @@ export const users = pgTable('users', {
 }, (table) => ({
   usersEmailUnique: uniqueIndex('users_email_unique').on(table.email),
   usersKeyUnique: uniqueIndex('users_key_unique').on(table.username),
+  usersLastActiveAtIdx: index('users_last_active_at_idx').on(table.lastActiveAt),
 }));
 
 export const userSocials = pgTable('user_socials', {
