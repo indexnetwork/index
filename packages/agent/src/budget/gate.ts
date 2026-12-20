@@ -253,7 +253,7 @@ interface Queued {
 export const QUEUE_MORNINGS = 3;
 
 export interface BudgetPlanner {
-  /** The hook for `Runtime.negotiate`: paid turns are judged and queued, never submitted. */
+  /** The hook for `Runtime.negotiate`: a paid turn that fits today's share goes now; the rest are judged and queued. */
   hook: NegotiateHook;
   /** @returns How many paid turns are waiting for this owner's morning. */
   queued: (userId: string) => number;
@@ -272,9 +272,12 @@ export interface BudgetPlanner {
 }
 
 /**
- * The gate with a daily ranking: instead of deciding each paid turn the
- * moment it comes up, the agent collects the day's, and each morning spends
- * the day's budget on the best of them first.
+ * The gate with a daily ranking. A paid turn that clears today's bar while
+ * today's even share still has room is spent the moment it comes up, so
+ * nobody waits for a morning when there is money for it now. One that would
+ * go past today's share waits, and each morning the agent spends that day's
+ * budget on the best of the waiting ones first. An owner Index does not
+ * charge (no budget, or a seat nobody has claimed) accepts straight away.
  *
  * @param options - The judge's model and where the budget comes from.
  * @param inner - A hook to run inside this one, if the host has one.
@@ -290,6 +293,10 @@ export function createBudgetPlanner(options: BudgetGateOptions, inner?: Negotiat
     const full = await heldProposal(input, result, options);
     if (full) return full;
     if (!("turn" in result) || !isPaidTurn(input, result.turn.action)) return result;
+    // A budget that cannot be read is not a free one: such a turn is judged and queued as before.
+    const read = await options.readBudget(input.user.id).then((budget) => ({ budget }), () => null);
+    const paced: Pace | null = read ? (read.budget ? pace(read.budget, input.intent.id, now()) : { kind: "free" }) : null;
+    if (paced?.kind === "free") return result;
     const canDecline = (input.opportunity.actions ?? ["decline"]).includes("decline");
     let judged: { value: number; reason: string };
     try {
@@ -300,6 +307,12 @@ export function createBudgetPlanner(options: BudgetGateOptions, inner?: Negotiat
     if (judged.value < FLOOR && canDecline) {
       log(`  spend pass on ${input.opportunity.id}: ${judged.reason}`);
       return { turn: { action: "decline", message: passMessage(input) } };
+    }
+    // Inside today's even share, a turn that clears the bar is spent now. Past it, only the morning ranking decides.
+    if (paced?.kind === "judge" && !paced.stretch && verdictFor(judged.value, paced.bar, judged.reason).kind === "spend") {
+      queues.get(input.user.id)?.delete(input.opportunity.id);
+      log(`  spend now on ${input.opportunity.id} at ${judged.value.toFixed(2)} (bar ${paced.bar.toFixed(2)}): ${judged.reason}`);
+      return result;
     }
     const queue = queues.get(input.user.id) ?? new Map<string, Queued>();
     const earlier = queue.get(input.opportunity.id);

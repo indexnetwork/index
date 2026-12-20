@@ -116,7 +116,8 @@ describe("daily ranking", () => {
   const forCounterpart = (id: string, counterpart: string): NegotiateInput => ({ ...input(), opportunity: { ...input().opportunity, id, counterpart } });
 
   test("queues paid turns and spends the best first, until the day's bar stops it", async () => {
-    let state = { ...BUDGET };
+    // Today's share is already taken, so each accept waits for the morning.
+    let state = { ...BUDGET, acceptsToday: 4, spentTodayCents: 200, spentCents: 200 };
     const planner = createBudgetPlanner({ model: scored({ Ann: 0.5, Bob: 0.9, Cid: 0.7, Dee: 0.2 }), readBudget: async () => state, now: NOW });
     for (const [id, name] of [["a", "Ann"], ["b", "Bob"], ["c", "Cid"]] as const) {
       expect(await planner.hook(forCounterpart(id, name), async () => accept)).toMatchObject({ held: expect.stringContaining("morning") });
@@ -126,6 +127,7 @@ describe("daily ranking", () => {
     expect(planner.queued("u1")).toBe(3);
     expect(planner.owners()).toEqual(["u1"]);
 
+    state = { ...BUDGET }; // the next morning
     const order: string[] = [];
     const result = await planner.spend("u1", async (id) => {
       order.push(id);
