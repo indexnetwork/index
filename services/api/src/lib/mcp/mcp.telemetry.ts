@@ -88,6 +88,17 @@ export function recordMcpToolCall(record: McpToolCallRecord): void {
     });
 }
 
+/** Record the caller's activity for dormancy. Never throws; skipped under test. */
+async function markOwnerActive(userId: string): Promise<void> {
+  if (process.env.NODE_ENV === 'test') return;
+  try {
+    const { markActive } = await import('../../adapters/dormancy.database.adapter');
+    await markActive(userId);
+  } catch {
+    // Activity is best-effort; the tool call goes ahead regardless.
+  }
+}
+
 /** Wrap `server.registerTool` on one HTTP MCP server so every tool call is timed and recorded. */
 export function instrumentMcpServer(
   server: McpServer,
@@ -99,6 +110,9 @@ export function instrumentMcpServer(
 
   server.registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => unknown) => {
     const wrapped = async (...args: unknown[]) => {
+      // The owner's own agent calling is the owner acting: a quiet owner is
+      // active again before this call reads anything, so discovery sees them.
+      await markOwnerActive(principal.userId);
       const start = performance.now();
       let ok = false;
       let errorCode: string | null = 'unhandled_error';

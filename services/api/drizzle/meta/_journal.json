@@ -260,6 +260,13 @@
       "when": 1797715213247,
       "tag": "0036_network_steward",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797807719169,
+      "tag": "0037_last_active",
+      "breakpoints": true
     }
   ]
 }

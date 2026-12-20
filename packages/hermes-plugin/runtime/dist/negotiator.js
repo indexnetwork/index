@@ -37709,6 +37709,9 @@ function budgetRefused(error62) {
   const status = error62?.status;
   return status === 402 || error62 instanceof Error && error62.message.includes("budget_exhausted");
 }
+function ownerAway(error62) {
+  return error62 instanceof Error && error62.message.includes("owner_dormant");
+}
 var TO_ASK = `
 
 To ask: `;
@@ -38146,6 +38149,8 @@ async function runNegotiate(client, opportunityId, intent, runtime) {
     } catch (error62) {
       if (budgetRefused(error62))
         return { held: "Index refused the accept: the monthly budget cannot cover it." };
+      if (ownerAway(error62))
+        return { held: "Index is holding this seat until its owner is back." };
       throw error62;
     }
     return result;
