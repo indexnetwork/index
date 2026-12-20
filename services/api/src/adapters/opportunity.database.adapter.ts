@@ -7,7 +7,7 @@ import { exactLivePoolWhere } from './poolquery.shared';
 
 /** Longer than a question waits on its owner, so a released negotiator still has time to move. */
 const NEGOTIATION_IDLE = '96 hours';
-const PENDING_TTL = '7 days';
+const PENDING_TTL = '3 days';
 const EXPIRE_BATCH = 500;
 
 /** Aligned with the protocol's `PriorOpportunity`; adapters do not import the protocol. */

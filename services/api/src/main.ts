@@ -22,6 +22,7 @@ import { HandleController } from './controllers/handle.controller';
 import { StorageController } from './controllers/storage.controller';
 import { StorageService } from './services/storage.service';
 import { ResendWebhookController } from './controllers/resend-webhook.controller';
+import { AgentVillageController } from './controllers/agent-village.controller';
 import { SubscribeController } from './controllers/subscribe.controller';
 import { UnsubscribeController } from './controllers/unsubscribe.controller';
 import { ConversationController } from './controllers/conversation.controller';
@@ -107,6 +108,7 @@ controllerInstances.set(StorageController, new StorageController(new StorageServ
 controllerInstances.set(WrappedController, new WrappedController(new WrappedService(storageAdapter)));
 controllerInstances.set(SubscribeController, new SubscribeController());
 controllerInstances.set(ResendWebhookController, new ResendWebhookController());
+controllerInstances.set(AgentVillageController, new AgentVillageController());
 controllerInstances.set(UnsubscribeController, new UnsubscribeController());
 const conversationService = new ConversationService();
 controllerInstances.set(ConversationController, new ConversationController(conversationService));

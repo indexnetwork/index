@@ -100,6 +100,10 @@ export interface AgentBudgetStatus {
   waiting: number;
   /** How many introductions this owner decides on a day, over the last 21 days; at least 1. */
   reviewsPerDay: number;
+  /** This owner's proposals standing now, each awaiting the counterpart's answer. */
+  openProposals: number;
+  /** The most proposals Index lets stand at once ({@link OPEN_PROPOSALS}). */
+  openProposalLimit: number;
   intents: IntentSpendRecord[];
 }
 
@@ -149,7 +153,7 @@ export class AgentBudgetDatabaseAdapter {
   }
 
   /** @returns How many of this owner's proposals stand unanswered, leaving out `except`. */
-  private static async openProposals(tx: Transaction, userId: string, except: string): Promise<number> {
+  private static async openProposals(tx: typeof db | Transaction, userId: string, except: string): Promise<number> {
     const rows = await tx.execute(sql`
       select count(*)::int as n from ${schema.negotiations} n
       join ${schema.opportunities} o on o.id = n.opportunity_id
@@ -274,6 +278,7 @@ export class AgentBudgetDatabaseAdapter {
     const since = new Date(Math.min(start.getTime(), today.getTime() - (RECORD_DAYS - 1) * DAY_MS));
     const monthlyCents = await this.monthlyCents(db, userId, agentId);
     const { waiting, reviewsPerDay } = await this.inbox(db, userId, now);
+    const openProposals = await this.openProposals(db, userId, '');
     const [{ activeIntents }] = await db.select({ activeIntents: count() }).from(schema.intents).where(and(
       eq(schema.intents.userId, userId), isNull(schema.intents.archivedAt), eq(schema.intents.isPrivate, false), activeIntentLifecycleWhere(),
     ));
@@ -323,6 +328,8 @@ export class AgentBudgetDatabaseAdapter {
       activeIntents,
       waiting,
       reviewsPerDay,
+      openProposals,
+      openProposalLimit: OPEN_PROPOSALS,
       intents: [...intents.values()],
     };
   }

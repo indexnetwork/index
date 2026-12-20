@@ -1,6 +1,7 @@
 import { AuthDatabaseAdapter } from '../../adapters/auth.adapter';
 import { getRedisClient } from '../../adapters/cache.adapter';
 import { ChatDatabaseAdapter } from '../../adapters/chat.database.adapter';
+import { agentVillageService } from '../../services/agent-village.service';
 import { getTrustedOrigins } from '../cors';
 import { sendVerificationEmail } from '../email/verification.handler';
 import { sendMagicLinkEmail } from '../email/magic-link.handler';
@@ -58,4 +59,7 @@ export const auth = createAuth({
         await networkDb.addMemberToNetwork(bonfiresNetworkId, userId, 'member');
       }
     : undefined,
+  onAgentVillageSignIn: async (userId, collectiveIds) => {
+    await agentVillageService.onSignIn(userId, collectiveIds);
+  },
 });

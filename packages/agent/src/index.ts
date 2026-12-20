@@ -23,7 +23,7 @@ export { createModel } from "./model.ts";
 // The agent budget: pace a monthly budget and judge each accept against it, as a Mastra workflow.
 export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, QUEUE_MORNINGS } from "./budget/gate.ts";
 export type { BudgetGateOptions, BudgetPlanner } from "./budget/gate.ts";
-export { pace, inboxFull, verdictFor, FLOOR, STRETCH_BAR, CEILING, INBOX_DAYS } from "./budget/pace.ts";
+export { pace, inboxFull, proposalsFull, verdictFor, FLOOR, STRETCH_BAR, CEILING, INBOX_DAYS } from "./budget/pace.ts";
 export type { Pace, Verdict } from "./budget/pace.ts";
 export { createDecide, decideWith } from "./decide.ts";
 export type { Decide, DecideClientOptions } from "./decide.ts";
