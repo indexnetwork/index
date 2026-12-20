@@ -172,7 +172,7 @@ function IntroducedBy({ introducer, note = true }: { introducer: Introducer; not
  */
 export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, fresh, introducer, onAwaiting }: {
   userId?: string;
-  /** Not on Index yet: their opportunities show, a profile doesn't. */
+  /** Not on Index yet: their opportunities and socials show, a bio and networks don't. */
   notOnIndex?: boolean;
   /** The opportunity this pane is for: it gets `why`, and isn't folded away. */
   focusId?: string;
@@ -190,7 +190,8 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
   onAwaiting?: (items: RadarCardItem[], userId: string) => void;
 }) {
   const profileId = notOnIndex ? undefined : userId;
-  const profile = useProfile(profileId);
+  // Ghosts have no bio or networks of their own, but their socials still show.
+  const profile = useProfile(userId);
   const networksApi = useNetworks();
   const opportunitiesApi = useOpportunities();
   const { conversations } = useConversation();
