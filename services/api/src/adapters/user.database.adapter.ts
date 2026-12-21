@@ -325,6 +325,32 @@ export class UserDatabaseAdapter {
   }
 
   /**
+   * Someone made a profile for before they signed in (an imported ghost, an
+   * introduced contact) has signed in: give them what a new sign-up gets. Their
+   * morning brief was switched off while nobody could read it; a missing key
+   * means on. Only before they finish first run, so a member's own choice in
+   * settings is never undone.
+   *
+   * @returns Whether anything changed.
+   */
+  async restoreClaimedNotificationDefaults(userId: string): Promise<boolean> {
+    const result = await db.execute(sql`
+      update user_notification_settings s
+      set preferences = (coalesce(s.preferences::jsonb, '{}'::jsonb) - 'morningBrief' - 'connectionUpdates' - 'weeklyNewsletter')::json,
+          updated_at = now()
+      from users u
+      where u.id = s.user_id
+        and s.user_id = ${userId}
+        and u.email_verified
+        and u.onboarding->>'completedAt' is null
+        and s.preferences->>'morningBrief' = 'false'
+      returning s.user_id
+    `);
+    const rows = (result as unknown as { rows?: unknown[] }).rows ?? (Array.isArray(result) ? result : []);
+    return rows.length > 0;
+  }
+
+  /**
    * Initialize default notification settings for a new user.
    * Idempotent - safe to call multiple times (does nothing if settings exist).
    */

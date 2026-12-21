@@ -631,6 +631,7 @@ export class IntroducerService {
       void this.researchStep().catch((error) => logger.warn('Contact research step failed', { error: String(error) }));
       await this.outreach();
       await this.answered();
+      await this.ghostInvites();
     } finally {
       this.sweeping = false;
     }
@@ -1245,6 +1246,30 @@ export class IntroducerService {
     }
   }
 
+  /**
+   * A member said yes to someone not on Index yet, with no introducer: Index
+   * emails them the invitation, once per match and at most once a day per
+   * person. Signing in with that address makes the profile theirs.
+   */
+  private async ghostInvites(): Promise<void> {
+    for (const row of await this.adapter.ghostInviteDue(20, GHOST_INVITES_SINCE)) {
+      try {
+        const off = introductionsOffLink(row.email);
+        const result = await executeSendEmail({
+          to: row.email, ...ghostInviteEmail(row, off), userId: row.ghostUserId,
+          // A reply goes to their own agent on Index, which takes it from there.
+          replyTo: replyAddress(row.ghostUserId) ?? undefined,
+          headers: { 'List-Unsubscribe': `<${off}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+        }) as { skipped?: boolean };
+        if (result.skipped) continue;
+        await this.adapter.markOpportunity(row.opportunityId, 'ghostInvitedAt');
+        logger.info('Invited someone not on Index', { opportunityId: row.opportunityId });
+      } catch (error) {
+        logger.error('Invitation email failed', { opportunityId: row.opportunityId, error: String(error) });
+      }
+    }
+  }
+
   /** The contact said yes: tell the member, once. */
   private async answered(): Promise<void> {
     for (const row of await this.adapter.answeredDue(20)) {
@@ -1552,6 +1577,53 @@ ${row.context ? `\n\u201c${row.context}\u201d\n\n\u2014 ${intro}\n` : ''}
 ${agent}
 
 ${cta}: ${link}
+
+${off}: ${offLink}`,
+  };
+}
+
+/**
+ * Yeses before this are never emailed: invitations started with this change,
+ * and older matches should not all land at once on the first run.
+ */
+const GHOST_INVITES_SINCE = new Date('2026-12-21T02:30:00Z');
+
+/**
+ * The invitation to someone not on Index yet, once a member said yes to them.
+ * It names who wants to meet them and where, and nothing from anyone's
+ * profile or intents: the why stays inside Index, behind signing in.
+ */
+function ghostInviteEmail(row: { memberId: string; memberName: string; ghostName: string | null; networkTitle: string | null }, offLink: string) {
+  const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
+  const member = oneLine(row.memberName) || 'Someone';
+  const network = row.networkTitle ? oneLine(row.networkTitle) : null;
+  const hello = row.ghostName?.trim() ? `Hi ${firstName(row.ghostName)},` : 'Hi,';
+  const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
+  const url = escapeHtml(link);
+  const meet = network
+    ? `${member} wants to meet you. You're both in ${network} on Index, and your agents agreed you should talk.`
+    : `${member} wants to meet you. You're both on Index, and your agents agreed you should talk.`;
+  const cta = 'Sign in with this email to see why and reply';
+  const why = network
+    ? `Index made a profile for you from public sources so people in ${network} can find you. Signing in makes it yours, and you can change or delete it.`
+    : 'Index made a profile for you from public sources. Signing in makes it yours, and you can change or delete it.';
+  const off = 'Not interested? Stop these emails';
+  return {
+    subject: `${member} wants to meet you`,
+    html: `<div style="font-family: Arial, sans-serif;">
+  <p>${escapeHtml(hello)}</p>
+  <p>${escapeHtml(meet)}</p>
+  <p><a href="${url}">${cta}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;">${escapeHtml(why)}</p>
+  <p style="color: #666; font-size: 12px;"><a href="${escapeHtml(offLink)}" style="color: #666;">${off}</a></p>
+</div>`,
+    text: `${hello}
+
+${meet}
+
+${cta}: ${link}
+
+${why}
 
 ${off}: ${offLink}`,
   };

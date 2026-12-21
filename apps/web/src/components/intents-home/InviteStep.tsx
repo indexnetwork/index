@@ -11,7 +11,8 @@ const PLATFORM_NAME: Record<string, string> = { x: "X", linkedin: "linkedin", te
 
 /**
  * The chat tab for someone not on Index yet: there is nobody to chat with, so
- * it's the invite instead. A pre-written message you can edit, then one button
+ * it's the invite instead. Index emails them the invitation once you say yes;
+ * this is for reaching them yourself as well. A pre-written message you can edit, then one button
  * per place they can be reached: X opens a DM with the text in it, email opens
  * your mail app, and the rest copy the message and open their profile there.
  * With none of those, the message (invite link included) is there to copy.
@@ -65,9 +66,9 @@ export function InviteStep({ name, userId, intent, senderName, onSend }: {
     <div className="sv-invite">
       <div className="sv-well">
         <p className="sv-inv-note">
-          {first} isn&apos;t on index yet, so there&apos;s no chat. {ways
-            ? "send an invite and the chat opens here once they join."
-            : `there's nowhere listed to reach ${first}, so copy the invite and send it your way. the chat opens here once they join.`}
+          {first} isn&apos;t on index yet, so index emails them your invite, and the chat opens here when they join. {ways
+            ? "want to reach them yourself too? send this."
+            : "want to reach them yourself too? copy this."}
         </p>
         <textarea
           value={message}

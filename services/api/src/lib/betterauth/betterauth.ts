@@ -96,6 +96,12 @@ export interface AuthDeps {
   onBonfiresSignIn?: (userId: string) => Promise<void>;
   /** Runs after every successful Agent Village sign-in with the collectives the token lists. */
   onAgentVillageSignIn?: (userId: string, collectiveIds: string[]) => Promise<void>;
+  /**
+   * Runs after any update to a user whose email is verified, including the
+   * one where someone with a profile made for them (a ghost) first signs in,
+   * by email link or by Google. Must be idempotent and cheap.
+   */
+  onVerifiedUserUpdated?: (userId: string) => Promise<void>;
 }
 
 /**
@@ -107,7 +113,7 @@ export interface AuthDeps {
  * REVIEWER_EMAIL — everyone else uses magic link or social OAuth.
  */
 export function createAuth(deps: AuthDeps) {
-  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn, onAgentVillageSignIn } = deps;
+  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn, onAgentVillageSignIn, onVerifiedUserUpdated } = deps;
 
   return betterAuth({
     baseURL: API_URL,
@@ -183,6 +189,19 @@ export function createAuth(deps: AuthDeps) {
         if (hidden === 0) return;
         return ctx.json({ ...body, apiKeys, ...(typeof body.total === "number" ? { total: body.total - hidden } : {}) });
       }),
+    },
+    databaseHooks: {
+      user: {
+        update: {
+          // Sign-in verifies a ghost's email through an update, by email link
+          // and by Google alike; this is the one place that sees both.
+          after: async (user) => {
+            if (!onVerifiedUserUpdated || !user.emailVerified) return;
+            // Never fails the sign-in; the callback logs its own errors.
+            await onVerifiedUserUpdated(user.id).catch(() => {});
+          },
+        },
+      },
     },
     emailVerification: {
       expiresIn: 3600,

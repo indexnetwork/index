@@ -123,6 +123,19 @@ export interface WaitingIntroduction {
   introducerName: string;
 }
 
+/** A member said yes to someone not on Index yet, with no introducer in between: invite them. */
+export interface GhostInviteRow {
+  opportunityId: string;
+  ghostUserId: string;
+  email: string;
+  ghostName: string | null;
+  /** Who said yes; the email names them and its link signs in straight to them. */
+  memberId: string;
+  memberName: string;
+  /** The network they were matched in, when it has a name to show. */
+  networkTitle: string | null;
+}
+
 /** An introduction a member said yes to, whose contact has not heard yet. */
 export interface OutreachRow {
   opportunityId: string;
@@ -1595,7 +1608,63 @@ export class IntroducerDatabaseAdapter {
     }));
   }
 
-  async markOpportunity(opportunityId: string, key: 'introOutreachAt' | 'introAnsweredAt'): Promise<void> {
+  /**
+   * Matches a member said yes to whose other side has never signed in, and
+   * that no introducer is carrying (those get the introduction email instead).
+   * At most one per person: someone matched by several members hears from one
+   * today and the rest on later days. Only yeses from `since` on, so turning
+   * this on does not email old matches.
+   */
+  async ghostInviteDue(limit: number, since: Date): Promise<GhostInviteRow[]> {
+    const result = await db.execute(sql`
+      select * from (
+        select distinct on (g.id)
+               o.id as opportunity_id, g.id as ghost_id, g.email, g.name as ghost_name,
+               m.id as member_id, m.name as member_name, n.title as network_title
+        from opportunities o
+        join users a on a.id = o.actors->0->>'userId'
+        join users b on b.id = o.actors->1->>'userId'
+        cross join lateral (
+          select case when a.email_verified then b.id else a.id end as ghost_id,
+                 case when a.email_verified then a.id else b.id end as member_id
+        ) p
+        join users g on g.id = p.ghost_id and not g.email_verified and g.deleted_at is null
+        join users m on m.id = p.member_id and m.email_verified and m.deleted_at is null and m.shadowbanned_at is null
+        left join networks n on n.id = o.context->>'networkId' and n.deleted_at is null
+        where o.status in ('pending', 'accepted')
+          and jsonb_array_length(o.actors) = 2
+          and o.metadata->'introducer' is null
+          and o.metadata->>'ghostInvitedAt' is null
+          and o.metadata->>'ghostContactedAt' is null
+          and o.metadata->>'introOutreachAt' is null
+          and exists (
+            select 1 from opportunity_events e
+            where e.opportunity_id = o.id and e.type = 'committed'
+              and e.actor_user_id = m.id and e.at >= ${since.toISOString()}::timestamptz
+          )
+          and g.email like '%@%.%' and g.email not like '%.invalid'
+          and not exists (select 1 from do_not_contact dnc where dnc.email = lower(g.email))
+          and not exists (
+            select 1 from opportunities o2
+            where o2.actors @> jsonb_build_array(jsonb_build_object('userId', g.id))
+              and (o2.metadata->>'ghostInvitedAt')::timestamptz > now() - interval '1 day'
+          )
+        order by g.id, o.updated_at
+      ) due
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({
+      opportunityId: String(r.opportunity_id),
+      ghostUserId: String(r.ghost_id),
+      email: String(r.email),
+      ghostName: (r.ghost_name as string | null) ?? null,
+      memberId: String(r.member_id),
+      memberName: String(r.member_name ?? ''),
+      networkTitle: (r.network_title as string | null) ?? null,
+    }));
+  }
+
+  async markOpportunity(opportunityId: string, key: 'introOutreachAt' | 'introAnsweredAt' | 'ghostInvitedAt'): Promise<void> {
     await db.execute(sql`
       update opportunities
       set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(${key}::text, now()::text)
