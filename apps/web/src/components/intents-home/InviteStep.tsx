@@ -66,7 +66,7 @@ export function InviteStep({ name, userId, intent, senderName, onSend }: {
     <div className="sv-invite">
       <div className="sv-well">
         <p className="sv-inv-note">
-          {first} isn&apos;t on index yet, so index emails them an invite from you once you say yes. the chat opens here when they join. {ways
+          {first} isn&apos;t on index yet, so index emails them your invite, and the chat opens here when they join. {ways
             ? "want to reach them yourself too? send this."
             : "want to reach them yourself too? copy this."}
         </p>

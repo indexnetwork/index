@@ -1586,7 +1586,7 @@ ${off}: ${offLink}`,
  * Yeses before this are never emailed: invitations started with this change,
  * and older matches should not all land at once on the first run.
  */
-const GHOST_INVITES_SINCE = new Date('2026-12-21T04:00:00Z');
+const GHOST_INVITES_SINCE = new Date('2026-12-21T02:30:00Z');
 
 /**
  * The invitation to someone not on Index yet, once a member said yes to them.
