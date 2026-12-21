@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
@@ -64,33 +65,63 @@ const runner = startRunner({
   ...(negotiate ? { negotiate } : {}),
 });
 
-const server = Bun.serve({
-  hostname: '127.0.0.1',
-  port: 0,
-  idleTimeout: 0,
-  fetch: async (request) => {
-    if (request.headers.get('authorization') !== `Bearer ${bridge.token}`) {
-      return Response.json({ error: 'The Index bridge token is required.' }, { status: 401 });
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+let stopping = false;
+const server = createServer((req, res) => {
+  void (async () => {
+    try {
+      if (req.headers.authorization !== `Bearer ${bridge.token}`) {
+        sendJson(res, 401, { error: 'The Index bridge token is required.' });
+        return;
+      }
+      const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+      if (path === '/morning' && req.method === 'POST') {
+        const body = await readJson(req);
+        const intentId = typeof body?.intentId === 'string' ? body.intentId.trim() : '';
+        if (!intentId) {
+          sendJson(res, 400, { error: 'intentId is required.' });
+          return;
+        }
+        await runner.morning(intentId);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (path !== '/shutdown') {
+        sendJson(res, 404, { error: 'Unknown negotiator route.' });
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }), () => void shutdown());
+    } catch (error) {
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) });
+      }
     }
-    const path = new URL(request.url).pathname;
-    if (path === '/morning' && request.method === 'POST') {
-      const body = await request.json().catch(() => null) as { intentId?: string } | null;
-      const intentId = body?.intentId?.trim();
-      if (!intentId) return Response.json({ error: 'intentId is required.' }, { status: 400 });
-      await runner.morning(intentId);
-      return Response.json({ ok: true });
-    }
-    if (path !== '/shutdown') {
-      return Response.json({ error: 'Unknown negotiator route.' }, { status: 404 });
-    }
-    queueMicrotask(() => void shutdown());
-    return Response.json({ ok: true });
-  },
+  })();
 });
+server.requestTimeout = 0;
 
 async function shutdown(): Promise<void> {
+  if (stopping) return;
+  stopping = true;
   runner.stop();
-  await server.stop();
+  server.closeAllConnections?.();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
   process.exit(0);
 }
 
@@ -108,4 +139,10 @@ if (Number.isInteger(supervisor) && supervisor > 0) {
   }, 2000).unref();
 }
 
-console.log(JSON.stringify({ ready: true, port: server.port }));
+await new Promise<void>((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', () => resolve());
+});
+const address = server.address();
+if (!address || typeof address === 'string') throw new Error('Negotiator control server failed to bind.');
+console.log(JSON.stringify({ ready: true, port: address.port }));

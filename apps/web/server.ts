@@ -16,7 +16,7 @@ const NOT_FOUND_CACHE_CONTROL = "no-store";
 // public-profile lookup. Marketing routes are also covered by the meta map.
 const APP_ROOT_PATHS = new Set([
   "/about", "/waitlist", "/9db20a5fbe", "/communities", "/blog", "/chat", "/negotiations",
-  "/onboarding", "/agents", "/networks", "/settings", "/profile", "/cli-auth", "/login",
+  "/onboarding", "/agents", "/networks", "/settings", "/profile", "/cli-auth", "/device", "/login",
 ]);
 // Apple app-site-association (universal links). Served directly — Apple
 // rejects redirects and requires an extensionless JSON response.

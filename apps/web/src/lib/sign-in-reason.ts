@@ -58,8 +58,12 @@ export function useSignInReason(next: string): SignInReason {
         .catch(() => {});
     } else if (isHandlePath(path)) {
       const handle = path.split("/")[1];
-      apiClient.getPublic<{ handle: { kind: "user" | "network"; id: string; title?: string } }>(`/handles/${encodeURIComponent(handle)}`)
+      apiClient.getPublic<{ handle: { kind: "user" | "network"; id: string; title?: string; joinPolicy?: string; takesRequests?: boolean } }>(`/handles/${encodeURIComponent(handle)}`)
         .then(async ({ handle: holder }) => {
+          if (holder.kind === "network" && holder.joinPolicy !== "anyone" && holder.takesRequests) {
+            set({ title: `sign in to request to join ${holder.title}`, meta: "it's invite-only. we'll let you know by email." });
+            return;
+          }
           if (holder.kind === "network") {
             set({ title: `sign in to join ${holder.title}`, meta: "once you're in, you're a member." });
             return;

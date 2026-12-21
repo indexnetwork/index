@@ -9,7 +9,9 @@ const kindLabel = (p: PickablePerson) => (p.kind === "member" ? "in your network
  * Pick one person to see only their pairs: a member of your networks or one
  * of your contacts, searched by name. Picked, it reads as their face and name.
  */
-export default function IntroducePersonPicker({ search, value, onChange }: {
+export default function IntroducePersonPicker({ search, value, onChange, placeholder }: {
+  /** What the empty field says; the default speaks of filtering to one person's pairs. */
+  placeholder?: string;
   search: (q: string) => Promise<PickablePerson[]>;
   value: PickablePerson | null;
   onChange: (person: PickablePerson | null) => void;
@@ -56,7 +58,7 @@ export default function IntroducePersonPicker({ search, value, onChange }: {
       <input
         type="search"
         value={q}
-        placeholder="Pairs for… a contact or someone in your networks"
+        placeholder={placeholder ?? "Pairs for… a contact or someone in your networks"}
         aria-label="Pick a person to see their pairs"
         role="combobox"
         aria-expanded={!!shown?.length}

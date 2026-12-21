@@ -42,13 +42,14 @@ Send the key as `x-api-key`. A browser login or a device session works as
 `Authorization: Bearer <token>`. Use one of them. The server accepts POST only.
 
 [Hermes Agent](/use/hermes) writes this entry while `INDEX_API_KEY` is set.
-[ChatGPT](/use/chatgpt) connects with OAuth and can also subscribe to events.
-[Grok Bot](/use/grok-bot) connects with OAuth. A morning brief and a daytime question check run as Grok routines.
+[ChatGPT](/use/chatgpt) connects with OAuth and subscribes to live events with MCP Events.
+[Grok Bot](/use/grok-bot) connects with OAuth and wakes on live events through a webhook routine plus a daily morning brief.
 
 ## What you can do
 
 | I want to… | Tool |
 | --- | --- |
+| Read setup & delivery instructions | `get_instructions` |
 | Read my profile | `get_my_profile` |
 | Update my profile | `update_my_profile` |
 | Research a profile, without saving it | `enrich_my_profile` |
@@ -69,6 +70,9 @@ Send the key as `x-api-key`. A browser login or a device session works as
 | Choose what people who introduce me learn | `set_introducer_reports` |
 | Read one or every intent's chat | `get_intent_conversation` |
 | Answer in one intent's chat | `principal_send_message` |
+| Subscribe a webhook URL to Index events | `subscribe_events` |
+| List active event subscriptions | `list_event_subscriptions` |
+| Remove webhook event subscriptions | `unsubscribe_events` |
 
 `get_intent_conversation` returns a `conversations` list, one entry per intent, each with its chat and questions still waiting. Pass `intentId` for one intent, or omit it to read every non-archived intent in one call. `principal_send_message` saves what the owner just said. Pass `questionId` only when those words answer that question. The hosted negotiator writes the agent's side of the same chat.
 
@@ -126,7 +130,7 @@ Index finds the right people for me, and lets them find me. Add it as an MCP ser
 }
 ```
 
-Once it's connected, follow its instructions to set me up.
+Once it's connected, call get_instructions and follow them to set me up.
 
 OAuth opens a browser login. An API key goes in the `x-api-key` header.
 :::

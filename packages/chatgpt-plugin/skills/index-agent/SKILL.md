@@ -9,7 +9,7 @@ Use the connected Index MCP tools. Tool names below omit their connector prefix.
 
 When the owner asks to run Index, use ChatGPT's native event-task capability to create the task in [tasks.md](references/tasks.md). Save the full task instructions, including the named agent tools, rather than just a reference to this file. Reuse an existing matching task when it can be inspected. When updating this skill for an existing setup, replace the saved instructions in that task with the current full prompt, preserving its scope and agent ID; installing a new plugin version alone does not update saved task prompts. Do not create duplicate listeners. Do not claim subscriptions exist until task creation succeeds. If event-task creation is unavailable, give the owner the task instructions to use in their dot.
 
-The hosted Index negotiator writes the agent's side of an intent's chat. When the owner asks what that chat says, read it with get_intent_conversation. When they answer, call principal_send_message with their exact words. The background task only shows intents and matches.
+The hosted Index negotiator writes the agent's side of an intent's chat. The background task shows matches and waiting questions (using get_intent_conversation to read questions). When the owner answers a question in chat, call principal_send_message with their exact words and that questionId.
 
 Subscriptions receive future events. Offer an initial catch-up within the requested scope: paginate list_opportunities for pending opportunities and run the same workflow as the task. Do not enable a periodic sweep unless requested.
 

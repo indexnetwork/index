@@ -8,6 +8,9 @@ const logger = log.lib.from('introducer/research');
 const PARALLEL_URL = 'https://api.parallel.ai/v1';
 const RESEARCH_TIMEOUT_MS = 180_000;
 
+/** Run the Parallel contact research experiment in Railway's main and dev environments. */
+export const CONTACT_RESEARCH_ENABLED = ['main', 'dev'].includes(process.env.RAILWAY_ENVIRONMENT_NAME ?? '');
+
 const researchSchema = z.object({
   found: z.boolean(),
   name: z.string(),
@@ -57,6 +60,7 @@ export async function researchPerson(person: {
   organization: string | null;
   title: string | null;
 }): Promise<ResearchOutcome> {
+  if (!CONTACT_RESEARCH_ENABLED) return { kind: 'unavailable', reason: 'no_key' };
   const apiKey = process.env.PARALLELS_API_KEY;
   if (!apiKey) return { kind: 'unavailable', reason: 'no_key' };
   const card = [

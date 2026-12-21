@@ -140,6 +140,14 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/onboarding", () => import("@/app/onboarding/page")),
       },
       {
+        path: "/peers",
+        lazy: lazyRoute("/peers", () => import("@/app/peers/page")),
+      },
+      {
+        path: "/peers/:personId",
+        lazy: lazyRoute("/peers/:personId", () => import("@/app/peers/page")),
+      },
+      {
         path: "/intents",
         lazy: lazyRoute("/intents", () => import("@/app/intents/page")),
       },
@@ -191,6 +199,11 @@ export const router = createBrowserRouter([
       {
         path: "/networks",
         lazy: lazyRoute("/networks", () => import("@/app/networks/page")),
+      },
+      {
+        // Signed-in only: each person sees their own year in negotiations.
+        path: "/wrapped",
+        lazy: lazyRoute("/wrapped", () => import("@/app/wrapped/page")),
       },
       {
         path: "/networks/contacts",
@@ -247,6 +260,10 @@ export const router = createBrowserRouter([
       {
         path: "/cli-auth",
         lazy: lazyRoute("/cli-auth", () => import("@/app/cli-auth/page")),
+      },
+      {
+        path: "/device",
+        lazy: lazyRoute("/device", () => import("@/app/device/page")),
       },
       {
         path: "/login/verify",

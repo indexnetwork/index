@@ -102,8 +102,10 @@ export async function claimMorningEmails(now: Date): Promise<MorningEmailClaim[]
 export interface MorningOwed {
   /** People the owner's agent negotiated with since `since`. */
   talked: number;
-  /** Agreed by both agents and still waiting on the owner. `fresh` arrived since `since`. */
-  waiting: { opportunityId: string; userId: string; name: string; context: string | null; fresh: boolean }[];
+  /** Agreed by both agents and still waiting on the owner. `fresh` arrived since `since`. `about` is their email and intro, for matching only. */
+  waiting: { opportunityId: string; userId: string; name: string; context: string | null; fresh: boolean; about: string }[];
+  /** The owner's own email and intro, for matching only. */
+  ownerAbout: string;
   /** Each intent agent's latest summary since `since`: its report to the personal agent. */
   notes: { text: string; intentId: string }[];
 }
@@ -119,7 +121,7 @@ export async function owedForEmail(userId: string, since: Date): Promise<Morning
   `) as unknown as [{ talked: number }];
   const waiting = await db.execute(sql`
     SELECT * FROM (
-      SELECT DISTINCT ON (other.id) o.id AS "opportunityId", other.id AS "userId", other.name, CASE WHEN i.is_private THEN NULL ELSE i.payload END AS context, o.updated_at > ${after} AS fresh, o.updated_at
+      SELECT DISTINCT ON (other.id) o.id AS "opportunityId", other.id AS "userId", other.name, CASE WHEN i.is_private THEN NULL ELSE i.payload END AS context, o.updated_at > ${after} AS fresh, concat_ws(' ', other.email, other.intro) AS about, o.updated_at
       FROM ${schema.opportunities} o
       CROSS JOIN LATERAL jsonb_array_elements(o.actors) peer
       INNER JOIN ${schema.users} other ON other.id = peer->>'userId'
@@ -143,7 +145,8 @@ export async function owedForEmail(userId: string, since: Date): Promise<Morning
       AND m.metadata->'principalMessage'->>'summary' = 'true'
     ORDER BY m.metadata->>'intentId', m.created_at DESC
   `) as unknown as MorningOwed['notes'];
-  return { talked, waiting: [...waiting], notes: [...notes] };
+  const [owner] = await db.execute(sql`SELECT concat_ws(' ', email, intro) AS about FROM ${schema.users} WHERE id = ${userId}`) as unknown as [{ about: string } | undefined];
+  return { talked, waiting: [...waiting], notes: [...notes], ownerAbout: owner?.about ?? '' };
 }
 
 /** @returns Intents that belong to a network. */

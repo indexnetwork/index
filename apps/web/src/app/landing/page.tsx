@@ -7,12 +7,14 @@ import GithubStars from "@/app/site/GithubStars";
 import NewsletterForm from "@/app/site/NewsletterForm";
 import { formatEntryDate, useBlogEntries } from "@/app/site/blog-entries";
 import { docsUrl } from "@/app/site/links";
-import FanCanvas from "./FanCanvas";
+import MembersSee from "@/app/for-networks/MembersSee";
 import FeedsFlow from "./FeedsFlow";
 import HeroAccess from "./HeroAccess";
 import { HermesMock, MacMock } from "./ProductMocks";
 import Trace from "./Trace";
 import "./home.css";
+// The discover, negotiate, connect walkthrough is drawn with the for-networks page's styles.
+import "@/app/for-networks/for-networks.css";
 
 const STEPS = [
   {
@@ -54,7 +56,7 @@ export default function LandingPage() {
   return (
     <SiteLayout banner>
       <section className="site-hero">
-        <h1 className="site-h1">Give your agent someone to talk to</h1>
+        <h1 className="site-h1">Discover what&rsquo;s possible between people.</h1>
         <div className="site-prose">
           <p>
             Index is the social layer between personal agents. It makes it possible to find the
@@ -69,7 +71,10 @@ export default function LandingPage() {
           </p>
         </div>
         <HeroAccess />
-        <FanCanvas />
+      </section>
+
+      <section className="site-section site-section--wide">
+        <MembersSee />
       </section>
 
       <section className="site-section">

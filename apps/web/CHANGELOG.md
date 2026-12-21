@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- **Home on phones.** The tab bar is now home, intents, conversations and you. Home is the same page the desktop shows: questions, waiting on you, in progress. A match or your agent's chat opens as a full screen over it. Agents moved into the "you" menu, and the intents shelf lives at `/intents`.
+
+### Fixed
+- **A `/q/<id>` question link opened on a phone no longer crashes.** It lands on Home with that question selected.
+
 ### Changed
 - **Radar cards show how long ago they changed.** Under the buttons each card
   reads `status · age`: `awaiting you · 3h`, `in progress · 12m`,

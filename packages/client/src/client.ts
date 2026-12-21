@@ -84,6 +84,8 @@ export interface Counterparty {
   bio: string | null;
   location: string | null;
   statement: string;
+  /** Whether they have joined Index. One who has not is a ghost profile: their intent was written for them, not by them. Absent from older servers. */
+  joined?: boolean;
   networkId: string;
   score: number;
 }
@@ -240,6 +242,44 @@ export interface Introduction {
   reports: { note: string; at: string }[];
 }
 
+/** One intent's spending record: its paid accepts over 30 days and what the humans did with them. */
+export interface IntentSpend {
+  intentId: string;
+  acceptsToday: number;
+  accepts: number;
+  humanAccepted: number;
+  humanRejected: number;
+}
+
+/** What one agent may spend for its owner, and what it spent. Cents are US cents; months and days are UTC. */
+export interface AgentBudget {
+  /** Whether Index charges accepts and enforces the cap. */
+  enabled: boolean;
+  /** The agent this budget belongs to. */
+  agentId: string;
+  monthlyCents: number;
+  /** What one accept that settles a negotiation costs. */
+  acceptCents: number;
+  /** How many accepts a day the agent paces toward. */
+  dailyAccepts: number;
+  periodStart: string;
+  periodEnd: string;
+  spentCents: number;
+  spentTodayCents: number;
+  acceptsToday: number;
+  /** The owner's active, public intents: the goals today's budget is split across. */
+  activeIntents: number;
+  /** Agreed introductions waiting on this owner's own decision. Only ever the owner's own inbox. */
+  waiting?: number;
+  /** How many introductions this owner decides on a day, from their last 21 days; at least 1. */
+  reviewsPerDay?: number;
+  /** The owner's proposals standing now, each awaiting the counterpart's answer. */
+  openProposals?: number;
+  /** The most proposals Index lets stand at once; a proposal past it is refused. */
+  openProposalLimit?: number;
+  intents: IntentSpend[];
+}
+
 export interface Index {
   /** @returns The owner this instance acts for. */
   me(): Promise<Me>;
@@ -296,6 +336,13 @@ export interface Index {
    * @throws When Index refuses the update.
    */
   acceptOpportunity(id: string): Promise<{ opportunityId: string; status: "accepted" }>;
+  /**
+   * This agent's budget: each agent spends from its own. Optional: an Index
+   * without one has no budget, and an agent reading none spends without pacing.
+   *
+   * @returns The cap, what was spent, and each intent's record.
+   */
+  getBudget?(): Promise<AgentBudget>;
   /**
    * Reject one opportunity for this owner. Same write as the MCP `reject_opportunity` tool.
    *
@@ -521,6 +568,11 @@ export class IndexClient implements Index {
    *   already-committed turn as success instead of `not_your_turn`.
    * @returns The negotiation after the turn.
    */
+  /** @returns This agent's budget; the bound agent id names it. */
+  async getBudget(): Promise<AgentBudget> {
+    return this.request<AgentBudget>("GET", this.fence("/agent-budget"));
+  }
+
   async submitTurn(
     id: string,
     turn: { action: NegotiationAction; message: string; clientTurnId?: string },

@@ -7,7 +7,8 @@
 // what it read in and persists what comes back. Searching and opening
 // opportunities are the exception — the model triggers those mid-loop, so
 // `wake` calls Index itself.
-export { briefIfMissing } from "./brief.ts";
+export { briefIfMissing, screens } from "./brief.ts";
+export type { Screen } from "./brief.ts";
 export { wake } from "./wake.ts";
 export { negotiate } from "./negotiate.ts";
 export { summarize } from "./summary.ts";
@@ -19,6 +20,11 @@ export { closeInitiation, encodeActions, expireUnanswered, owedWork, readConvers
 export type { NegotiateHook, Runtime } from "./host.ts";
 
 export { createModel } from "./model.ts";
+// The agent budget: pace a monthly budget and judge each accept against it, as a Mastra workflow.
+export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, QUEUE_MORNINGS } from "./budget/gate.ts";
+export type { BudgetGateOptions, BudgetPlanner } from "./budget/gate.ts";
+export { pace, inboxFull, proposalsFull, verdictFor, FLOOR, STRETCH_BAR, CEILING, INBOX_DAYS } from "./budget/pace.ts";
+export type { Pace, Verdict } from "./budget/pace.ts";
 export { createDecide, decideWith } from "./decide.ts";
 export type { Decide, DecideClientOptions } from "./decide.ts";
 export type { Model, ModelClientOptions } from "./model.ts";

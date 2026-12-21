@@ -21,9 +21,39 @@ export interface Member {
 }
 
 /** Outcome of opening an invite link: joined now, already in, or waiting for an owner. */
-export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending';
+export type AcceptInvitationStatus = 'joined' | 'already_member' | 'pending' | 'waitlisted';
+
+/** Index Early, the invite-only network people ask to join, and where the viewer stands with it. */
+export type PublicJoinStatus = 'joined' | 'already_member' | 'pending' | 'waitlisted';
+
+export interface IndexEarlyAccess {
+  network: { id: string; title: string; key: string | null; imageUrl: string | null } | null;
+  /**
+   * A declined request reads as `pending`: a decline is never shown to the
+   * person who asked. A waitlisted (or blocked) one reads as `waitlisted`.
+   */
+  status: 'member' | 'pending' | 'waitlisted' | 'none';
+}
 
 // A person waiting for an owner to approve their link join
+/** One message in a network's steward chat. `role` is `agent` for the steward, `user` for an owner. */
+export interface StewardChatMessage {
+  id: string;
+  senderId: string;
+  role: 'user' | 'agent';
+  parts: { kind: string; text?: string }[];
+  createdAt: string;
+  /** On a steward decision line: who it is about and why, while their account exists. */
+  about?: {
+    userId: string;
+    name: string;
+    decision: string | null;
+    reason: string | null;
+    /** Who here they match, on what: their intent, the member, and the member's intent. */
+    matches: { wants: string; with: { userId: string; name: string }; theirs: string }[];
+  };
+}
+
 export interface JoinRequest {
   id: string;
   name: string;
@@ -59,15 +89,6 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
   },
 
   // Get networks shared between the current user and a target user
-  /**
-   * Make sure the viewer and this person share a network: if they share none,
-   * both join Index Early and their agents are paired. Returns what they share now.
-   */
-  ensureSharedNetwork: async (userId: string): Promise<{ networks: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }>; joined: boolean }> => {
-    const response = await api.post<{ networks?: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }>; joined?: boolean }>(`/networks/shared/${userId}/ensure`, {});
-    return { networks: response.networks || [], joined: !!response.joined };
-  },
-
   getSharedNetworks: async (userId: string): Promise<Array<{ id: string; title: string; key?: string | null; _count: { members: number } }>> => {
     const response = await api.get<{ networks: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }> }>(`/networks/shared/${userId}`);
     return response.networks || [];
@@ -75,8 +96,8 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
 
   // Discover public networks (anyone can join). Everyone gets the featured ones;
   // staff (canFeature) get every public network, to pick which are featured.
-  discoverPublicNetworks: async (page: number = 1, limit: number = 10): Promise<PaginatedResponse<Network & { isMember?: boolean; featured?: boolean }> & { canFeature: boolean }> => {
-    const response = await api.get<APIResponse<Network & { isMember?: boolean; featured?: boolean }> & { canFeature?: boolean }>(`/networks/discovery/public?page=${page}&limit=${limit}`);
+  discoverPublicNetworks: async (page: number = 1, limit: number = 10): Promise<PaginatedResponse<Network & { isMember?: boolean; isOwner?: boolean; featured?: boolean }> & { canFeature: boolean }> => {
+    const response = await api.get<APIResponse<Network & { isMember?: boolean; isOwner?: boolean; featured?: boolean }> & { canFeature?: boolean }>(`/networks/discovery/public?page=${page}&limit=${limit}`);
     return {
       data: response.networks || [],
       pagination: response.pagination || { current: 1, total: 0, count: 0, totalCount: 0 },
@@ -257,6 +278,32 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
     return response.network;
   },
 
+  /** Switch a private network's steward on. Returns the id of the steward's chat. */
+  enableSteward: (networkId: string): Promise<{ conversationId: string }> =>
+    api.post<{ conversationId: string }>(`/networks/${networkId}/steward/enable`, {}),
+
+  /** Switch a network's steward off. */
+  disableSteward: async (networkId: string): Promise<void> => {
+    await api.post(`/networks/${networkId}/steward/disable`, {});
+  },
+
+  /** The steward chat, oldest first; with `after`, only what came after that message. */
+  getStewardChat: async (networkId: string, after?: string): Promise<StewardChatMessage[]> => {
+    const query = after ? `?after=${encodeURIComponent(after)}` : '';
+    const response = await api.get<{ messages?: StewardChatMessage[] }>(`/networks/${networkId}/steward/chat${query}`);
+    return response.messages ?? [];
+  },
+
+  /** The network's members by name and role, as the steward routes list them; used to name who wrote in the steward chat. */
+  getStewardMembers: async (networkId: string): Promise<{ userId: string; name: string; role: 'owner' | 'admin' | 'member' }[]> => {
+    const response = await api.get<{ members?: { userId: string; name: string; role: 'owner' | 'admin' | 'member' }[] }>(`/networks/${networkId}/steward/members`);
+    return response.members ?? [];
+  },
+
+  /** Say something in the steward chat. */
+  postStewardChat: (networkId: string, text: string): Promise<{ messageId: string }> =>
+    api.post<{ messageId: string }>(`/networks/${networkId}/steward/chat`, { text }),
+
   // Regenerate invitation link for private networks
   regenerateInvitationLink: async (networkId: string): Promise<Network> => {
     const response = await api.patch<APIResponse<Network>>(`/networks/${networkId}/regenerate-invitation`);
@@ -278,14 +325,17 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
   },
 
   // Join a public network
-  joinNetwork: async (networkId: string): Promise<{ network: Network; membership?: Member; alreadyMember?: boolean }> => {
+  // Join a public network. With its steward on, this asks instead: status is
+  // pending (or waitlisted) and there is no network until the steward lets them in.
+  joinNetwork: async (networkId: string): Promise<{ status: PublicJoinStatus; network: Network | null; membership?: Member; alreadyMember?: boolean }> => {
     const response = await api.post<{
-      message: string;
-      network: Network;
+      status?: PublicJoinStatus;
+      network: Network | null;
       membership?: Member;
       alreadyMember?: boolean;
     }>(`/networks/${networkId}/join`);
     return {
+      status: response.status ?? (response.alreadyMember ? 'already_member' : 'joined'),
       network: response.network,
       membership: response.membership,
       alreadyMember: response.alreadyMember
@@ -302,6 +352,19 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
       status: response.status,
       network: response.network,
     };
+  },
+
+  /**
+   * Index Early for someone without an invitation: the network to ask, and
+   * where their request stands. `network` is null when there is nothing to ask for.
+   */
+  getIndexEarlyAccess: async (): Promise<IndexEarlyAccess> => {
+    return api.get<IndexEarlyAccess>('/networks/index-early/access');
+  },
+
+  /** Ask for an invite to Index Early. Its owners approve it; asking again changes nothing. */
+  requestIndexEarlyInvite: async (): Promise<IndexEarlyAccess> => {
+    return api.post<IndexEarlyAccess>('/networks/index-early/request', {});
   },
 
   // List people waiting for approval to join a network (owner only)

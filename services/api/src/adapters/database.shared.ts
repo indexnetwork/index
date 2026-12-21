@@ -4,6 +4,7 @@
  * No dependency on lib/protocol. Imported by every database/*.adapter.ts file.
  */
 import { eq, and, or, isNull, isNotNull, sql, count, desc, gt, gte, lt, lte, ne, inArray, ilike, notInArray, asc, not } from 'drizzle-orm/sql';
+import type { SQL } from 'drizzle-orm';
 import * as schema from '../schemas/database.schema';
 import db from '../lib/drizzle/drizzle';
 import { traceAppOperation } from '../lib/sentry-performance';
@@ -14,6 +15,7 @@ import type { Conversation, ConversationParticipant, ConversationSession, Messag
 import type { Id } from '../types/common.types';
 import { log } from '../lib/log';
 import { publishUserInvalidation } from '../lib/user-events';
+import { publishIntentsAddedToNetwork } from '../lib/steward/steward-events';
 
 // Re-export the import surface so domain adapter files import everything from one module.
 export { schema, db, traceAppOperation, normalizeEmbedding, normalizeTelegramSocialValue, log };
@@ -59,6 +61,8 @@ export interface CreateIntentInput {
   felicityClarity?: number | null;
   intentMode?: 'REFERENTIAL' | 'ATTRIBUTIVE' | null;
   speechActType?: 'COMMISSIVE' | 'DIRECTIVE' | null;
+  /** Kinds of opportunity the intent may form; null means all (see allowed-seats). */
+  allowedSeats?: string[] | null;
 }
 export interface UpdateIntentInput {
   payload?: string;
@@ -74,6 +78,8 @@ export interface UpdateIntentInput {
   felicityClarity?: number | null;
   intentMode?: 'REFERENTIAL' | 'ATTRIBUTIVE' | null;
   speechActType?: 'COMMISSIVE' | 'DIRECTIVE' | null;
+  /** Kinds of opportunity the intent may form; null means all (see allowed-seats). */
+  allowedSeats?: string[] | null;
   /** Final row-lock compare-and-set guard for recovery-answer updates only. */
   expectedIntentFingerprint?: string;
   /** Expected owner paired with the recovery-answer fingerprint guard. */
@@ -105,6 +111,8 @@ export interface IntentListRow {
   archivedAt: Date | null;
   sourceType: string | null;
   sourceId: string | null;
+  /** Kinds of opportunity the intent may form; null means all (see allowed-seats). */
+  allowedSeats: string[] | null;
   /**
    * Networks this intent is currently registered to. Empty when the owner
    * shared it nowhere, which lets the UI surface orphaned intents instead of
@@ -247,6 +255,19 @@ export function activeOwnIntentsWhere(userId: string) {
 type DbExecutor = Pick<typeof db, 'execute'>;
 
 /**
+ * `networks.metadata` key naming the Agent Village collective a network stands
+ * for. Such a network holds only intents made for it: joining it imports none,
+ * an intent made without naming a network does not land in it, and an intent
+ * made in it is not imported into networks the person joins later.
+ */
+export const COLLECTIVE_ID_KEY = 'agentVillageCollectiveId';
+
+/** True for a network that stands for an Agent Village collective. */
+export function isCollectiveNetworkSql(networkId: SQL) {
+  return sql`exists (select 1 from ${schema.networks} cn where cn.id = ${networkId} and cn.metadata ? ${COLLECTIVE_ID_KEY})`;
+}
+
+/**
  * Share a member's existing active intents in a network they just joined.
  * Every path that creates a membership (joining, invitation, an approved
  * network request) calls this so a new member never starts with an empty
@@ -256,16 +277,24 @@ type DbExecutor = Pick<typeof db, 'execute'>;
  * @param executor - `db`, or the transaction that created the membership.
  * @param networkId - The network just joined.
  * @param userId - The new member.
+ * @returns The intents newly linked; a caller outside a transaction announces them to the steward.
  */
-export async function linkMemberIntents(executor: DbExecutor, networkId: string, userId: string): Promise<void> {
-  const eligible = and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false));
-  await executor.execute(sql`
+export async function linkMemberIntents(executor: DbExecutor, networkId: string, userId: string): Promise<string[]> {
+  // An intent made in a collective stays there: it is not imported elsewhere.
+  const inCollective = sql`exists (
+    select 1 from ${schema.intentNetworks} cin
+    where cin.intent_id = ${schema.intents.id} and ${isCollectiveNetworkSql(sql`cin.network_id`)}
+  )`;
+  const eligible = and(activeOwnIntentsWhere(userId), eq(schema.intents.isPrivate, false), not(inCollective));
+  const linked = await executor.execute(sql`
     insert into ${schema.intentNetworks} (intent_id, network_id)
     select ${schema.intents.id}, ${networkId}
     from ${schema.intents}
     where ${eligible}
     on conflict (intent_id, network_id) do nothing
+    returning intent_id
   `);
+  return (Array.from(linked) as Array<{ intent_id: string }>).map((row) => row.intent_id);
 }
 
 /**
@@ -474,7 +503,7 @@ export async function upsertIntentNetworkAssignment(
     assignmentMetadata?: import('@indexnetwork/protocol').NetworkAssignmentMetadata,
     visibility?: import('../schemas/database.schema').AssignmentVisibility,
   ): Promise<void> {
-    await db.insert(intentNetworks)
+    const [row] = await db.insert(intentNetworks)
       .values({
         intentId,
         networkId,
@@ -489,5 +518,8 @@ export async function upsertIntentNetworkAssignment(
           ...(assignmentMetadata !== undefined ? { assignmentMetadata } : {}),
           ...(visibility !== undefined ? { visibility } : {}),
         },
-      });
+      })
+      .returning({ inserted: sql<boolean>`(xmax = 0)` });
+    // Only a new link is news to a steward; re-assigning an existing one is not.
+    if (row?.inserted) void publishIntentsAddedToNetwork(networkId, [intentId]);
   }

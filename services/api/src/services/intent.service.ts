@@ -4,12 +4,14 @@ import type { AssignmentVisibility } from '../schemas/database.schema';
 
 import { log } from '../lib/log';
 import { IntentDatabaseAdapter, chatDatabaseAdapter, intentDatabaseAdapter, userDatabaseAdapter } from '../adapters/database.adapter';
+import { isDormant } from '../adapters/dormancy.database.adapter';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
 import { intentIndexing } from '../lib/intent/indexing';
 import { scheduleMutualCheck } from '../lib/intent/mutual-check';
 import { issuePreparationReceipt, readPreparationReceipt } from '../lib/intent/intent.preparation';
 import { IntentEvents } from '../events/intent.event';
+import { normalizeSeats, type Seat } from '../lib/intent/allowed-seats';
 
 const logger = log.service.from("IntentService");
 
@@ -81,6 +83,8 @@ export interface DiscoveredCounterparty {
   bio: string | null;
   location: string | null;
   statement: string;
+  /** Whether they have joined Index. One who has not is a ghost profile: their intent was written for them, not by them. */
+  joined: boolean;
   networkId: string;
   score: number;
 }
@@ -241,8 +245,9 @@ export class IntentService {
     networkIds: string[],
     preparationReceipt?: string,
     source: IntentSource = {},
-    options: { visibility?: AssignmentVisibility; isPrivate?: boolean } = {},
+    options: { visibility?: AssignmentVisibility; isPrivate?: boolean; allowedSeats?: Seat[] | null } = {},
   ): Promise<{ id: string; networkIds: string[] }> {
+    const allowedSeats = options.allowedSeats === undefined ? undefined : normalizeSeats(options.allowedSeats);
     if (options.isPrivate && options.visibility) {
       throw new IntentCreateRejectedError('A private intent has no assignment visibility.');
     }
@@ -258,6 +263,7 @@ export class IntentService {
         embedding,
         sourceType: source.sourceType,
         sourceId: source.sourceId,
+        allowedSeats,
       });
       for (const networkId of networkIds) await this.adapter.assignIntentToNetwork(created.id, networkId);
       this.emitCreated(created.id, userId);
@@ -308,6 +314,7 @@ export class IntentService {
       throw new IntentNetworkMembershipError(missing[0]);
     }
 
+    if (allowedSeats !== undefined) await this.adapter.updateIntent(created.intentId, { allowedSeats });
     this.emitCreated(created.intentId, userId);
     return { id: created.intentId, networkIds: linked };
   }
@@ -332,7 +339,7 @@ export class IntentService {
     userId: string,
     description: string | undefined,
     source: IntentSource = {},
-    options: { isPrivate?: boolean } = {},
+    options: { isPrivate?: boolean; allowedSeats?: Seat[] | null } = {},
   ): Promise<IntentUpdateOutcome> {
     logger.verbose('Updating intent', { intentId, userId });
 
@@ -341,6 +348,11 @@ export class IntentService {
     if (intent.archivedAt) return { kind: 'archived' };
     if (intent.isPrivate && options.isPrivate === false) {
       return { kind: 'rejected', detail: 'A private intent stays private. Create a new one instead.' };
+    }
+
+    if (options.allowedSeats !== undefined) {
+      const updated = await this.adapter.updateIntent(intentId, { allowedSeats: normalizeSeats(options.allowedSeats) });
+      if (!updated) return { kind: 'not_found' };
     }
 
     if (intent.isPrivate || options.isPrivate) {
@@ -547,8 +559,12 @@ export class IntentService {
     const intent = await this.adapter.getIntentById(intentId, userId);
     if (!intent) return { kind: 'not_found' };
     if (intent.archivedAt || (intent.status != null && intent.status !== 'active')) return { kind: 'inactive' };
+    // A quiet member's intents search for no one until they act again.
+    if (await isDormant(userId)) return { kind: 'ok', counterparties: [] };
 
-    const networkScope = await chatDatabaseAdapter.getNetworkIdsForIntent(intentId);
+    // Only networks the searcher still belongs to: a member reaches people,
+    // ghosts included, only where they joined.
+    const networkScope = await chatDatabaseAdapter.getNetworkIdsForIntent(intentId, userId);
     if (networkScope.length === 0) return { kind: 'ok', counterparties: [] };
 
     const limit = input.limit ?? DISCOVER_LIMIT;
@@ -587,6 +603,7 @@ export class IntentService {
           bio: row.bio,
           location: row.location,
           statement: row.statement,
+          joined: row.joined,
           networkId: hit.networkId,
           score: hit.score,
         };
@@ -641,6 +658,9 @@ export class IntentService {
     const intent = await this.adapter.getIntentById(intentId, userId);
     if (!intent) return { kind: 'not_found' };
     if (intent.archivedAt || (intent.status != null && intent.status !== 'active')) return { kind: 'inactive' };
+    // A quiet member opens nothing, and is opened with by no one: a pick can
+    // outlive the search that found someone who has since gone quiet.
+    if (await isDormant(userId)) return { kind: 'ok', opportunities: [] };
 
     logger.verbose('Creating opportunities from picked counterparties', { intentId, userId, count: picks.length });
 
@@ -654,6 +674,7 @@ export class IntentService {
         otherIntentId: intentId,
       });
       if (!initiator || !responder || initiator.userId === responder.userId) continue;
+      if (await isDormant(responder.userId)) continue;
       pairs.push({
         pairKey: pairKeyOf(pick.networkId, initiator.intentId, responder.intentId),
         networkId: pick.networkId,

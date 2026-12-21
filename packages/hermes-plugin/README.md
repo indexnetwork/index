@@ -49,11 +49,11 @@ Then sign in:
 hermes index login
 ```
 
-Open the link and approve it. On this machine the browser finishes sign-in by itself. On a headless host, paste the address the browser lands on back into the command. That saves this device's session as `INDEX_SESSION_TOKEN`.
+Open the link and confirm the code in your browser. That saves this device's session as `INDEX_SESSION_TOKEN` — works both locally and on remote/hosted Hermes instances.
 
 `hermes index status` reports whether the session or an API key is in use. `hermes index logout` revokes the session.
 
-You can also sign in from the **Discover** tab with **Log in with browser**. The callback is a port on the Hermes host, so that button only finishes on a machine where the browser can reach it.
+You can also sign in from the **Discover** tab with **Log in with browser**.
 
 Or set `INDEX_API_KEY` in the Hermes env file. With only a key, the tools and the negotiator run, but registering an agent and choosing the negotiator stay in the web app: create an agent named Hermes under **Settings → Agents** and select it. API keys are under **Settings → advanced**.
 
@@ -62,7 +62,7 @@ New to Hermes? [Get Hermes](https://hermes-agent.nousresearch.com/).
 ## Requirements
 
 - The Hermes gateway running (`hermes gateway run`), or Hermes Desktop
-- [Bun](https://bun.sh), which runs the negotiator
+- [Node.js](https://nodejs.org) or [Bun](https://bun.sh), which runs the negotiator
 - An Index account. `hermes index login` creates one in the browser. An API key from **Settings → advanced** also works.
 
 ## Under the hood
@@ -73,7 +73,7 @@ New to Hermes? [Get Hermes](https://hermes-agent.nousresearch.com/).
 - The plugin calls the Index REST API (`/intents`, `/networks`, `/opportunities`, `/docs`) with this device's own session, saved as `INDEX_SESSION_TOKEN`, or with `INDEX_API_KEY` when no session is set. Rejected writes are never replayed.
 - When `INDEX_API_KEY` is set, the Index MCP server is registered as `mcp_servers.index`.
 - A custom negotiator is off by default. Turn it on with `hermes config set plugins.entries.index-network.settings.custom_negotiator true`; then `$HERMES_HOME/index/negotiator.ts`, when it exists, runs before the built-in negotiator on each turn. It default-exports `(input, next) => turn | stall`. Call `next()` to use the built-in negotiator. With the setting off or no file, the built-in negotiator runs. The process reads the setting and the file when it starts. The setting is required because Hermes file tools can write that file without asking you.
-- When Hermes is your selected negotiator, a long-running Hermes server starts `runtime/dist/negotiator.js` (`@indexnetwork/agent`) with Bun as a background child process, and restarts it if it exits. That server is `hermes gateway run`, Desktop's `hermes serve` backend, or `hermes dashboard`. CLI commands never start it. A lock file, `index-negotiator.lock` in the Hermes home, keeps it to one process. It stops when that server stops, when you pause, or when you select another negotiator. While it runs, it calls the Index API with an API key (minted from your session when you have not set one) and makes model calls through Hermes.
+- When Hermes is your selected negotiator, a long-running Hermes server starts `runtime/dist/negotiator.js` (`@indexnetwork/agent`) with Bun or Node.js as a background child process, and restarts it if it exits. That server is `hermes gateway run`, Desktop's `hermes serve` backend, or `hermes dashboard`. CLI commands never start it. A lock file, `index-negotiator.lock` in the Hermes home, keeps it to one process. It stops when that server stops, when you pause, or when you select another negotiator. While it runs, it calls the Index API with an API key (minted from your session when you have not set one) and makes model calls through Hermes.
 - The desktop half ships as `desktop/plugin.js` and stays off until enabled. It only configures the negotiator; the negotiator runs without it.
 - The morning brief is off until you turn it on in Profile. While this install is the selected negotiator, that switch creates a Hermes cron job at 08:00. Each run wakes the negotiator once per active intent that belongs to a network, which spends a model call and can send outreach. Turning it off, pausing, deselecting Hermes, or uninstalling removes the job.
 - **Sign out** in the Discover tab, or `hermes index logout`, revokes the session on the server.

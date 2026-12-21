@@ -258,3 +258,28 @@
 .signin .auth .av-input { border: 1px solid #b5b5b5; border-radius: 2px; color: #000; }
 .signin .auth .av-input:focus { border-color: #000; }
 .signin .auth .av-input::placeholder { color: #8a8a8a; }
+
+.signin-code {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #000;
+  border-radius: 2px;
+  background: #fff;
+  color: #000;
+  font: 600 22px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-align: center;
+}
+.signin-code-input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #b5b5b5;
+  border-radius: 2px;
+  background: #fff;
+  color: #000;
+  font: 600 16px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.signin-code-input:focus { border-color: #000; outline: none; }

@@ -2584,6 +2584,78 @@
 .pl-open-done {
   margin-top: 14px;
 }
+/* First run's picks: the agent's drafts as boxes with a tick, and under them a box you write
+   your own in. */
+.pl-picks-sub {
+  margin: -8px 0 0;
+  max-width: 560px;
+  font: 400 14px/1.5 "IBM Plex Sans", sans-serif;
+  color: #6b675d;
+}
+.pl-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+.pl-picks > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--pl-line);
+  border-radius: 2px;
+  background: #fff;
+  font: 400 14px/1.45 "IBM Plex Sans", sans-serif;
+  color: #55524a;
+  cursor: pointer;
+}
+.pl-picks > label:hover {
+  border-color: #bbb;
+}
+/* Ticked: the box takes the ink edge and a warm fill. Unticked stays a real choice, only quieter. */
+.pl-picks > label:has(input[type="checkbox"]:checked) {
+  border-color: #000;
+  background: #fff6e8;
+  color: #000;
+}
+.pl-picks > label:has(input[type="checkbox"]:focus-visible) {
+  outline: 2px solid #ff8a00;
+  outline-offset: 1px;
+}
+.ih:not(#_) .pl .pl-picks input[type="checkbox"] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 3px 0 0;
+  accent-color: #ff8a00;
+}
+/* The one you write yourself: its own box under the drafts, tinted so it reads as a field. */
+.pl-open-box.pl-picks-own {
+  margin-top: 20px;
+  background: #faf8f2;
+}
+.pl-open-box.pl-picks-own:focus-within {
+  border-color: #000;
+  background: #fff;
+}
+.ih:not(#_) .pl .pl-picks-own textarea {
+  min-height: 76px;
+  padding: 10px 14px;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  resize: vertical;
+  font: 400 14px/1.5 "IBM Plex Sans", sans-serif;
+  color: #000;
+}
+.ih:not(#_) .pl .pl-picks-own textarea::placeholder {
+  color: #8a8578;
+}
+.pl-picks-foot {
+  margin-top: 16px;
+}
 /* the agent's lines on the new intent page: open, no box (as production) */
 .pl-agent-line.pl-agent-open {
   gap: 14px;

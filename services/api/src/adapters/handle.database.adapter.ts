@@ -1,10 +1,15 @@
 import { and, db, eq, isNull, logger, networks, users } from './database.shared';
+import { takesInviteRequests } from '../lib/index-early';
 import { generateUniqueKey, isUUID, validateKey } from '../lib/keys';
 
 /** Who holds a handle at the root of the web app: a person or a network. */
 export type HandleHolder =
   | { kind: 'user'; id: string }
-  | { kind: 'network'; id: string; title: string; imageUrl: string | null; joinPolicy: 'anyone' | 'invite_only' };
+  | {
+    kind: 'network'; id: string; title: string; imageUrl: string | null; joinPolicy: 'anyone' | 'invite_only';
+    /** Whether someone without an invitation can ask its owners for one. */
+    takesRequests: boolean;
+  };
 
 /** Whose handle is being set, so keeping your own handle is not "taken". */
 export type HandleOwner = { kind: 'user' | 'network'; id: string };
@@ -56,6 +61,7 @@ export class HandleDatabaseAdapter {
         title: network.title,
         imageUrl: network.imageUrl,
         joinPolicy: network.permissions?.joinPolicy === 'anyone' ? 'anyone' : 'invite_only',
+        takesRequests: takesInviteRequests(network.id, network.permissions),
       };
     }
     return null;

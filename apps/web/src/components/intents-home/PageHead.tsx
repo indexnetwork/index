@@ -20,7 +20,7 @@ export default function PageHead({ eyebrow, title, status, dot, centered = false
       <div style={{ flex: 1, minWidth: 240 }}>
         {back && <button type="button" className="pl-back ih-head-back" onClick={back.onClick}>◂ {back.label}</button>}
         {eyebrow && <div className="ih-eyebrow">{eyebrow}</div>}
-        <h1 className="ih-title">{title}</h1>
+        {title && <h1 className="ih-title">{title}</h1>}
         {status && (
           <div className="ih-status">
             {dot && <span className="ih-status-dot" style={{ background: dot }} />}

@@ -55,6 +55,10 @@ export default function NetworkHomePanel({ network }: { network: { id: string; t
     const status = (actions.opportunityStatusMap[item.opportunityId] as OpportunityLifecycleStatus | undefined) ?? item.status;
     return { intentId: NETWORK_RADAR, item, stage: STAGE_OF[radarBucketForOpportunity(status, item.viewerCommitted)!] };
   }), [items, actions.opportunityStatusMap]);
+  const questionScope = useMemo(() => ({
+    intentIds: intents.map((intent) => intent.id),
+    opportunityIds: items.map((item) => item.opportunityId),
+  }), [intents, items]);
   const data: HomeDashboardData = {
     intents, intentsLoaded: loaded,
     radar: { [NETWORK_RADAR]: items, ...Object.fromEntries(intents.map((intent) => [intent.id, []])) },
@@ -66,6 +70,6 @@ export default function NetworkHomePanel({ network }: { network: { id: string; t
 
   return <>
     {failed && <EmptyState tone="error" message="couldn't refresh this network's opportunities." action={{ label: "try again", onClick: () => setRevision((value) => value + 1) }} />}
-    {(!failed || items.length > 0) && <HomeDashboardBody data={data} embedded questionIntentIds={intents.map((intent) => intent.id)} />}
+    {(!failed || items.length > 0) && <HomeDashboardBody data={data} embedded questionScope={questionScope} />}
   </>;
 }

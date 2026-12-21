@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import "@/styles/intents-home.css";
 import "@/styles/plain.css";
 import { PageView, ListHead } from "@/components/intents-home/SplitView";
 import QuestionCard from "@/components/intents-home/QuestionCard";
+import PeopleYouCanHelp from "@/components/intents-home/PeopleYouCanHelp";
+import { useHelpRows } from "@/components/intents-home/useHelpRows";
 import { useUndo } from "@/components/intents-home/undo";
 import { RANK, countPeople, personKey, type Entry, type HomeIntent, type Stage } from "@/components/intents-home/stages";
 import { useAgentWindow, type Decision } from "@/components/intents-home/agentWindowContext";
@@ -22,6 +24,7 @@ import type { NegotiationSummary } from "@/services/negotiations";
 import { useIntentsData } from "@/contexts/IntentsDataContext";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { useShowMore } from "@/components/ui/ShowMore";
+import { useCompact } from "@/hooks/useCompact";
 
 /** How often to reread an intent right after an answer, and for how long. */
 const ANSWER_POLL_MS = 3_000;
@@ -38,6 +41,11 @@ interface Move {
   negotiation: NegotiationSummary;
   turn: NonNullable<NegotiationSummary["lastTurn"]>;
 }
+/** How long Home keeps "in progress" open and loading for intents that were just created. */
+const LOOKING_MS = 10 * 60_000;
+
+/** Intents created a moment ago (onboarding hands them over); the agent is out looking for them. */
+type Looking = Array<{ id: string; text: string }>;
 
 interface Person {
   key: string;
@@ -72,10 +80,11 @@ export type HomeDashboardData = Pick<ReturnType<typeof useIntentsData>,
   "intents" | "intentsLoaded" | "radar" | "radarFailed" | "entriesByIntent" | "opportunityActionLoading" | "handleOpportunityAction" | "loadRadar">;
 
 /** The same body for personal Home and a network's scoped Home. */
-export function HomeDashboardBody({ data, embedded = false, questionIntentIds }: {
+export function HomeDashboardBody({ data, embedded = false, questionScope }: {
   data: HomeDashboardData;
   embedded?: boolean;
-  questionIntentIds?: string[];
+  /** A network's Home: only questions about its opportunities, or about your intents in it. */
+  questionScope?: { intentIds: string[]; opportunityIds: string[] };
 }) {
   const navigate = useNavigate();
   const { user } = useAuthContext();
@@ -83,19 +92,29 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   // The agent has its own window on the desktop (see AppFrame); Home only opens it.
   const { setOpen: toggleAgent, log: openLog, setLog, decisions, decide } = useAgentWindow();
   const later = useUndo();
+  // A phone has no dock beside the page, so the way to the agent sits in the head.
+  const compact = useCompact();
   // A page in the middle; your agent, or whoever you open, docks on the right (see AppFrame).
   const split = (page: ReactNode) => embedded ? <>{page}</> : (
     <PageView
       title={<>{user?.name ? `hi ${user.name.split(" ")[0].toLowerCase()}.` : "hi."} {HOME_STATUS_LINE}</>}
-      actions={<button type="button" className="sv-btn go sm" onClick={() => navigate("/i/new")}>+ new intent</button>}
+      actions={
+        <span className="sv-actions">
+          {compact && <button type="button" className="sv-btn sm" onClick={() => toggleAgent(true)}>talk to your agent</button>}
+          <button type="button" className="sv-btn go sm" onClick={() => navigate("/i/new")}>+ new intent</button>
+        </span>
+      }
     >
       {page}
     </PageView>
   );
 
   const { questions: personalQuestions, all: allQuestions, loaded: personalQuestionsLoaded, answer } = usePersonalQuestions();
-  const questions = questionIntentIds === undefined ? personalQuestions : personalQuestions.filter((question) =>
-    question.intentIds.some((id) => questionIntentIds.includes(id)));
+  // A question about a match belongs where that match was found; one about your intent, wherever the intent is.
+  const questions = questionScope === undefined ? personalQuestions : personalQuestions.filter((question) =>
+    question.matches?.length
+      ? question.matches.some((match) => questionScope.opportunityIds.includes(match.opportunityId))
+      : question.intentIds.some((id) => questionScope.intentIds.includes(id)));
   const questionsLoaded = personalQuestionsLoaded && (!embedded || intentsLoaded);
   // A /q/<id> link lands here as ?q=<id>: that question's card is selected until answered.
   const [linkParams, setLinkParams] = useSearchParams();
@@ -203,14 +222,16 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
     });
   };
 
+  // Not on Index and nobody introducing them: "invite" is the yes, and it opens the invite.
+  const invites = (person: Person) => person.notOnIndex && !person.entries[0].item.introducer;
   const act = (person: Person, action: Decision) => {
     decide(person.key, action);
     // Someone introduced, not set up yet: the review comes first, once the accept is in.
     const review = action === "accepted" && person.userId && !person.notOnIndex
       ? reviewAfterYes(user, { id: person.userId, name: person.name }, person.entries.find((e) => e.item.introducer)?.item.introducer?.name)
       : null;
-    // Accepting opens the chat at once; the accept itself finishes behind it.
-    const chatting = !review && action === "accepted" && !!person.userId && !person.notOnIndex;
+    // Accepting opens the chat at once (for someone not on Index, the invite); the accept itself finishes behind it.
+    const chatting = !review && action === "accepted" && ((!!person.userId && !person.notOnIndex) || invites(person));
     if (chatting) openChat(person);
     // A decision applies to every intent where they are waiting on you.
     const pending = person.entries.filter((e) => e.stage === "awaiting" && !opportunityActionLoading[e.item.opportunityId]);
@@ -231,9 +252,33 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       const next = rest.find((p) => waitingRows.findIndex((row) => row.person.key === p.key) > at) ?? rest[0];
       if (next) openMatch(next); else setLog(null);
     }
-    later(`passed on ${person.name.split(" ")[0]}`, send, () => decide(person.key, null));
+    later(`${invites(person) ? "skipped" : "passed on"} ${person.name.split(" ")[0]}`, send, () => decide(person.key, null));
   };
 
+  // Straight from creating intents: "in progress" is open from the start and loading, so the
+  // people the agent starts talking with land there as they come. Those intents are reread
+  // every few seconds, until someone is ready for each or a while passes.
+  const handedOver = (useLocation().state as { looking?: Looking } | null)?.looking;
+  const [looking, setLooking] = useState<Looking>(() => (Array.isArray(handedOver) ? handedOver : []));
+  // An intent is still being looked into while nobody on it has got past the agents' talks.
+  const stillLooking = looking.filter((intent) => (entriesByIntent[intent.id] ?? []).every((entry) => entry.stage === "talks"));
+  const lookingKey = stillLooking.map((intent) => intent.id).join(",");
+  useEffect(() => {
+    if (!lookingKey) return;
+    const ids = lookingKey.split(",");
+    const poll = setInterval(() => { for (const id of ids) void loadRadar(id, "skeleton"); }, ANSWER_POLL_MS);
+    return () => clearInterval(poll);
+  }, [lookingKey, loadRadar]);
+  useEffect(() => {
+    if (!looking.length) return;
+    // The handover is spent once shown: a reload opens the ordinary Home.
+    navigate(".", { replace: true, state: null });
+    const stop = setTimeout(() => setLooking([]), LOOKING_MS);
+    return () => clearTimeout(stop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The agent is at work on something this page is watching: an answer just given, or new intents.
+  const working = refreshingIds.length > 0 || stillLooking.length > 0;
   const loadingPeople = !intentsLoaded || intents.some((intent) => !radar[intent.id] && !radarFailed[intent.id]);
   // Everyone your agent is still talking with, wherever else they sit: someone
   // waiting on you for one intent can be mid-conversation for another.
@@ -242,6 +287,8 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       .filter((person) => person.entries.some((e) => e.stage === "talks")),
     [byStage],
   );
+  // Fresh intents with nobody in talks yet: "in progress" says the agent is out looking.
+  const lookingOnly = stillLooking.length > 0 && talking.length === 0;
   // At most 3 question cards before "show all ›"; one opened from a /q/ link stays in view past them.
   const questionList = useShowMore(questions, (question) => question.groupId === linkedGroup, 3);
   const waitingList = useShowMore(waitingRows);
@@ -278,10 +325,13 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
   }, [talking, lastMove]);
   // In progress starts folded to one line; it opens into one row per person.
   const [wireOpen, setWireOpen] = useState(false);
+  // People whose intents you could help with; personal Home only.
+  const help = useHelpRows(!embedded);
   usePublishHomeSections(embedded ? [] : [
         { id: "questions", label: "questions", count: questionsLoaded ? questions.length : undefined },
         { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waitingCount },
-        ...(talking.length || refreshingIds.length ? [{ id: "progress", label: "in progress", count: talking.length, loading: refreshingIds.length > 0 }] : []),
+        ...(help.rows?.length ? [{ id: "help", label: "you can help", count: help.rows.length }] : []),
+        ...(talking.length || working ? [{ id: "progress", label: "in progress", count: talking.length, loading: working }] : []),
   ]);
 
   // A card opens its match beside Home; links and buttons inside it keep their own jobs.
@@ -313,7 +363,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
     };
   };
 
-  if (!embedded && intentsLoaded && intents.length === 0 && questionsLoaded && questions.length === 0 && radar["opportunity:inbox"]?.length === 0) {
+  if (!embedded && intentsLoaded && intents.length === 0 && questionsLoaded && questions.length === 0 && radar["opportunity:inbox"]?.length === 0 && !stillLooking.length && !help.rows?.length) {
     return split(
       <div className="sv-empty">
         <p className="sv-p"><b>welcome to index.</b></p>
@@ -334,7 +384,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
       {!questionsLoaded ? (
         <div className="sv-empty"><Placeholder.Rows count={2} avatar={false} label="loading questions" /></div>
       ) : questions.length === 0 ? (
-        <div className="sv-empty">no questions right now.</div>
+        <div className="sv-empty">nothing to answer yet. your agent asks here when it needs a call from you.</div>
       ) : (
         <>
           {questionList.shown.map((question) => (
@@ -366,23 +416,22 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
               <div key={person.key} {...cardProps(person, lead.item.introducer ? "sv-card intro" : "sv-card")}>
                 {lead.item.introducer && <IntroducedLine introducer={lead.item.introducer} />}
                 <UserAvatar id={person.userId ?? person.key} name={person.name} avatar={person.avatar} size={36} />
-                <div className="sv-card-body">
-                  <div className="sv-mrow">
-                    <b>{person.name}</b>
-                    {person.notOnIndex && <span className="sv-via"> · not on index</span>}
-                    {canChat && <button type="button" className="sv-open" onClick={() => openChat(person)}>open chat ›</button>}
-                  </div>
-                  {blurb && <div className="sv-blurb">{blurb}</div>}
-                  {!decision ? (
-                    <div className="sv-actions">
-                      <button type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act(person, "accepted")}>accept</button>
-                      <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act(person, "rejected")}>pass</button>
+                {/* Name and reason on the left, the decision beside them (below, on a phone). */}
+                <div className="sv-card-body sv-side">
+                  <div className="sv-side-main">
+                    <div className="sv-mrow">
+                      <b>{person.name}</b>
+                      {person.notOnIndex && <span className="sv-via"> · not on index</span>}
+                      {canChat && <button type="button" className="sv-open" onClick={() => openChat(person)}>open chat ›</button>}
+                      {decision === "accepted" && invites(person) && <button type="button" className="sv-open" onClick={() => openChat(person)}>invite ›</button>}
                     </div>
-                  ) : decision === "accepted" && person.notOnIndex && lead.item.introducer ? (
-                    <IntroEmailed name={person.name} />
-                  ) : decision === "accepted" && person.notOnIndex && (
+                    {blurb && <div className="sv-blurb">{blurb}</div>}
+                    {decision === "accepted" && person.notOnIndex && lead.item.introducer && <IntroEmailed name={person.name} />}
+                  </div>
+                  {!decision && (
                     <div className="sv-actions">
-                      <button type="button" className="sv-btn" onClick={() => navigate(lead.intentId.startsWith("opportunity:") ? `/u/${person.userId}` : `/i/${lead.intentId}`)}>send invite</button>
+                      <button type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act(person, "accepted")}>{invites(person) ? "invite" : "accept"}</button>
+                      <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act(person, "rejected")}>{invites(person) ? "skip" : "pass"}</button>
                     </div>
                   )}
                 </div>
@@ -392,7 +441,9 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
         </>
       )}
 
-      {(talking.length > 0 || refreshingIds.length > 0) && (
+      {!embedded && <PeopleYouCanHelp {...help} />}
+
+      {(talking.length > 0 || working) && (
         <>
           <ListHead id="progress">
             in progress
@@ -411,13 +462,18 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
               ))}
             </span>
             <span className="sv-strip-t">
-              {refreshingIds.length > 0
+              {lookingOnly
+                // New intents, nobody in talks yet: say so on the line where they will be counted.
+                ? <>your agent is out looking for the right people. the ones it starts talking with show up here.</>
+                : refreshingIds.length > 0
                 ? <>your agent is talking with <Placeholder.Count label="updating" /> people</>
                 : <>your agent is talking with {talking.length} {talking.length === 1 ? "person" : "people"}</>}
             </span>
-            <button type="button" className="sv-open" aria-expanded={wireOpen} onClick={() => setWireOpen((open) => !open)}>
-              {wireOpen ? "show fewer" : "see all ›"}
-            </button>
+            {!lookingOnly && (
+              <button type="button" className="sv-open" aria-expanded={wireOpen} onClick={() => setWireOpen((open) => !open)}>
+                {wireOpen ? "show fewer" : "see all ›"}
+              </button>
+            )}
           </div>
           {/* Open, one row per person: what the agents said last, in one whole sentence, and the way into its log. */}
           {wireOpen && talkingRows.map((person) => {
@@ -456,6 +512,7 @@ export function HomeDashboardBody({ data, embedded = false, questionIntentIds }:
           })}
         </>
       )}
+
     </>,
   );
 }

@@ -4,12 +4,14 @@ export {
   wakesHost,
 } from "./client.ts";
 export type {
+  AgentBudget,
   ConnectedEvent,
   ConversationMessage,
   Counterparty,
   CounterpartyPick,
   Index,
   IntentLifecycleWireStatus,
+  IntentSpend,
   IntentStatus,
   IntentSummary,
   Introduction,

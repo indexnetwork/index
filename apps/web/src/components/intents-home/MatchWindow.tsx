@@ -5,6 +5,7 @@ import ChatView from "@/components/chat/ChatView";
 import { InAppFrameContext } from "@/components/intents-home/appFrameContext";
 import { useAgentWindow } from "@/components/intents-home/agentWindowContext";
 import { IntroEmailed } from "@/components/intents-home/IntroEmailed";
+import { InviteStep } from "@/components/intents-home/InviteStep";
 import { PersonPane, PersonSummary, type PersonTab } from "@/components/intents-home/PersonPane";
 import { personKey, type Entry } from "@/components/intents-home/stages";
 import { useUndo } from "@/components/intents-home/undo";
@@ -26,7 +27,7 @@ export default function MatchWindow() {
   const navigate = useNavigate();
   const { user } = useAuthContext();
   const { log: match, setLog, decisions, decide } = useAgentWindow();
-  const { entriesByIntent, opportunityActionLoading, handleOpportunityAction, loadRadar } = useIntentsData();
+  const { intents, entriesByIntent, opportunityActionLoading, handleOpportunityAction, loadRadar } = useIntentsData();
   const opportunities = useOpportunities();
   const { conversations } = useConversation();
   const later = useUndo();
@@ -71,7 +72,9 @@ export default function MatchWindow() {
   const chatExists = !!match.userId && conversations.some((conv) => (conv.participants ?? [])
     .some((p) => p.participantType === "user" && p.participantId === match.userId));
   const accepted = stage === "chat" || chatExists || (key ? decisions[key] === "accepted" : false);
-  const chatOff = accepted && match.userId && !match.notOnIndex ? undefined
+  // Not on Index and nobody introducing them: the chat tab is the invite, and inviting is the yes.
+  const inviting = !!match.notOnIndex && !item?.introducer && stage !== "closed";
+  const chatOff = inviting || (accepted && match.userId && !match.notOnIndex) ? undefined
     : stage === "awaiting" ? `accept and your chat with ${first} starts right here.`
     : match.notOnIndex || !match.userId ? `${first} isn't on index yet. the chat opens here once they join.`
     : stage === "closed" ? "this one is closed."
@@ -79,6 +82,10 @@ export default function MatchWindow() {
   const tab: PersonTab = match.view === "chat" ? "chat" : "summary";
   const setTab = (next: PersonTab) => setLog({ ...match, view: next === "chat" ? "chat" : undefined });
   const close = () => setLog(null);
+  const intentFor = (id?: string) => {
+    const intent = id ? intents.find((i) => i.id === id) : undefined;
+    return intent?.summary?.trim() || intent?.payload?.trim() || undefined;
+  };
 
   const act = (action: "accepted" | "rejected") => {
     // The list leaves a line where they were, whichever side the decision came from.
@@ -87,8 +94,8 @@ export default function MatchWindow() {
     const review = action === "accepted" && match.userId && !match.notOnIndex
       ? reviewAfterYes(user, { id: match.userId, name: match.name }, item?.introducer?.name)
       : null;
-    // Accepting opens the chat at once; the accept finishes behind it.
-    const chatting = !review && action === "accepted" && !!match.userId && !match.notOnIndex;
+    // Accepting opens the chat (or the invite) at once; the accept finishes behind it.
+    const chatting = !review && action === "accepted" && ((!!match.userId && !match.notOnIndex) || inviting);
     if (chatting) setLog({ ...match, view: "chat" });
     const pending = entries.filter((e) => e.stage === "awaiting" && !opportunityActionLoading[e.item.opportunityId]);
     const send = () => void Promise.all(pending.map((entry) => handleOpportunityAction(entry.item.opportunityId, action, match.userId, {
@@ -101,19 +108,17 @@ export default function MatchWindow() {
     });
     if (action === "accepted") { send(); return; }
     setLog(null);
-    later(`passed on ${first}`, send, () => { if (key) decide(key, null); setLog(match); });
+    later(`${inviting ? "skipped" : "passed on"} ${first}`, send, () => { if (key) decide(key, null); setLog(match); });
   };
 
   const actions = stage === "awaiting" && !accepted ? (
     <>
-      <button aria-busy={busy} type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act("accepted")}>{busy ? "accepting" : "accept"}</button>
-      <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act("rejected")}>pass</button>
+      <button aria-busy={busy} type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act("accepted")}>{inviting ? "invite" : busy ? "accepting" : "accept"}</button>
+      <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act("rejected")}>{inviting ? "skip" : "pass"}</button>
     </>
   ) : undefined;
   const foot = stage === "chat" && match.notOnIndex && lead && lead.item.introducer ? (
     <IntroEmailed name={match.name} className="note" />
-  ) : stage === "chat" && match.notOnIndex && lead ? (
-    <button type="button" className="sv-btn" onClick={() => navigate(lead.intentId.startsWith("opportunity:") ? `/u/${match.userId}` : `/i/${lead.intentId}`)}>send invite</button>
   ) : stage === "closed" ? (
     <span className="note">this one is closed.</span>
   ) : undefined;
@@ -130,7 +135,16 @@ export default function MatchWindow() {
       actions={actions}
       foot={foot}
       summary={<PersonSummary userId={match.userId} notOnIndex={match.notOnIndex} focusId={match.opportunityId} openId={match.view === "log" ? match.opportunityId : undefined} why={surfaced} introducer={item?.introducer} />}
-      chat={match.userId && (
+      chat={inviting ? (
+        <InviteStep
+          name={match.name}
+          userId={match.userId}
+          intent={intentFor(lead?.intentId)}
+          senderName={user?.name}
+          // Sending from here while it still waits on you is the yes.
+          onSend={() => { if (stage === "awaiting" && !accepted && !busy) act("accepted"); }}
+        />
+      ) : match.userId && (
         <InAppFrameContext.Provider value>
           <ChatView key={match.userId} userId={match.userId} userName={match.name} userAvatar={match.avatar ?? undefined} onClose={close} bare onCount={setChatCount} />
         </InAppFrameContext.Provider>

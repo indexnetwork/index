@@ -35,6 +35,7 @@
 .idk-setup p { margin: 0 0 12px; }
 .idk .idk-steps { list-style: none; margin: 14px 0 0; padding: 0; }
 .idk .idk-steps li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px dashed var(--idk-line); margin: 0; }
+.idk .idk-steps.one li { grid-template-columns: 1fr auto; }
 .idk-steps li .n { width: 22px; height: 22px; border: 1px solid #000; display: grid; place-items: center; font: 700 11px var(--idk-mono); }
 .idk-steps li.done .n { background: var(--idk-org); }
 .idk-steps li.todo { color: var(--idk-ink3); }

@@ -12,18 +12,18 @@ import { useNetworks } from "@/contexts/APIContext";
 import { useNetworksState } from "@/contexts/NetworksContext";
 import { apiClient, isNotFoundError } from "@/lib/api";
 import { log } from "@/lib/logger";
-import { rememberAfterFirstRun } from "@/lib/after-first-run";
 import { needsOnboarding } from "@/services/onboarding";
-import { NetworkJoinPage, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
+import { NetworkJoinPage, RequestToJoin, WaitingToJoin, joinLabel, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
 import { networksService as publicNetworks } from "@/services/networks";
 import { useBack } from "@/hooks/useBack";
+import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
 import { Placeholder } from "@/components/ui/Placeholder";
 
 const logger = log.page.from("handle");
 
 type Holder =
   | { kind: "user"; id: string }
-  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only" };
+  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only"; takesRequests?: boolean };
 
 /**
  * `index.network/<handle>`: a username or a network's link name. The two
@@ -71,12 +71,14 @@ export default function HandlePage() {
 /**
  * A network at its link name. Members get the network itself; everyone else
  * gets the same one-column page as an invite link: a join button for open
- * networks, and for invite-only ones, how to get in. A signed-out click signs in
- * and comes back with `?join=1`, which joins without asking twice.
+ * networks, and for invite-only ones, how to get in: by a member's link, or,
+ * where the network takes them, by asking for an invite. A signed-out click
+ * signs in and comes back with `?join=1` or `?request=1`, which joins or asks
+ * without asking twice.
  */
 function NetworkHandle({ handle, network }: { handle: string; network: Extract<Holder, { kind: "network" }> }) {
   const { isAuthenticated, isLoading: authLoading, user } = useAuthContext();
-  const { networks, loading: networksLoading, addNetwork } = useNetworksState();
+  const { networks, loading: networksLoading, addNetwork, refreshNetworks } = useNetworksState();
   const networksService = useNetworks();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -87,23 +89,38 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
 
   const isMember = !!networks?.some((n) => n.id === network.id);
   const open = network.joinPolicy === "anyone";
-  // The invite page's numbers and summary. Open networks show them; invite-only ones keep them behind the invite.
+  // The invite page's numbers and summary. Open networks show them, and so does one
+  // that can be asked for an invite; other invite-only ones keep them behind the invite.
+  const shown = open || !!network.takesRequests;
   const pulse = useLivePulse(
-    open && !isMember ? network.id : null,
+    shown && !isMember ? network.id : null,
     () => publicNetworks.getPublicNetworkPulse(network.id),
     () => publicNetworks.getPublicNetworkSummary(network.id),
   );
   const returning = params.get("join") === "1";
+  // Invite-only, and its owners take requests: ask here, then wait for them.
+  const canRequest = !open && !!network.takesRequests;
+  // Read for anyone signed in and outside it: they may have asked already, by
+  // a request here or by an invitation link, and be waiting to be let in.
+  const invite = useIndexEarlyAccess(isAuthenticated && !networksLoading && !isMember);
+  const sendRequest = invite.request;
+  const returningToRequest = params.get("request") === "1";
+  const autoRequested = useRef(false);
+  // Asking is answered here; a read still in flight has nothing to say yet.
+  const standing = invite.access?.network?.id === network.id ? invite.access.status : null;
+  // A public network with a steward: joining asks, then waits for it.
+  const [asked, setAsked] = useState(false);
+  const waiting = asked || standing === "pending" || standing === "waitlisted";
 
   useEffect(() => {
-    if (!open || isMember) return;
+    if (!shown || isMember) return;
     let active = true;
     apiClient
       .getPublic<{ network: { prompt?: string | null } }>(`/networks/public/${network.id}`)
       .then((res) => { if (active) setPreview(res.network); })
       .catch((err) => logger.error("Failed to load network preview", { error: err }));
     return () => { active = false; };
-  }, [open, isMember, network.id]);
+  }, [shown, isMember, network.id]);
 
   const join = useCallback(async () => {
     // Signed-out visitors sign in and come back here with ?join=1, which joins.
@@ -116,14 +133,18 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     try {
       const result = await networksService.joinNetwork(network.id);
       setParams({}, { replace: true });
-      // New here: first run, which ends back on this network.
+      if (!result.network) {
+        setAsked(true);
+        return;
+      }
+      // Keep membership current before leaving for onboarding, including when
+      // the server already knows the member but this tab's list is stale.
+      addNetwork(result.network);
+      // New here: first run, which ends on Home.
       if (needsOnboarding(user)) {
-        rememberAfterFirstRun(`/${handle}`);
         navigate("/onboarding", { replace: true });
         return;
       }
-      // Membership flips this page over to the network itself.
-      if (!result.alreadyMember) addNetwork(result.network);
     } catch (err) {
       logger.error("Failed to join network", { error: err });
       setFailed(true);
@@ -131,6 +152,29 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
       setJoining(false);
     }
   }, [isAuthenticated, navigate, handle, networksService, network.id, setParams, user, addNetwork]);
+
+  const requestInvite = useCallback(async () => {
+    // Signed-out visitors sign in and come back here with ?request=1, which asks.
+    if (!isAuthenticated) {
+      navigate(`/login?next=${encodeURIComponent(`/${handle}?request=1`)}`);
+      return;
+    }
+    const result = await sendRequest();
+    if (!result) return;
+    setParams({}, { replace: true });
+    // Let in on the spot (already a member): show the network.
+    if (result.status === "member") {
+      await refreshNetworks();
+    }
+    // Still waiting: first run comes once they are in a network.
+  }, [isAuthenticated, navigate, handle, sendRequest, setParams, refreshNetworks]);
+
+  // Back from signing in to ask: ask now, unless a request is already on file.
+  useEffect(() => {
+    if (!returningToRequest || !canRequest || !isAuthenticated || networksLoading || isMember || autoRequested.current) return;
+    autoRequested.current = true;
+    void requestInvite();
+  }, [returningToRequest, canRequest, isAuthenticated, networksLoading, isMember, requestInvite]);
 
   // Back from signing in to join: join now.
   useEffect(() => {
@@ -155,21 +199,33 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
       kicker="a network on index"
       title={network.title}
       avatar={<NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={56} />}
-      lede={networkLede(open ? preview?.prompt : null)}
+      lede={networkLede(shown ? preview?.prompt : null)}
       pulse={pulse}
     >
       <div className="invite-actions">
-        {open ? (
+        {waiting ? (
+          <WaitingToJoin networkId={network.id} title={network.title} />
+        ) : open ? (
           <div className="invite-way">
             <button aria-busy={joining} type="button" className="site-btn site-btn--block" disabled={joining} onClick={() => void join()}>
-              {joining ? "joining…" : "join network →"}
+              {joining ? "joining…" : joinLabel(network.title)}
             </button>
             <p className="invite-hint" role="status">
               {failed ? "couldn't join right now. try again in a moment." : "your agent starts looking among its members right away."}
             </p>
           </div>
+        ) : canRequest ? (
+          <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
         ) : (
           <>
+            {/* Signed out, they may already be in it: members added by their
+                owners, before they ever signed in, only find out by signing in. */}
+            {!isAuthenticated && (
+              <div className="invite-way">
+                <Link className="site-btn site-btn--block" to={`/login?next=${encodeURIComponent(`/${handle}`)}`}>sign in →</Link>
+                <p className="invite-hint">already a member? sign in, and it opens.</p>
+              </div>
+            )}
             <p className="site-p">this network is invite-only. ask a member for its invite link, and it lets you straight in.</p>
             <div className="site-btn-row">
               <Link className="site-btn site-btn--secondary" to="/">{isAuthenticated ? "go home →" : "see what index is →"}</Link>

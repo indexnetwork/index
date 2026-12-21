@@ -4,6 +4,7 @@ import { IntentEvents } from '../events/intent.event';
 import { emitOpportunityTransitionBestEffort } from '../events/opportunity.event';
 import { canApplyExpectedIntentUpdate, computeIntentFingerprint } from '../lib/intent/intent.fingerprint';
 import { publishUserEvent, publishUserInvalidation, type IntentLifecycleWireStatus } from '../lib/user-events';
+import { publishIntentsAddedToNetwork } from '../lib/steward/steward-events';
 import { recordOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import { negotiationDatabaseAdapter } from './negotiation.database.adapter';
 
@@ -112,6 +113,7 @@ export class IntentDatabaseAdapter {
           felicityClarity: data.felicityClarity,
           intentMode: data.intentMode,
           speechActType: data.speechActType,
+          allowedSeats: data.allowedSeats,
         })
         .returning({
           id: schema.intents.id,
@@ -154,6 +156,8 @@ export class IntentDatabaseAdapter {
     try {
       const updateData: Record<string, unknown> = { updatedAt: new Date() };
       if (data.payload !== undefined) updateData.payload = data.payload;
+      // New words are a new ask: its introduction potential is judged again.
+      if (data.payload !== undefined) updateData.introPotential = null;
       if (data.summary !== undefined) updateData.summary = data.summary;
       if (data.embedding !== undefined) updateData.embedding = data.embedding;
       if (data.isPrivate !== undefined) updateData.isPrivate = data.isPrivate;
@@ -166,6 +170,7 @@ export class IntentDatabaseAdapter {
       if (data.felicityClarity !== undefined) updateData.felicityClarity = data.felicityClarity;
       if (data.intentMode !== undefined) updateData.intentMode = data.intentMode;
       if (data.speechActType !== undefined) updateData.speechActType = data.speechActType;
+      if (data.allowedSeats !== undefined) updateData.allowedSeats = data.allowedSeats;
 
       const result = await db.transaction(async (tx) => {
         const [before] = await tx.select({
@@ -545,6 +550,7 @@ export class IntentDatabaseAdapter {
         archivedAt: schema.intents.archivedAt,
         sourceType: schema.intents.sourceType,
         sourceId: schema.intents.sourceId,
+        allowedSeats: schema.intents.allowedSeats,
         firstDiscoverySucceededAt: schema.intents.firstDiscoverySucceededAt,
       })
         .from(schema.intents)
@@ -773,6 +779,7 @@ export class IntentDatabaseAdapter {
       archivedAt: schema.intents.archivedAt,
       sourceType: schema.intents.sourceType,
       sourceId: schema.intents.sourceId,
+      allowedSeats: schema.intents.allowedSeats,
       firstDiscoverySucceededAt: schema.intents.firstDiscoverySucceededAt,
     })
       .from(schema.intents)
@@ -826,12 +833,12 @@ export class IntentDatabaseAdapter {
    *
    * @param _intentId - The searching intent. Kept so callers stay stable.
    * @param candidateIntentIds - Candidate intent ids from vector retrieval.
-   * @returns One row per candidate, with its statement and owner.
+   * @returns One row per candidate, with its statement, owner, and whether that owner has joined Index.
    */
   async listCounterpartyCandidates(
     _intentId: string,
     candidateIntentIds: string[],
-  ): Promise<{ id: string; userId: string; name: string; bio: string | null; location: string | null; statement: string }[]> {
+  ): Promise<{ id: string; userId: string; name: string; bio: string | null; location: string | null; statement: string; joined: boolean }[]> {
     if (candidateIntentIds.length === 0) return [];
 
     return db.select({
@@ -841,6 +848,7 @@ export class IntentDatabaseAdapter {
       bio: schema.users.intro,
       location: schema.users.location,
       statement: schema.intents.payload,
+      joined: schema.users.emailVerified,
     })
       .from(schema.intents)
       .innerJoin(schema.users, eq(schema.users.id, schema.intents.userId))
@@ -861,7 +869,7 @@ export class IntentDatabaseAdapter {
     assignmentMetadata?: import('@indexnetwork/protocol').NetworkAssignmentMetadata,
     visibility?: import('../schemas/database.schema').AssignmentVisibility,
   ): Promise<void> {
-    await db.insert(schema.intentNetworks)
+    const [row] = await db.insert(schema.intentNetworks)
       .values({
         intentId,
         networkId,
@@ -876,7 +884,10 @@ export class IntentDatabaseAdapter {
           ...(assignmentMetadata !== undefined ? { assignmentMetadata } : {}),
           ...(visibility !== undefined ? { visibility } : {}),
         },
-      });
+      })
+      .returning({ inserted: sql<boolean>`(xmax = 0)` });
+    // Only a new link is news to a steward; re-assigning an existing one is not.
+    if (row?.inserted) void publishIntentsAddedToNetwork(networkId, [intentId]);
   }
 
   /**
@@ -959,6 +970,9 @@ export class IntentDatabaseAdapter {
         ...(visibility !== undefined ? { visibility } : {}),
       });
       return { kind: 'assigned' } as const;
+    }).then((result) => {
+      if (result.kind === 'assigned') void publishIntentsAddedToNetwork(networkId, [intentId], userId);
+      return result;
     });
   }
 

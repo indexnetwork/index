@@ -36,9 +36,20 @@ export interface NetworkPermissionsState {
   contextInjection?: { discovery: boolean };
   /** Only honoured while `joinPolicy` is `invite_only`: link joins wait for an owner. */
   requireAdminApproval?: boolean;
+  /** The network's steward agent. Only `enabled` is ever shown to clients. */
+  steward?: { enabled: boolean; agentId: string; ownerUserId: string; conversationId: string; apiKeyId: string };
 }
 
-export type NetworkJoinRequestStatus = 'pending' | 'declined';
+/**
+ * `waitlisted` and `blocked` are set by the network steward. Applicants only
+ * ever see `pending`, `waitlisted` or `declined`; `blocked` reads as `waitlisted`.
+ */
+/**
+ * Where a join request stands. `admitted` is the record of a decided admit
+ * kept beside the membership; it is inert for every queue and for the
+ * applicant, and is cleared when the membership ends.
+ */
+export type NetworkJoinRequestStatus = 'pending' | 'waitlisted' | 'blocked' | 'declined' | 'admitted';
 
 /**
  * Early-access "request a network" details, stored under `networks.metadata.request`.
@@ -110,6 +121,14 @@ export const users = pgTable('users', {
    * them, and the sender is not told. Clearing it reveals those messages.
    */
   shadowbannedAt: timestamp('shadowbanned_at', { withTimezone: true }),
+  /**
+   * The member's own last activity: a signed-in request, their external
+   * agent, an email link or reply, or an email click well after delivery.
+   * Never the hosted agent acting alone. Written at most hourly. A verified
+   * member quiet past DORMANT_DAYS is left out of matching; see
+   * dormancy.database.adapter.ts.
+   */
+  lastActiveAt: timestamp('last_active_at', { withTimezone: true }).defaultNow(),
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -117,6 +136,7 @@ export const users = pgTable('users', {
 }, (table) => ({
   usersEmailUnique: uniqueIndex('users_email_unique').on(table.email),
   usersKeyUnique: uniqueIndex('users_key_unique').on(table.username),
+  usersLastActiveAtIdx: index('users_last_active_at_idx').on(table.lastActiveAt),
 }));
 
 export const userSocials = pgTable('user_socials', {
@@ -457,6 +477,27 @@ export const emailEvents = pgTable('email_events', {
   userIdIdx: index('email_events_user_id_idx').on(table.userId, table.occurredAt),
 }));
 
+/**
+ * One MCP tool call per row, for tool adoption, latency, and error counts.
+ * No arguments or response text are stored; user_id has no foreign key so
+ * deleting a user keeps the counts.
+ */
+export const mcpToolCalls = pgTable('mcp_tool_calls', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id').notNull(),
+  authKind: text('auth_kind').notNull(),
+  credentialId: text('credential_id'),
+  tool: text('tool').notNull(),
+  ok: boolean('ok').notNull(),
+  errorCode: text('error_code'),
+  durationMs: integer('duration_ms').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  createdAtIdx: index('mcp_tool_calls_created_at_idx').on(table.createdAt),
+  toolCreatedAtIdx: index('mcp_tool_calls_tool_created_at_idx').on(table.tool, table.createdAt),
+  userCreatedAtIdx: index('mcp_tool_calls_user_created_at_idx').on(table.userId, table.createdAt),
+}));
+
 export interface OpportunityDetection {
   source: 'opportunity_graph' | 'chat' | 'cron' | 'member_added' | 'introducer' | 'mutual_check';
   createdBy?: Id<'users'> | string;
@@ -606,6 +647,20 @@ export const intents = pgTable('intents', {
   felicitySincerity: integer('felicity_sincerity'),
   felicityClarity: integer('felicity_clarity'),
   status: intentStatusEnum('status').default('active'),
+  /**
+   * 0 to 100: how much a warm introduction would help this intent, judged
+   * from its text. Only intents at or above the introducer threshold are
+   * shown to people who might introduce someone. Null until scored, and
+   * again after the text changes.
+   */
+  introPotential: integer('intro_potential'),
+  /**
+   * Which kinds of opportunity this intent may form: 'peer' (other members'
+   * agents match it directly), 'introducer' (someone introduces its owner to
+   * one of their contacts), 'ghost' (the other side is not on Index yet).
+   * Null means all of them, and the owner's agent decides case by case.
+   */
+  allowedSeats: text('allowed_seats').array(),
 }, (table) => [
   index('embeddingIndex').using('hnsw', table.embedding.op('vector_cosine_ops')),
 ]);
@@ -651,6 +706,10 @@ export const networkJoinRequests = pgTable('network_join_requests', {
   networkId: text('network_id').notNull().references(() => networks.id),
   userId: text('user_id').notNull().references(() => users.id),
   status: text('status').$type<NetworkJoinRequestStatus>().notNull().default('pending'),
+  source: text('source').$type<'request' | 'link'>().notNull().default('request'),
+  decidedBy: text('decided_by').$type<'owner' | 'steward'>(),
+  reason: text('reason'),
+  decidedAt: timestamp('decided_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({
@@ -956,6 +1015,49 @@ export const questionGroupMembers = pgTable('question_group_members', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   groupIdx: index('question_group_members_group_idx').on(table.groupId),
+}));
+
+/**
+ * What one agent may spend for its owner. The budget belongs to the agent
+ * that takes the turns: an external negotiator has its own, and a hosted seat
+ * spends on the system negotiator's row for that owner. A missing row means
+ * the platform's default.
+ */
+export const agentBudgets = pgTable('agent_budgets', {
+  ownerId: text('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /**
+   * The agent this budget belongs to: an external agent's id, or the system
+   * negotiator's well-known id for a hosted seat. Not a foreign key, because
+   * the system negotiator's row is seeded rather than migrated, and a charge
+   * must never depend on it existing.
+   */
+  agentId: text('agent_id').notNull(),
+  /** The hard monthly cap, in US cents. */
+  monthlyCents: integer('monthly_cents').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.ownerId, table.agentId] }),
+}));
+
+/**
+ * One charge: an agent accepted for its owner, and the negotiation settled as
+ * agreed. Written in the accept's own transaction, so a charge exists exactly
+ * when the agreement does. One per owner and opportunity.
+ */
+export const agentSpend = pgTable('agent_spend', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  /** The owner the agent spent for. */
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** The agent that accepted and whose budget paid; see `agentBudgets.agentId`. */
+  agentId: text('agent_id').notNull(),
+  opportunityId: text('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
+  /** The intent the accepting seat stood on; null for an identity seat. */
+  intentId: text('intent_id').references(() => intents.id, { onDelete: 'set null' }),
+  amountCents: integer('amount_cents').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  userOpportunityIdx: uniqueIndex('agent_spend_user_opportunity_idx').on(table.userId, table.opportunityId),
+  agentCreatedIdx: index('agent_spend_user_agent_created_idx').on(table.userId, table.agentId, table.createdAt),
 }));
 
 export type QuestionGroup = typeof questionGroups.$inferSelect;

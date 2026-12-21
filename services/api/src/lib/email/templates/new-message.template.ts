@@ -10,6 +10,8 @@ export interface NewMessageParams {
   messages: NewMessageLine[];
   url: string;
   settingsUrl: string;
+  /** True when replying to this email posts into the conversation. */
+  replyable?: boolean;
 }
 
 export interface NewMessageEmail {
@@ -40,7 +42,7 @@ export const newMessageTemplate = (p: NewMessageParams): NewMessageEmail => {
   const html = `<div style="font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; line-height: 1.7; color: #111; max-width: 560px;">
   <p>${sender ? `${escapeHtml(sender)} wrote to you, ${escapeHtml(firstName)}.` : `${escapeHtml(firstName)}, you have new messages.`}</p>
   ${messages.map((message) => `<p style="color: #333;">${escapeHtml(line(message))}</p>`).join('\n  ')}
-  <p><a href="${href(p.url)}" style="color: #111;">Open the chat</a></p>
+  <p><a href="${href(p.url)}" style="color: #111;">Open the chat</a>${p.replyable ? ' <span style="color: #666;">or reply to this email.</span>' : ''}</p>
   <p style="color: #999; font-size: 11px; margin-top: 28px;"><a href="${href(p.settingsUrl)}" style="color: #999;">Turn off message emails</a></p>
 </div>`;
 
@@ -48,7 +50,7 @@ export const newMessageTemplate = (p: NewMessageParams): NewMessageEmail => {
     sender ? `${sender} wrote to you, ${firstName}.` : `${firstName}, you have new messages.`,
     ...messages.flatMap((message) => ['', line(message)]),
     '',
-    `Open the chat: ${p.url}`,
+    p.replyable ? `Reply to this email, or open the chat: ${p.url}` : `Open the chat: ${p.url}`,
     '',
     `Turn off message emails: ${p.settingsUrl}`,
   ].join('\n');

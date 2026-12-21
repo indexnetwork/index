@@ -39,16 +39,22 @@ export default function OnboardingPage() {
   const [moved, setMoved] = useState(cameBack);
   const [name, setName] = useState("");
   const [lookup, setLookup] = useState<PublicProfileLookup | null>(null);
+  const [lookupFailed, setLookupFailed] = useState(false);
 
   useEffect(() => {
     if (step !== "looking-up") return;
     let cancelled = false;
-    // Nothing found is not a failure: the review just opens empty and says so.
     onboardingService.lookUp(name)
-      .catch(() => null)
       .then((result) => {
         if (cancelled) return;
+        setLookupFailed(false);
         setLookup(result);
+        setStep("review");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLookup(null);
+        setLookupFailed(true);
         setStep("review");
       });
     return () => { cancelled = true; };
@@ -73,7 +79,7 @@ export default function OnboardingPage() {
       navigate(next, { replace: true });
     } }} />;
   }
-  else if (step === "review") body = <ProfileSettings firstRun={{ lookup, name, returning: confirmed, onBack: () => setStep("name"), onDone: () => { setConfirmed(true); setStep("how"); } }} />;
+  else if (step === "review") body = <ProfileSettings firstRun={{ lookup, name, lookupFailed, onRetry: () => setStep("looking-up"), returning: confirmed, onBack: () => setStep("name"), onDone: () => { setConfirmed(true); setStep("how"); } }} />;
   else {
     body = (
       <AskName

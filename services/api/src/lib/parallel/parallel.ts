@@ -362,12 +362,12 @@ export async function crawlLinksForIndex(urls: string[]): Promise<CrawlResult> {
 export { parallelClient };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Chat API for Profile Enrichment
+// Responses API for Profile Enrichment
 // ─────────────────────────────────────────────────────────────────────────────
 
-const PARALLEL_CHAT_URL = 'https://api.parallel.ai';
+const PARALLEL_RESPONSES_URL = 'https://api.parallel.ai/v1';
 
-/** Zod schema for validating Parallel Chat API enrichment responses. */
+/** Zod schema for validating Parallel Responses API enrichment responses. */
 const enrichmentResultSchema = z.object({
   identity: z.object({
     name: z.string(),
@@ -392,7 +392,7 @@ const enrichmentResultSchema = z.object({
   isHuman: z.boolean(),
 });
 
-/** Structured profile enrichment result from Parallel Chat API. */
+/** Structured profile enrichment result from Parallel Responses API. */
 export type ParallelEnrichmentResult = z.infer<typeof enrichmentResultSchema>;
 
 /** JSON schema for profile enrichment response format. */
@@ -486,10 +486,10 @@ export function extractHandle(value: string, platform: 'x' | 'linkedin' | 'githu
 }
 
 /**
- * Enriches a user profile using Parallel Chat API.
+ * Enriches a user profile using Parallel Responses API.
  * Returns structured profile data including identity, narrative, attributes, and social links.
  * @param request - User identifiers (name, email, social URLs)
- * @returns Structured profile enrichment result, or null if enrichment failed
+ * @returns Structured profile enrichment result, or null when no identifiers were supplied
  * @throws {Error} If `PARALLELS_API_KEY` is not defined.
  * @throws {Error} If the chat request fails with a non-retryable error.
  */
@@ -506,6 +506,7 @@ export async function enrichUserProfile(request: ParallelSearchRequestStruct): P
     request.linkedin ||
     request.github ||
     request.bluesky ||
+    request.telegram ||
     request.websites?.length
   );
 
@@ -524,12 +525,13 @@ export async function enrichUserProfile(request: ParallelSearchRequestStruct): P
   if (request.twitter) promptParts.push(`Twitter: ${request.twitter}`);
   if (request.linkedin) promptParts.push(`LinkedIn: ${request.linkedin}`);
   if (request.bluesky) promptParts.push(`Bluesky: ${request.bluesky}`);
+  if (request.telegram) promptParts.push(`Telegram: ${request.telegram}`);
   if (request.github) promptParts.push(`GitHub: ${request.github}`);
   if (request.websites?.length) promptParts.push(`Websites: ${request.websites.join(', ')}`);
 
   const userMessage = promptParts.join('\n');
 
-  logger.info('Parallel Chat API enrichment request', {
+  logger.info('Parallel Responses API enrichment request', {
     hasName: !!name,
     hasEmail: !!email,
     hasTwitter: !!request.twitter,
@@ -540,47 +542,48 @@ export async function enrichUserProfile(request: ParallelSearchRequestStruct): P
 
   const client = new OpenAI({
     apiKey,
-    baseURL: PARALLEL_CHAT_URL,
+    baseURL: PARALLEL_RESPONSES_URL,
+    timeout: 120_000,
+    maxRetries: 0,
   });
 
   for (let attempt = 1; attempt <= RATE_LIMIT_MAX_RETRIES; attempt++) {
     try {
-      const response = await client.chat.completions.create({
-        model: 'speed',
-        messages: [
-          {
-            role: 'system',
-            content: [
-              'You are an expert profiler. Your task is to research and synthesize a structured User Profile from public information about a person.',
-              'Extract their professional background, skills, interests, and social links. Be thorough but concise.',
-              '',
-              'CONFIDENCE: Set confidentMatch to true only when you can clearly identify the person from public sources and the profile data is reliable.',
-              'Set it to false when the person cannot be found, the match is ambiguous, or data is too thin to produce a meaningful profile.',
-              '',
-              'IS_HUMAN: Set isHuman to true if this is an individual person. Set it to false if this is a company, team, service account, mailing list, bot, or automated sender.',
-              '',
-              'PRIVACY: Never include email addresses, phone numbers, physical addresses, or government IDs in bio or narrative fields.',
-              'Social links belong in the socials fields only.',
-            ].join('\n'),
-          },
-          { role: 'user', content: userMessage },
-        ],
-        response_format: profileEnrichmentSchema,
+      const response = await client.responses.create({
+        model: 'parallel',
+        reasoning: { effort: 'low' },
+        instructions: [
+          'You are an expert profiler. Your task is to research and synthesize a structured User Profile from public information about a person.',
+          'Extract their professional background, skills, interests, and social links. Be thorough but concise.',
+          '',
+          'CONFIDENCE: Set confidentMatch to true only when you can clearly identify the person from public sources and the profile data is reliable.',
+          'Set it to false when the person cannot be found, the match is ambiguous, or data is too thin to produce a meaningful profile.',
+          '',
+          'IS_HUMAN: Set isHuman to true if this is an individual person. Set it to false if this is a company, team, service account, mailing list, bot, or automated sender.',
+          '',
+          'PRIVACY: Never include email addresses, phone numbers, physical addresses, or government IDs in bio or narrative fields.',
+          'Social links belong in the socials fields only.',
+        ].join('\n'),
+        input: userMessage,
+        text: { format: { type: 'json_schema', ...profileEnrichmentSchema.json_schema } },
       });
 
-      const content = response.choices[0]?.message?.content;
+      if (response.status !== 'completed' || response.error) {
+        throw new Error('Parallel profile research did not complete');
+      }
+      const content = response.output_text;
       if (!content) {
-        logger.warn('Parallel Chat API returned empty content', { hasName: !!name, hasEmail: !!email });
-        return null;
+        logger.warn('Parallel Responses API returned empty content', { hasName: !!name, hasEmail: !!email });
+        throw new Error('Parallel profile research returned empty content');
       }
 
       const parsed = JSON.parse(content);
       const validation = enrichmentResultSchema.safeParse(parsed);
       if (!validation.success) {
-        logger.warn('Parallel Chat API returned invalid profile structure', {
+        logger.warn('Parallel Responses API returned invalid profile structure', {
           hasName: !!name, hasEmail: !!email, errors: validation.error.issues,
         });
-        return null;
+        throw new Error('Parallel profile research returned an invalid profile');
       }
       const result = validation.data;
 
@@ -598,7 +601,7 @@ export async function enrichUserProfile(request: ParallelSearchRequestStruct): P
         result.socials.websites = result.socials.websites.slice(0, 2);
       }
 
-      logger.info('Parallel Chat API enrichment completed', {
+      logger.info('Parallel Responses API enrichment completed', {
         skillsCount: result.attributes.skills.length,
         interestsCount: result.attributes.interests.length,
         hasSocials: !!(result.socials.linkedin || result.socials.twitter || result.socials.github),
@@ -608,7 +611,7 @@ export async function enrichUserProfile(request: ParallelSearchRequestStruct): P
     } catch (err) {
       if (isRateLimitError(err) && attempt < RATE_LIMIT_MAX_RETRIES) {
         const delayMs = RATE_LIMIT_DEFAULT_DELAY_MS;
-        logger.warn('Parallel Chat API rate limited, retrying after delay', {
+        logger.warn('Parallel Responses API rate limited, retrying after delay', {
           attempt,
           maxRetries: RATE_LIMIT_MAX_RETRIES,
           delayMs,
@@ -616,7 +619,7 @@ export async function enrichUserProfile(request: ParallelSearchRequestStruct): P
         await sleep(delayMs);
         continue;
       }
-      logger.error('Parallel Chat API enrichment failed', {
+      logger.error('Parallel Responses API enrichment failed', {
         hasName: !!name,
         hasEmail: !!email,
         error: err instanceof Error ? err.message : String(err),

@@ -84,8 +84,8 @@ export const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          Index uses Google in two places. Each asks for its own permission on
-          Google&apos;s consent screen, and the second one is optional.
+          Index uses Google in three places. Each asks for its own permission on
+          Google&apos;s consent screen, and the second and third are optional.
         </p>
         <ul className="legal-list">
           <li>
@@ -101,7 +101,24 @@ export const SECTIONS: LegalSection[] = [
             Google lists because you emailed them). We read them again once a
             day while you stay connected.
           </li>
+          <li>
+            <strong>Your Google Calendar, on Introduce</strong> — only if you
+            allow it on Google&apos;s consent screen when you connect Google on
+            the Introduce page. With your permission we read the guest list of events on your primary
+            calendar from the past year: each guest&apos;s email address, and
+            whether you declined. We do not read event titles, descriptions,
+            locations, times, or attachments. From the guest lists we count how
+            many meetings of two to eight people you had with each of your
+            contacts, keep only that number on the contact, and discard the
+            rest. We count again once a day while you stay connected. We never
+            create, change, or delete events.
+          </li>
         </ul>
+        <p>
+          We use the meeting counts only to put the contacts you meet most at
+          the top of Introduce. They are never shown to anyone else and never
+          sent to any other company.
+        </p>
         <p>We use your contacts only to run Introduce for you:</p>
         <ul className="legal-list">
           <li>
@@ -110,11 +127,11 @@ export const SECTIONS: LegalSection[] = [
             suggestions.
           </li>
           <li>
-            To know who a contact is, we send their name, email address, and
-            organization to Parallel Web Systems, which searches public web
-            pages for that person&apos;s public profile. To check a suggestion
-            fits, we send the contact&apos;s name, organization, title, and
-            that public profile to AI models through OpenRouter.
+            To check a suggestion fits, we send the contact&apos;s name,
+            organization, title, and any public profile we already hold to AI
+            models through OpenRouter. Those providers do not keep that text
+            or train on it. We do not send Google contacts to any other
+            company to look them up.
           </li>
           <li>
             When you choose to open an introduction, the member on the other side
@@ -124,9 +141,11 @@ export const SECTIONS: LegalSection[] = [
           </li>
         </ul>
         <p>
-          We do not sell Google user data, use it for advertising, or use it to
-          train AI or machine learning models. Our staff do not read it unless
-          you ask us to, it is needed for security, or the law requires it.
+          We do not sell Google user data or use it for advertising. We do not
+          use Google user data, including data from Google Workspace APIs, to
+          develop, improve, or train generalized AI or machine learning models.
+          Our staff do not read it unless you ask us to, it is needed for
+          security, or the law requires it.
           Index&apos;s use and transfer of information received from Google APIs
           adheres to the{" "}
           <a href="https://developers.google.com/terms/api-services-user-data-policy">
@@ -142,9 +161,9 @@ export const SECTIONS: LegalSection[] = [
           <a href="https://myaccount.google.com/permissions">
             myaccount.google.com/permissions
           </a>
-          . Deleting your Index account deletes your imported contacts. The
-          public profile found for a contact is kept apart from your contact
-          list, so the same person isn&apos;t searched for twice; email{" "}
+          . Deleting your Index account deletes your imported contacts. A public
+          profile we already found for a contact is kept apart from your
+          contact list; email{" "}
           <a href="mailto:hello@index.network">hello@index.network</a> and we
           delete it.
         </p>
@@ -189,14 +208,16 @@ export const SECTIONS: LegalSection[] = [
           </li>
           <li>
             <strong>Matching</strong> — OpenRouter, which receives intent text
-            so we can compute embeddings and find relevant people. It does not
-            receive your password or your agent conversation.
+            so we can compute embeddings and find relevant people. On
+            Introduce it also receives the name, organization, and title of
+            your Google contacts, and sends them only to model providers that
+            keep nothing and never train on them. It does not receive your
+            password or your agent conversation.
           </li>
           <li>
-            <strong>Research</strong> — Parallel Web Systems, which receives the
-            name, email address, and organization of a Google contact you
-            imported on Introduce, so it can find that person&apos;s public
-            profile. See google user data.
+            <strong>Public pages</strong> — Parallel Web Systems, when you ask
+            us to read a public web page or fill in your own profile from
+            public pages. It does not receive your Google Contacts or Calendar.
           </li>
           <li>
             <strong>Other members</strong> — people in a network you join can

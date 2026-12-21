@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import "@/styles/split.css";
 import { Check, Copy } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
@@ -10,7 +10,6 @@ import { Link } from "react-router";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import type { ReactNode } from "react";
-import NegotiationHistory from "@/components/NegotiationHistory";
 import ChatView from "@/components/chat/ChatView";
 import { PersonHead, PersonPane, PersonSummary, type PersonTab } from "@/components/intents-home/PersonPane";
 import { getPublicUserProfile, type AgentStats } from "@/services/users";
@@ -26,6 +25,9 @@ import { useOpportunityActions } from "@/hooks/useOpportunityActions";
 import { useUndo } from "@/components/intents-home/undo";
 import type { RadarCardItem } from "@/services/opportunities";
 import { Placeholder } from "@/components/ui/Placeholder";
+import UserAvatar from "@/components/UserAvatar";
+import { useOptionalConversation } from "@/contexts/ConversationContext";
+import { groupPeers } from "@/lib/peers";
 // Its in-app layout (.pl) lives here; /u/:id can be the first page opened.
 import "@/styles/plain.css";
 
@@ -104,19 +106,6 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
         }
         setProfileData(profile);
 
-        // Signed in, someone else: no network in common means both join Index Early, which pairs the agents.
-        // The page waits for it, so the summary's networks and opportunities load after.
-        if (signedIn && user?.id && user.id !== profile.id) {
-          try {
-            const networks = await networksService.getSharedNetworks(profile.id);
-            if (networks.length === 0) {
-              const ensured = await networksService.ensureSharedNetwork(profile.id);
-              if (ensured.joined && active) setOppKey((k) => k + 1);
-            }
-          } catch (err) {
-            logger.error('Failed to fetch shared networks', { error: err });
-          }
-        }
       } catch (err) {
         if (!active) return;
         logger.error('Failed to fetch profile', { error: err });
@@ -308,7 +297,6 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
         <PersonHead
           person={person}
           handle={handle}
-          location={profileData.location}
           linked={false}
           actions={isSelf && (
             <>
@@ -323,6 +311,13 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
         <div className="sv-body sv-sum">
           <h4 className="sv-h4">bio</h4>
           {profileData.intro ? <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{profileData.intro}</p> : <p className="sv-dimp">no bio yet.</p>}
+
+          {profileData.location && (
+            <>
+              <h4 className="sv-h4">based in</h4>
+              <p>{profileData.location}</p>
+            </>
+          )}
 
           {socialLinks.length > 0 && (
             <>
@@ -365,28 +360,46 @@ export function UserProfile({ idOrUsername, atRoot = false }: { idOrUsername: st
 
           {isSelf && (
             <>
-              <h4 className="sv-h4">agent analytics</h4>
-              <div className="sv-stats">
-                {([
-                  { label: "paired agents", value: agentStats?.pairedAgents, hint: "people your agent has negotiated with" },
-                  { label: "negotiations", value: agentStats?.negotiations, hint: "every conversation, all time" },
-                  { label: "in progress", value: agentStats?.inProgress, hint: "still talking" },
-                  { label: "connections", value: agentStats?.connected, hint: "both of you said yes" },
-                ]).map((tile) => (
-                  <div className="sv-stat" key={tile.label} title={tile.hint}>
-                    <b>{tile.value ?? "–"}</b>
-                    <span>{tile.label}</span>
-                  </div>
-                ))}
-              </div>
-
-              <h4 className="sv-h4">agent log</h4>
-              <NegotiationHistory userId={profileData.id} />
+              <h4 className="sv-h4">paired agents</h4>
+              <PairedAgentsStrip count={agentStats?.pairedAgents} />
             </>
           )}
         </div>
       </div>
     </PersonFrame>
+  );
+}
+
+/**
+ * Your own profile's one stat, in home's "in progress" strip: the faces your
+ * agent met most recently and how many people's agents it peers with. The
+ * whole line opens /peers.
+ */
+function PairedAgentsStrip({ count }: { count?: number }) {
+  const conversation = useOptionalConversation();
+  const negotiations = conversation?.negotiations;
+  const peers = useMemo(() => groupPeers(negotiations ?? []), [negotiations]);
+  const total = count ?? (conversation?.negotiationsStatus === "ready" ? peers.length : undefined);
+  return (
+    <Link className="sv-strip sv-strip-go sv-peer-strip" to="/peers">
+      {peers.length > 0 && (
+        <span className="sv-stack">
+          {peers.slice(0, 5).map(({ id, person }) => (
+            <UserAvatar key={id} id={id} name={person.name ?? undefined} avatar={person.avatar} size={22} />
+          ))}
+        </span>
+      )}
+      <span className="sv-strip-t">
+        {total === undefined
+          ? <>your agent peers with <Placeholder.Count /> people&apos;s agents</>
+          : total === 0
+          ? <>your agent hasn&apos;t paired with anyone yet</>
+          : total === 1
+          ? <>your agent peers with 1 person&apos;s agent. they stay paired and check in when something changes.</>
+          : <>your agent peers with {total} people&apos;s agents. they stay paired and check in when something changes.</>}
+      </span>
+      <span className="sv-open">see all ›</span>
+    </Link>
   );
 }
 

@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { log } from "@/lib/logger";
 import { useCompact } from "@/hooks/useCompact";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
+import { useBack } from "@/hooks/useBack";
 import "@/styles/plain.css";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { shortDay } from "@/lib/short-day";
@@ -155,6 +156,8 @@ function OptionToggle({ on, title, blurb, onClick }: { on: boolean; title: strin
 export default function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const navigate = useNavigate();
   const compact = useCompact();
+  // On a phone, agents open from the "you" menu, so the box goes back.
+  const back = useBack("/");
   const plain = useInAppFrame();
   const { isAuthenticated, isLoading: authLoading } = useAuthContext();
   const agentsService = useAgents();
@@ -451,7 +454,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
 
   return (
     <Stage width={860} height="min(880px, calc(100vh - 96px))">
-      <Window title="agents" onClose={compact ? undefined : () => navigate('/')} style={{ height: '100%' }}>
+      <Window title="agents" onClose={compact ? back : () => navigate('/')} style={{ height: '100%' }}>
         <div className="mac-scroll" style={{ flex: 1, overflowY: 'auto', padding: compact ? '14px 16px 22px' : '18px 24px 22px' }}>
           <div className="pl-agents">{content}</div>
         </div>

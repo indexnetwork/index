@@ -2,13 +2,6 @@ import { createContext, useContext } from "react";
 
 import type { Entry } from "@/components/intents-home/stages";
 
-export const AGENT_OPEN_KEY = "index.home.agentOpen";
-
-/** Whether this viewer left the agent window open last time. Closed by default. */
-export function readAgentOpen(): boolean {
-  try { return localStorage.getItem(AGENT_OPEN_KEY) === "1"; } catch { return false; }
-}
-
 /** One match opened beside Home from a "waiting on you" or "in progress" card. */
 export interface OpenLog {
   opportunityId: string;

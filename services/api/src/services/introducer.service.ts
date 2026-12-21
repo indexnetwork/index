@@ -4,20 +4,22 @@ import { generateText, jsonSchema, Output } from 'ai';
 
 import { auth } from '../lib/betterauth/auth.instance';
 import { executeSendEmail } from '../lib/email/transport.helper';
+import { replyAddress } from '../lib/email/reply-address';
 import { introductionsOffLink } from '../lib/app-link';
 import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
+import { introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
-import { researchPerson } from '../lib/introducer/research';
+import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
 import { appendClientOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import { publishUserEvent, type UserEvent } from '../lib/user-events';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
-import { introducerDatabaseAdapter, TOP_CONTACTS, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, CANT_INTRODUCE } from '../adapters/introducer.database.adapter';
+import { introducerDatabaseAdapter, TOP_CONTACTS, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, type MemberIntroRow, CANT_INTRODUCE, INTRO_POTENTIAL_MIN } from '../adapters/introducer.database.adapter';
 
 const logger = log.service.from('IntroducerService');
 
@@ -50,15 +52,31 @@ const REGENERATE_MAX = TOP_CONTACTS * REGENERATE_PER_CONTACT;
 const REGENERATE_CONCURRENCY = 4;
 /** The judge's value (0 to 100) a pair needs to reach the desk: below it, one side gains too little. */
 const VALUE_FLOOR = 50;
-/** The desk: pairs shown, and how often one member or one contact may appear in them. */
-const DESK_SIZE = 50;
-const MAX_PER_PERSON = 2;
+/** The desk, on Home and on Introduce alike: how many people, and how many contacts each keeps. */
+const HELP_SIZE = 30;
+const HELP_CANDIDATES = 5;
+/** People on the desk one contact may be suggested for at once; the rest wait until those are woken or skipped. */
+const HELP_PER_CONTACT = 3;
+/** How many contacts each person on the desk should have, when that many fit. */
+const HELP_TARGET = 3;
+/** Topping a person up: how far down the introducer's contacts to look, and how many to try per person. */
+const TOP_UP_RANK = 100;
+const TOP_UP_TRIES = 6;
+/** Paid lookups one top-up run may start, and how long before the same introducer is topped up again. */
+const TOP_UP_LOOKUPS = 12;
+const TOP_UP_EVERY_MS = 6 * 60 * 60_000;
+/** Unscored intents judged per background pass, and how many at a time. */
+const SCORE_BATCH = 60;
+const SCORE_CONCURRENCY = 6;
+/** How many people the "ask someone" picker returns. */
 /** Pick a person: matches of each kind shown, contacts read per member intent, and pairs checked per run (each may be researched, a paid call). */
 const PICK_LIMIT = 6;
 const GENERATE_PER_INTENT = 3;
 const GENERATE_MAX = 8;
 const EMBED_BATCH = 64;
 const INTRODUCER_REASONING = 'Opened by a third party who knows the second person; that person is not on Index.';
+/** The same, for two people who are both on Index. */
+const MEMBER_INTRODUCER_REASONING = 'Opened by a third party who knows both people.';
 const WEB_APP_URL = process.env.WEB_APP_URL ?? 'https://index.network';
 
 let screenModel: Model | null = null;
@@ -66,6 +84,8 @@ function introModel(): Model {
   screenModel ??= createModel({
     apiKey: process.env.OPENROUTER_API_KEY,
     headers: { 'HTTP-Referer': 'https://index.network/introduce', 'X-Title': 'Index Intro Desk' },
+    // Prompts carry Google contact data: no provider may keep or train on them.
+    zeroRetention: true,
   });
   return screenModel;
 }
@@ -111,6 +131,8 @@ export interface IntroducerStatus {
    * meet them; without it they're just saved contacts first.
    */
   pool: { contacts: number; network: string | null; ranked: boolean };
+  /** Test mode: sending an intro is accepted and nothing happens. */
+  dryRun?: boolean;
 }
 
 /**
@@ -131,11 +153,27 @@ export interface OpportunityProposalView {
   confidence: number;
   opportunityId: string | null;
   networkTitle: string;
-  member: { userId: string; name: string; avatar: string | null; line: string; intentText: string };
+  member: { userId: string; name: string; avatar: string | null; line: string; intentId: string; intentText: string; intentFull: string };
   /** ghostUserId: the contact's identity-only ghost, so the card can open its page. */
   contact: { id: string; name: string; line: string; detail: string | null; avatar: string | null; ghostUserId: string | null };
   /** The draft intro, `metadata.introducer.context` once opened. */
   draft: string;
+}
+
+/** Someone you can help: one intent of theirs and the contacts of yours who fit it, best first. */
+export interface HelpRow {
+  intentId: string;
+  intentText: string;
+  /** The intent as its owner wrote it, for the opened row. */
+  intentFull: string;
+  member: { userId: string; name: string; avatar: string | null };
+  candidates: {
+    proposalId: string;
+    /** `opening`: you introduced them and both agents are being woken. */
+    status: 'proposed' | 'opening';
+    contact: OpportunityProposalView['contact'];
+    draft: string;
+  }[];
 }
 
 /** A contact in the owner's contacts list. Only the owner ever reads these. */
@@ -152,6 +190,10 @@ export interface ContactView {
   web: { name: string; headline: string | null } | null;
   /** Their photo, when one is known: the member's own, or the one found for their seat. */
   avatar: string | null;
+  /** Meetings in the past year (plus sent emails, when Gmail is on), counted at the last sync. */
+  frequency: number;
+  /** Their place among the closest contacts Introduce draws from; null outside them. */
+  rank: number | null;
 }
 
 /** Someone you can pick on Introduce: a member of your networks (id = user id) or one of your contacts (id = contact id). */
@@ -171,6 +213,17 @@ type SeatOutcome =
   | { kind: 'seated'; userId: string }
   | { kind: 'on_index' | 'opted_out' | 'not_found' }
   | { kind: 'unavailable'; attempts: number };
+
+/**
+ * Introducing a member you picked yourself. `opened`: a new introduction, the
+ * agents are woken. `joined`: they already had an opportunity, now shown to
+ * both as introduced by you. `connected`: they are already connected, nothing
+ * changes. `taken`: someone else introduced them already. `ended`: you
+ * introduced them before and it is over.
+ */
+export type MemberIntroOutcome =
+  | { kind: 'opened' | 'joined'; opportunityId: string }
+  | { kind: 'connected' | 'taken' | 'ended' | 'not_found' | 'not_opened' };
 
 export type WakeOutcome = { kind: 'ok' } | { kind: 'not_found' } | { kind: 'busy' } | { kind: 'gone' };
 
@@ -299,7 +352,8 @@ function cardText(card: ContactCard): string {
  * the introduction's phase only.
  */
 export class IntroducerService {
-  private readonly embedder = new EmbedderAdapter();
+  // Contact cards come from Google: no provider may keep or train on them.
+  private readonly embedder = new EmbedderAdapter({ zeroRetention: true });
   private readonly syncing = new Set<string>();
   private readonly regenerating = new Set<string>();
 
@@ -329,6 +383,7 @@ export class IntroducerService {
         lastImportAt: counts.lastImportAt?.toISOString() ?? null,
       },
       pool,
+      dryRun: process.env.INTRODUCER_DRY_RUN === 'true',
     };
   }
 
@@ -470,6 +525,31 @@ export class IntroducerService {
     return kept;
   }
 
+  /**
+   * Judge intents nobody has scored yet for how much a warm introduction
+   * would help. One that clears the threshold is matched to introducers at
+   * once, since it may be older than the sweep's cursor; the rest are never
+   * shown to them. A failed judgment leaves the intent for the next pass.
+   * @returns How many were scored.
+   */
+  async scoreIntents(limit: number): Promise<number> {
+    const pending = await this.adapter.unscoredIntents(limit);
+    let scored = 0;
+    for (let i = 0; i < pending.length; i += SCORE_CONCURRENCY) {
+      await Promise.all(pending.slice(i, i + SCORE_CONCURRENCY).map(async (intent) => {
+        const score = await introPotential(intent.text);
+        if (score === null) return;
+        await this.adapter.setIntroPotential(intent.id, intent.text, score);
+        scored += 1;
+        if (score >= INTRO_POTENTIAL_MIN) {
+          await this.matchIntent(intent.id).catch((error) => logger.warn('Matching a scored intent failed', { intentId: intent.id, error: String(error) }));
+        }
+      }));
+    }
+    if (scored) logger.info('Scored introduction potential', { scored });
+    return scored;
+  }
+
   /** A new public intent: find who, among the members who can see it, knows someone for it. */
   async matchIntent(intentId: string): Promise<number> {
     const candidates = await this.adapter.candidatesForIntent(intentId, PER_INTENT);
@@ -543,6 +623,9 @@ export class IntroducerService {
     this.sweeping = true;
     try {
       await this.embedContacts(500);
+      const retired = await this.adapter.retireStaleChecking(FAILURES.not_visible);
+      if (retired) logger.info('Retired checking pairs nothing can work on', { retired });
+      await this.scoreIntents(SCORE_BATCH);
       const fresh = await this.adapter.publicIntentsSince(this.sweepCursor, 100);
       for (const intent of fresh) {
         await this.matchIntent(intent.id).catch((error) => logger.warn('Matching an intent failed', { intentId: intent.id, error: String(error) }));
@@ -551,7 +634,9 @@ export class IntroducerService {
       // Research makes slow paid calls: it runs on its own, never holding up matching or outreach.
       void this.researchStep().catch((error) => logger.warn('Contact research step failed', { error: String(error) }));
       await this.outreach();
+      await this.memberIntros();
       await this.answered();
+      await this.ghostInvites();
     } finally {
       this.sweeping = false;
     }
@@ -565,7 +650,7 @@ export class IntroducerService {
    * At most 10 emails per pass, 3 at a time; a pass still running skips the next.
    */
   async researchStep(): Promise<void> {
-    if (this.researching || !process.env.PARALLELS_API_KEY) return;
+    if (!CONTACT_RESEARCH_ENABLED || this.researching || !process.env.PARALLELS_API_KEY) return;
     this.researching = true;
     try {
       const due = await this.adapter.checkingDue(RESEARCH_PER_SWEEP);
@@ -645,7 +730,7 @@ export class IntroducerService {
    */
   private async researchAndSeat(email: string, contact: ContactCard): Promise<SeatOutcome> {
     // No API key: nothing would run, so it is not a try.
-    if (!process.env.PARALLELS_API_KEY) return { kind: 'unavailable', attempts: 0 };
+    if (!CONTACT_RESEARCH_ENABLED || !process.env.PARALLELS_API_KEY) return { kind: 'unavailable', attempts: 0 };
     const attempts = await this.adapter.recordAttempt(email);
     const unavailable = (reason: string): SeatOutcome => {
       logger.info('Contact research', { outcome: 'unavailable', reason, attempts });
@@ -893,28 +978,194 @@ export class IntroducerService {
   // ─── the desk ──────────────────────────────────────────────────────────────
 
   /**
-   * The desk, best first. Going down the ranked pairs, one is kept only while
-   * its member and its contact have each shown fewer than twice, and the two
-   * of them not at all, so no one person fills it. A pair held back shows
-   * once others are woken or skipped.
+   * The desk, best first, the same pairs Home shows under "people you can
+   * help": each person appears for one intent, the one their best pair is
+   * for, with up to HELP_CANDIDATES contacts, for up to HELP_SIZE people.
+   * Their other intents wait until that one is introduced or skipped.
    */
   async proposals(userId: string): Promise<OpportunityProposalView[]> {
-    const rows = await this.adapter.proposals(userId);
-    const members = new Map<string, number>();
-    const contacts = new Map<string, number>();
-    const pairs = new Set<string>();
-    const kept = rows.filter((row) => {
-      if (row.status !== 'proposed') return true;
-      const member = row.member.userId;
-      const contact = row.contact.email.toLowerCase();
-      const pair = `${member} ${contact}`;
-      if (pairs.has(pair) || (members.get(member) ?? 0) >= MAX_PER_PERSON || (contacts.get(contact) ?? 0) >= MAX_PER_PERSON) return false;
-      pairs.add(pair);
-      members.set(member, (members.get(member) ?? 0) + 1);
-      contacts.set(contact, (contacts.get(contact) ?? 0) + 1);
-      return true;
+    this.topUpSoon(userId);
+    return deskPairs(await this.adapter.proposals(userId)).map(toProposalView);
+  }
+
+  // ─── people you can help ───────────────────────────────────────────────────
+
+  /**
+   * People you can help, for Home: one row per person, for the one intent of
+   * theirs your contacts fit best, with those contacts, best pair first. Only intents a warm introduction
+   * would help reach here (see `scoreIntents`). A row keeps its best few
+   * contacts.
+   */
+  async help(userId: string): Promise<HelpRow[]> {
+    this.topUpSoon(userId);
+    return this.helpRows(userId);
+  }
+
+  private async helpRows(userId: string): Promise<HelpRow[]> {
+    const rows = deskPairs(await this.adapter.proposals(userId));
+    const byIntent = new Map<string, HelpRow & { best: number }>();
+    // Rows arrive best desk score first, so each intent's candidates do too.
+    for (const row of rows) {
+      if (row.status === 'failed') continue;
+      const id = row.member.intentId;
+      const group = byIntent.get(id) ?? {
+        intentId: id,
+        intentText: row.member.intentText,
+        intentFull: row.member.intentFull,
+        member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar },
+        candidates: [],
+        best: 0,
+      };
+      byIntent.set(id, group);
+      if (row.status === 'proposed') group.best = Math.max(group.best, row.score);
+      const view = toProposalView(row);
+      group.candidates.push({ proposalId: view.id, status: row.status === 'opening' ? 'opening' : 'proposed', contact: view.contact, draft: view.draft });
+    }
+    // One row per person: their intent with the best pair. Their other intents wait their turn.
+    const people = new Set<string>();
+    return [...byIntent.values()]
+      .sort((a, b) => b.best - a.best)
+      .filter((group) => !people.has(group.member.userId) && !!people.add(group.member.userId))
+      .map(({ best: _best, ...group }) => group);
+  }
+
+  /**
+   * Who you can suggest yourself for someone you can help, by name: your
+   * contacts, and with an intent given, people already on Index who share a
+   * network with it.
+   */
+  async helpContacts(userId: string, q: string, intentId?: string): Promise<PickablePerson[]> {
+    const term = q.trim();
+    const [{ contacts }, members] = await Promise.all([
+      this.adapter.pickablePeople(userId, term, PICK_LIMIT),
+      intentId && term ? this.adapter.pickableMembersFor(userId, intentId, term, PICK_LIMIT) : [],
+    ]);
+    return [
+      ...members.map((m): PickablePerson => ({ kind: 'member', id: m.userId, name: m.name, avatar: m.avatar, line: m.headline })),
+      ...contacts.map((c): PickablePerson => ({
+        kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar,
+        line: c.headline || [c.title, c.organization].filter(Boolean).join(', ') || null,
+      })),
+    ];
+  }
+
+  /**
+   * "Someone else in mind", for a person already on Index: introduce them to
+   * the intent's owner with your note. If the two already have an opportunity
+   * nobody introduced, it becomes yours: both see "you introduced them" on
+   * it. Otherwise a new one opens and both agents are woken. Either way both
+   * people are emailed your note once the agents agree.
+   */
+  async introduceMember(userId: string, intentId: string, memberUserId: string, context: string): Promise<MemberIntroOutcome> {
+    const target = await this.adapter.memberIntroTarget(userId, intentId, memberUserId);
+    if (!target) return { kind: 'not_found' };
+    const existing = await this.adapter.liveOpportunityBetween(target.ownerUserId, memberUserId, intentId);
+    if (existing) {
+      if (existing.introducerUserId === userId) return { kind: 'joined', opportunityId: existing.id };
+      if (existing.introducerUserId) return { kind: 'taken' };
+      if (existing.status === 'accepted') return { kind: 'connected' };
+      if (!await this.adapter.joinAsIntroducer(existing.id, userId, context)) return { kind: 'taken' };
+      logger.info('Introducer joined an existing opportunity', { userId, opportunityId: existing.id });
+      return { kind: 'joined', opportunityId: existing.id };
+    }
+    const pairKey = identityPairKeyOf(target.networkId, intentId, memberUserId);
+    await negotiationDatabaseAdapter.openCounterparties([{
+      pairKey,
+      networkId: target.networkId,
+      intentA: intentId,
+      intentB: null,
+      userA: target.ownerUserId,
+      userB: memberUserId,
+      score: 100,
+      reasoning: MEMBER_INTRODUCER_REASONING,
+      evidence: [],
+      detection: { source: 'introducer', createdBy: userId },
+      introducer: { userId, context },
+    }], decideNegotiationOpening);
+    const opened = await negotiationDatabaseAdapter.findByPairKey(pairKey);
+    if (!opened) return { kind: 'not_opened' };
+    // The pair's record outlives its talks: one from an earlier introduction that is over is not a new one.
+    const record = await this.adapter.reportTarget(opened.opportunityId);
+    if (!record || record.status === 'rejected' || record.status === 'expired') return { kind: 'ended' };
+    await this.adapter.flagMemberIntro(opened.opportunityId, userId);
+    logger.info('Member introduced', { userId, opportunityId: opened.opportunityId });
+    return { kind: 'opened', opportunityId: opened.opportunityId };
+  }
+
+  /**
+   * "Someone else in mind": pair one of your own contacts with an intent you
+   * can help with. It goes straight on your desk with an empty intro for you
+   * to write: you chose them, so nothing is looked up and no judge reads it.
+   * @returns False when the intent is not one you can introduce for, or the contact is not yours to suggest.
+   */
+  async suggest(userId: string, intentId: string, contactId: string): Promise<boolean> {
+    const [intent, contact] = await Promise.all([
+      this.adapter.intentForIntroducer(userId, intentId),
+      this.adapter.pickedContact(userId, contactId),
+    ]);
+    if (!intent || !contact) return false;
+    await this.adapter.suggestPair({
+      introducerUserId: userId, intentId, contactId, networkId: intent.networkId, memberUserId: intent.memberUserId,
+      intentLine: clip(intent.text, 80),
+      contactLine: clip(contact.headline.trim() || [contact.title, contact.organization].filter(Boolean).join(', '), 80),
     });
-    return kept.slice(0, DESK_SIZE).map(toProposalView);
+    logger.info('Suggested a contact', { userId, intentId });
+    return true;
+  }
+
+  private readonly toppedUpAt = new Map<string, number>();
+
+  /** Top the introducer's desk up in the background, at most once every few hours. */
+  private topUpSoon(userId: string): void {
+    const last = this.toppedUpAt.get(userId) ?? 0;
+    if (Date.now() - last < TOP_UP_EVERY_MS) return;
+    this.toppedUpAt.set(userId, Date.now());
+    void this.topUp(userId).catch((error) => logger.warn('Top-up failed', { userId, error: String(error) }));
+  }
+
+  /**
+   * Fill out the people on an introducer's desk: anyone showing with fewer
+   * than three contacts gets the next closest contacts tried for that
+   * intent, from further down the introducer's contacts than the pool
+   * reaches. Each new pair is checked like any other (looked up once, then
+   * judged), so a person only gains contacts who pass. Contacts already
+   * looked up are tried first; new lookups are capped per run.
+   * @returns How many new pairs went to check.
+   */
+  async topUp(userId: string): Promise<number> {
+    const rows = await this.helpRows(userId);
+    const cards = new Map<string, ContactCard>();
+    let lookups = 0;
+    let made = 0;
+    for (const row of rows) {
+      const missing = HELP_TARGET - await this.adapter.livePairs(userId, row.intentId);
+      if (missing <= 0) continue;
+      const intent = await this.adapter.intentForIntroducer(userId, row.intentId);
+      if (!intent) continue;
+      const tries = (await this.adapter.topUpContacts(userId, row.intentId, TOP_UP_RANK, TOP_UP_TRIES))
+        .filter((c) => c.score >= MATCH_FLOOR)
+        .filter((c) => c.researched || lookups++ < TOP_UP_LOOKUPS);
+      if (!tries.length) continue;
+      await this.adapter.insertProposals(tries.map((c) => ({
+        introducerUserId: userId, intentId: row.intentId, contactId: c.contact.id,
+        networkId: intent.networkId, memberUserId: intent.memberUserId, score: c.score,
+        intentLine: clip(intent.text, 80),
+        contactLine: clip([c.contact.title, c.contact.organization].filter(Boolean).join(', '), 80),
+        draft: '', toppedUp: true,
+      })));
+      for (const c of tries) cards.set(c.contact.email.toLowerCase(), c.contact);
+      made += tries.length;
+    }
+    if (!made) return 0;
+    for (const email of cards.keys()) await this.adapter.touchResearch(email);
+    logger.info('Top-up started', { userId, pairs: made, lookups: Math.min(lookups, TOP_UP_LOOKUPS) });
+    void this.researchEmails([...cards.entries()]).catch((error) => logger.warn('Top-up checking failed', { userId, error: String(error) }));
+    return made;
+  }
+
+  /** "Skip" on someone you can help: every pair for them leaves, whichever intent it was for. */
+  async dismissHelp(userId: string, intentId: string): Promise<void> {
+    await this.adapter.dismissHelp(userId, intentId);
   }
 
   async skip(userId: string, id: string): Promise<boolean> {
@@ -1041,6 +1292,8 @@ export class IntroducerService {
         const off = introductionsOffLink(row.email);
         const result = await executeSendEmail({
           to: row.email, ...introEmail(row, off), userId: row.seatUserId,
+          // A reply goes to the contact's own agent on Index, which takes it from there.
+          replyTo: replyAddress(row.seatUserId) ?? undefined,
           headers: { 'List-Unsubscribe': `<${off}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
         }) as { skipped?: boolean };
         if (result.skipped) continue;
@@ -1052,11 +1305,65 @@ export class IntroducerService {
     }
   }
 
+  /**
+   * Two members introduced from "someone else…": once the agents agree, each
+   * is emailed the introducer's note, once. Someone who turned these emails
+   * off is counted as told.
+   */
+  private async memberIntros(): Promise<void> {
+    for (const row of await this.adapter.memberIntrosDue(20)) {
+      try {
+        if (row.wantsEmail) {
+          const result = await executeSendEmail({
+            to: row.email, ...memberIntroEmail(row), userId: row.userId,
+            // A reply goes to their own agent on Index, which takes it from there.
+            replyTo: replyAddress(row.userId) ?? undefined,
+          }) as { skipped?: boolean };
+          if (result.skipped) continue;
+        }
+        await this.adapter.markMemberIntroEmailed(row.opportunityId, row.userId);
+        logger.info('Introduced member emailed', { opportunityId: row.opportunityId, sent: row.wantsEmail });
+      } catch (error) {
+        logger.error('Member introduction email failed', { opportunityId: row.opportunityId, error: String(error) });
+      }
+    }
+  }
+
+  /**
+   * A member said yes to someone not on Index yet, with no introducer: Index
+   * emails them the invitation, once per match and at most once a day per
+   * person. Signing in with that address makes the profile theirs.
+   */
+  private async ghostInvites(): Promise<void> {
+    for (const row of await this.adapter.ghostInviteDue(20, GHOST_INVITES_SINCE)) {
+      try {
+        const off = introductionsOffLink(row.email);
+        const result = await executeSendEmail({
+          to: row.email, ...ghostInviteEmail(row, off), userId: row.ghostUserId,
+          // A reply goes to their own agent on Index, which takes it from there.
+          replyTo: replyAddress(row.ghostUserId) ?? undefined,
+          headers: { 'List-Unsubscribe': `<${off}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+        }) as { skipped?: boolean };
+        if (result.skipped) continue;
+        await this.adapter.markOpportunity(row.opportunityId, 'ghostInvitedAt');
+        logger.info('Invited someone not on Index', { opportunityId: row.opportunityId });
+      } catch (error) {
+        logger.error('Invitation email failed', { opportunityId: row.opportunityId, error: String(error) });
+      }
+    }
+  }
+
   /** The contact said yes: tell the member, once. */
   private async answered(): Promise<void> {
     for (const row of await this.adapter.answeredDue(20)) {
       try {
-        const result = await executeSendEmail({ to: row.memberEmail, ...answeredEmail(row), userId: row.memberId }) as { skipped?: boolean };
+        // Turned off in settings: counted as told, so it isn't picked up again.
+        if (!row.wantsEmail) { await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt'); continue; }
+        const result = await executeSendEmail({
+          to: row.memberEmail, ...answeredEmail(row), userId: row.memberId,
+          // A reply goes to the member's own agent on Index, which takes it from there.
+          replyTo: replyAddress(row.memberId) ?? undefined,
+        }) as { skipped?: boolean };
         if (result.skipped) continue;
         await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt');
         logger.info('Member told the contact said yes', { opportunityId: row.opportunityId });
@@ -1218,6 +1525,38 @@ export class IntroducerService {
   }
 }
 
+/**
+ * Which ranked pairs the desk shows, for Home and Introduce alike. Going down
+ * the proposed pairs, best first: a person is shown for the intent of their
+ * best pair only, with up to HELP_CANDIDATES contacts, and only the first
+ * HELP_SIZE people are shown, and one contact is suggested for at most
+ * HELP_PER_CONTACT of them. Pairs already introduced or failed always stay.
+ */
+function deskPairs(rows: ProposalRow[]): ProposalRow[] {
+  const intentOf = new Map<string, string>();
+  const shown = new Map<string, number>();
+  const pairs = new Set<string>();
+  const perContact = new Map<string, number>();
+  return rows.filter((row) => {
+    if (row.status !== 'proposed') return true;
+    const member = row.member.userId;
+    const intent = row.member.intentId;
+    const contact = row.contact.email.toLowerCase();
+    // Checked before the person takes a desk slot, so a person whose only pairs are held back doesn't use one.
+    if ((perContact.get(contact) ?? 0) >= HELP_PER_CONTACT) return false;
+    if (!intentOf.has(member)) {
+      if (intentOf.size >= HELP_SIZE) return false;
+      intentOf.set(member, intent);
+    }
+    const pair = `${intent} ${row.contact.email.toLowerCase()}`;
+    if (intentOf.get(member) !== intent || pairs.has(pair) || (shown.get(intent) ?? 0) >= HELP_CANDIDATES) return false;
+    pairs.add(pair);
+    shown.set(intent, (shown.get(intent) ?? 0) + 1);
+    perContact.set(contact, (perContact.get(contact) ?? 0) + 1);
+    return true;
+  });
+}
+
 function toProposalView(row: ProposalRow): OpportunityProposalView {
   const detail = [row.contact.title, row.contact.organization].filter(Boolean).join(', ');
   return {
@@ -1231,7 +1570,7 @@ function toProposalView(row: ProposalRow): OpportunityProposalView {
     confidence: row.confidence,
     opportunityId: row.opportunityId,
     networkTitle: row.networkTitle,
-    member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar, line: row.card.member, intentText: row.member.intentText },
+    member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar, line: row.card.member, intentId: row.member.intentId, intentText: row.member.intentText, intentFull: row.member.intentFull },
     contact: { id: row.contact.id, name: contactName(row.contact), line: row.card.contact, detail: detail || null, avatar: row.contact.avatar, ghostUserId: row.contact.ghostUserId },
     draft: row.draft,
   };
@@ -1250,6 +1589,8 @@ function toContactView(row: ContactListRow): ContactView {
     proposals: row.proposals,
     web: row.web,
     avatar: row.avatar,
+    frequency: row.frequency,
+    rank: row.rank,
   };
 }
 
@@ -1287,7 +1628,11 @@ function profileLinks(urls: string[]): { label: string; value: string }[] {
   return rows;
 }
 
-/** The first email the contact gets: from the person who introduced them, once the agents agreed. */
+/**
+ * The first email the contact gets, once the agents agreed: who thinks they
+ * should meet whom, the introducer's note signed with their name, and that
+ * replying is all it takes. The reply goes to the contact's agent on Index.
+ */
 function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null; memberSaidYes: boolean }, offLink: string) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const intro = oneLine(row.introducerName);
@@ -1297,33 +1642,130 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
   // Sign-in that lands on the member, not the marketing page; the page names them.
   const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
   const url = escapeHtml(link);
-  const work = row.memberIntent.trim() ? clip(row.memberIntent, 300) : '';
-  // "said yes" only when it is true at send time.
-  const yes = row.memberSaidYes ? `, and ${firstName(member)} said yes` : '';
-  const contextHtml = row.context ? `<blockquote style="margin: 12px 0; padding-left: 12px; border-left: 3px solid #ddd;">${escapeHtml(row.context)}</blockquote>` : '';
+  // "is interested" only when the member said yes by send time.
+  const meet = `${intro} thinks you should meet ${member}${row.memberSaidYes ? `, and ${firstName(member)} is interested` : ''}.`;
+  const agent = "I'm an agent on Index coordinating the introduction. If you're interested too, just reply and I'll take it from there.";
+  const cta = 'Sign in with this email to see it and reply';
+  const off = 'Unsubscribe from these updates';
+  const noteHtml = row.context ? `<p style="margin: 16px 0 4px;">\u201c${escapeHtml(row.context)}\u201d</p>
+  <p style="margin: 0 0 16px;">\u2014 ${escapeHtml(intro)}</p>` : '';
   return {
     subject: `${intro} introduced you to ${member}`,
     html: `<div style="font-family: Arial, sans-serif;">
   <p>${escapeHtml(hello)}</p>
-  <p><strong>${escapeHtml(intro)}</strong> thinks you should meet <strong>${escapeHtml(member)}</strong>${escapeHtml(yes)}.</p>
-  ${contextHtml}
-  ${work ? `<p>${escapeHtml(firstName(member))} is working on: ${escapeHtml(work)}</p>` : ''}
-  <p><a href="${url}">Sign in with this email to see it and reply</a></p>
-  <p style="color: #666; font-size: 12px;">You're getting this because ${escapeHtml(intro)} has you in their contacts. To suggest it, Index wrote a short profile of you from public web pages. Not interested? <a href="${escapeHtml(offLink)}" style="color: #666;">Remove me</a>. Index deletes that profile, and no one can introduce you through Index again.</p>
+  <p>${escapeHtml(meet)}</p>
+  ${noteHtml}
+  <p>${escapeHtml(agent)}</p>
+  <p><a href="${url}">${cta}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;"><a href="${escapeHtml(offLink)}" style="color: #666;">${off}</a></p>
 </div>`,
     text: `${hello}
 
-${intro} thinks you should meet ${member}${yes}.
-${row.context ? `\n"${row.context}"\n` : ''}${work ? `\n${firstName(member)} is working on: ${work}` : ''}
+${meet}
+${row.context ? `\n\u201c${row.context}\u201d\n\n\u2014 ${intro}\n` : ''}
+${agent}
 
-Sign in with this email to see it and reply: ${link}
+${cta}: ${link}
 
-You're getting this because ${intro} has you in their contacts. To suggest it, Index wrote a short profile of you from public web pages. Not interested? Remove me: ${offLink}
-Index deletes that profile, and no one can introduce you through Index again.`,
+${off}: ${offLink}`,
   };
 }
 
-/** To the member, once the contact said yes: who, through whom, and the one place to go. */
+/**
+ * To each of two members someone introduced, once their agents agreed: who
+ * thinks they should meet whom, the introducer's note signed with their name,
+ * and that replying is all it takes. The reply goes to their own agent.
+ */
+export function memberIntroEmail(row: Pick<MemberIntroRow, 'name' | 'otherId' | 'otherName' | 'introducerName' | 'context' | 'otherSaidYes'>) {
+  const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
+  const intro = oneLine(row.introducerName);
+  const other = oneLine(row.otherName);
+  const first = firstName(other);
+  const hello = row.name.trim() ? `Hi ${firstName(row.name)},` : 'Hi,';
+  const link = `${WEB_APP_URL}/u/${encodeURIComponent(row.otherId)}`;
+  const url = escapeHtml(link);
+  // "is interested" only when the other person said yes by send time.
+  const meet = `${intro} thinks you should meet ${other}${row.otherSaidYes ? `, and ${first} is interested` : ''}.`;
+  const agent = "I'm an agent on Index coordinating the introduction. If you're interested too, just reply and I'll take it from there.";
+  const cta = `See ${first} and decide`;
+  const settings = `${WEB_APP_URL}/settings/notifications`;
+  const off = 'Unsubscribe from these updates';
+  const noteHtml = row.context ? `<p style="margin: 16px 0 4px;">\u201c${escapeHtml(row.context)}\u201d</p>
+  <p style="margin: 0 0 16px;">\u2014 ${escapeHtml(intro)}</p>` : '';
+  return {
+    subject: `${intro} introduced you to ${other}`,
+    html: `<div style="font-family: Arial, sans-serif;">
+  <p>${escapeHtml(hello)}</p>
+  <p>${escapeHtml(meet)}</p>
+  ${noteHtml}
+  <p>${escapeHtml(agent)}</p>
+  <p><a href="${url}">${escapeHtml(cta)}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;"><a href="${escapeHtml(settings)}" style="color: #666;">${off}</a></p>
+</div>`,
+    text: `${hello}
+
+${meet}
+${row.context ? `\n\u201c${row.context}\u201d\n\n\u2014 ${intro}\n` : ''}
+${agent}
+
+${cta}: ${link}
+
+${off}: ${settings}`,
+  };
+}
+
+/**
+ * Yeses before this are never emailed: invitations started with this change,
+ * and older matches should not all land at once on the first run.
+ */
+const GHOST_INVITES_SINCE = new Date('2026-12-21T02:30:00Z');
+
+/**
+ * The invitation to someone not on Index yet, once a member said yes to them.
+ * It names who wants to meet them and where, and nothing from anyone's
+ * profile or intents: the why stays inside Index, behind signing in.
+ */
+function ghostInviteEmail(row: { memberId: string; memberName: string; ghostName: string | null; networkTitle: string | null }, offLink: string) {
+  const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
+  const member = oneLine(row.memberName) || 'Someone';
+  const network = row.networkTitle ? oneLine(row.networkTitle) : null;
+  const hello = row.ghostName?.trim() ? `Hi ${firstName(row.ghostName)},` : 'Hi,';
+  const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
+  const url = escapeHtml(link);
+  const meet = network
+    ? `${member} wants to meet you. You're both in ${network} on Index, and your agents agreed you should talk.`
+    : `${member} wants to meet you. You're both on Index, and your agents agreed you should talk.`;
+  const cta = 'Sign in with this email to see why and reply';
+  const why = network
+    ? `Index made a profile for you from public sources so people in ${network} can find you. Signing in makes it yours, and you can change or delete it.`
+    : 'Index made a profile for you from public sources. Signing in makes it yours, and you can change or delete it.';
+  const off = 'Not interested? Stop these emails';
+  return {
+    subject: `${member} wants to meet you`,
+    html: `<div style="font-family: Arial, sans-serif;">
+  <p>${escapeHtml(hello)}</p>
+  <p>${escapeHtml(meet)}</p>
+  <p><a href="${url}">${cta}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;">${escapeHtml(why)}</p>
+  <p style="color: #666; font-size: 12px;"><a href="${escapeHtml(offLink)}" style="color: #666;">${off}</a></p>
+</div>`,
+    text: `${hello}
+
+${meet}
+
+${cta}: ${link}
+
+${why}
+
+${off}: ${offLink}`,
+  };
+}
+
+/**
+ * To the member, once the contact said yes, in the intro email's voice: who
+ * introduced them to whom, that the contact is interested, and the one thing
+ * to do. Not yet decided, a reply is the yes; already decided, the chat is open.
+ */
 function answeredEmail(row: AnsweredRow) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const contact = oneLine(row.contactName);
@@ -1332,21 +1774,31 @@ function answeredEmail(row: AnsweredRow) {
   const link = `${WEB_APP_URL}/u/${encodeURIComponent(row.contactId)}`;
   const url = escapeHtml(link);
   const hello = row.memberName.trim() ? `Hi ${firstName(row.memberName)},` : 'Hi,';
-  const next = row.memberSaidYes
-    ? { line: `You both said yes, so your chat with ${first} is open.`, cta: `Say hi to ${first}` }
-    : { line: `It's your call now: yes opens a chat with ${first}.`, cta: `See ${first} and decide` };
+  const meet = `${intro} introduced you to ${contact}, and ${first} is interested.`;
+  const agent = row.memberSaidYes
+    ? `I'm an agent on Index coordinating the introduction. You both said yes, so your chat with ${first} is open.`
+    : "I'm an agent on Index coordinating the introduction. If you're interested too, just reply and I'll take it from there.";
+  const cta = row.memberSaidYes ? `Say hi to ${first}` : `See ${first} and decide`;
+  const settings = `${WEB_APP_URL}/settings/notifications`;
+  const off = 'Unsubscribe from these updates';
   return {
-    subject: `${contact} said yes to meeting you`,
+    subject: `${contact} is interested in meeting you`,
     html: `<div style="font-family: Arial, sans-serif;">
   <p>${escapeHtml(hello)}</p>
-  <p><strong>${escapeHtml(contact)}</strong> said yes to ${escapeHtml(intro)}'s introduction. ${escapeHtml(next.line)}</p>
-  <p><a href="${url}">${escapeHtml(next.cta)}</a></p>
+  <p>${escapeHtml(meet)}</p>
+  <p>${escapeHtml(agent)}</p>
+  <p><a href="${url}">${escapeHtml(cta)}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;"><a href="${escapeHtml(settings)}" style="color: #666;">${off}</a></p>
 </div>`,
     text: `${hello}
 
-${contact} said yes to ${intro}'s introduction. ${next.line}
+${meet}
 
-${next.cta}: ${link}`,
+${agent}
+
+${cta}: ${link}
+
+${off}: ${settings}`,
   };
 }
 

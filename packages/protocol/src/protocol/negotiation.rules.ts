@@ -30,7 +30,11 @@ export interface NegotiationState {
 }
 export type NegotiationRejection = 'not_found' | 'not_a_seat' | 'already_settled' | 'intent_inactive'
   | 'not_your_turn' | 'raced' | 'invalid_turn'
-  | 'counter_is_first' | 'accept_without_offer' | 'propose_over_offer';
+  | 'counter_is_first' | 'accept_without_offer' | 'propose_over_offer'
+  /** The platform refused an accept the caller's agent budget cannot pay for. The rules never produce it. */
+  | 'budget_exhausted'
+  /** The seat's owner is away (dormancy): Index takes no turn for them until they act again. */
+  | 'owner_dormant';
 export interface NegotiationOpening {
   userA: string;
   userB: string;

@@ -1,6 +1,8 @@
 import { log } from '../lib/log';
 import { getNetworkPulseSummary, SUMMARY_MIN_MEMBERS } from '../lib/network-pulse-summary';
-import { INDEX_EARLY_RELEASE_WINDOW_MINUTES, shouldReleaseIndexEarly } from '../lib/betterauth/invite-landing';
+import { executeSendEmail } from '../lib/email/transport.helper';
+import { inviteRequestApprovedTemplate } from '../lib/email/templates';
+import { indexEarlyNetworkId, takesInviteRequests } from '../lib/index-early';
 import { ChatDatabaseAdapter, userDatabaseAdapter } from '../adapters/database.adapter';
 import { handleDatabaseAdapter, type HandleCheck } from '../adapters/handle.database.adapter';
 import { ContextInjectionSchema, validateNetworkMetadata } from '../schemas/network.validation';
@@ -35,6 +37,36 @@ export class NetworkKeyError extends Error {
     super(check.kind === 'invalid' ? check.error : 'That link name is taken');
     this.name = 'NetworkKeyError';
     this.status = check.kind === 'invalid' ? 400 : 409;
+  }
+}
+
+/** Index Early, and where one person stands with it. */
+export interface IndexEarlyAccess {
+  network: { id: string; title: string; key: string | null; imageUrl: string | null } | null;
+  /** A blocked request reads as `waitlisted`, a declined one as `pending`. */
+  status: 'member' | 'pending' | 'waitlisted' | 'none';
+}
+
+/**
+ * A decline is never shown to the person who asked: their request reads as
+ * still waiting, the way a declined connection request does elsewhere. A
+ * waitlisted one (blocked included, already mapped by the adapter) is shown
+ * as waitlisted.
+ */
+function standingShown(standing: 'member' | 'pending' | 'waitlisted' | 'declined' | 'none'): IndexEarlyAccess['status'] {
+  return standing === 'declined' ? 'pending' : standing;
+}
+
+/** The part of a network's invite card a join page shows. */
+function inviteCardShown(card: { id: string; title: string; key: string | null; imageUrl: string | null }): NonNullable<IndexEarlyAccess['network']> {
+  return { id: card.id, title: card.title, key: card.key ?? null, imageUrl: card.imageUrl ?? null };
+}
+
+/** Asked for an invite where none can be asked for. */
+export class InviteRequestsClosedError extends Error {
+  constructor() {
+    super('This network is not taking invite requests');
+    this.name = 'InviteRequestsClosedError';
   }
 }
 
@@ -228,31 +260,6 @@ export class NetworkService {
   }
 
   /**
-   * Make sure two people share a network, so their agents can meet. When they
-   * share none, both join Index Early (`INDEX_EARLY_NETWORK_ID`). This is the
-   * one place a person is added to Index Early without signing in, on purpose:
-   * opening someone's profile pairs your agents, so neither side is left out.
-   *
-   * @param viewerId - Who opened the profile.
-   * @param targetUserId - Whose profile it is.
-   * @returns The networks they now share, and whether Index Early was joined.
-   */
-  async ensureSharedNetwork(viewerId: string, targetUserId: string): Promise<{ networks: Awaited<ReturnType<ChatDatabaseAdapter['getSharedNetworks']>>; joined: boolean }> {
-    if (viewerId === targetUserId) return { networks: [], joined: false };
-    const shared = await this.adapter.getSharedNetworks(viewerId, targetUserId);
-    if (shared.length > 0) return { networks: shared, joined: false };
-
-    const indexEarlyId = process.env.INDEX_EARLY_NETWORK_ID?.trim();
-    const target = await userDatabaseAdapter.findById(targetUserId);
-    if (!indexEarlyId || !target || target.deletedAt) return { networks: [], joined: false };
-
-    logger.verbose('Joining both to Index Early to share a network', { viewerId, targetUserId });
-    await this.adapter.addMemberToNetwork(indexEarlyId, viewerId, 'member');
-    await this.adapter.addMemberToNetwork(indexEarlyId, targetUserId, 'member');
-    return { networks: await this.adapter.getSharedNetworks(viewerId, targetUserId), joined: true };
-  }
-
-  /**
    * Get networks shared between the current user and a target user.
    * @param currentUserId - Authenticated user ID.
    * @param targetUserId - Profile user ID to compare memberships with.
@@ -363,35 +370,53 @@ export class NetworkService {
    */
   async acceptInvitation(code: string, userId: string) {
     logger.verbose('Accepting invitation', { userId });
-    const result = await this.adapter.acceptNetworkInvitation(code, userId);
-    await this.releaseIndexEarlyForInvitee(result.network.id, userId);
-    return result;
+    return this.adapter.acceptNetworkInvitation(code, userId);
   }
 
   /**
-   * Someone accepting an invitation belongs to the network that invited them,
-   * not Index Early. The sign-in auto-join cannot always tell (a Google
-   * sign-in loses the invite return URL; an agent signs in before it joins),
-   * so a fresh auto-join is undone here. Best-effort: never fails the join.
+   * The network someone in no network is held at, and where they stand with it.
+   * A network they already asked to join (by its link or a request) comes first,
+   * so they wait on that one. Otherwise it is Index Early, which is invite-only:
+   * a person asks, and its owners let them in.
+   *
+   * @param userId - Who is asking.
+   * @returns `network: null` when there is nothing to wait on or ask for (Index
+   *   Early is not configured, or is not taking requests) and the person is not in it.
    */
-  private async releaseIndexEarlyForInvitee(invitedNetworkId: string, userId: string): Promise<void> {
-    const indexEarlyId = process.env.INDEX_EARLY_NETWORK_ID?.trim();
-    if (!indexEarlyId || !shouldReleaseIndexEarly(indexEarlyId, invitedNetworkId)) return;
-    try {
-      const released = await this.adapter.releaseFreshIndexEarlyMembership(
-        indexEarlyId, userId, INDEX_EARLY_RELEASE_WINDOW_MINUTES,
-      );
-      if (released) logger.verbose('Released fresh Index Early membership for invitee', { userId, invitedNetworkId });
-    } catch (error) {
-      logger.error('Failed to release Index Early membership for invitee', { userId, error: String(error) });
-    }
+  async getIndexEarlyAccess(userId: string): Promise<IndexEarlyAccess> {
+    const networkId = indexEarlyNetworkId();
+    const card = networkId ? await this.adapter.getNetworkInviteCard(networkId) : null;
+    const status = card ? standingShown(await this.adapter.getJoinStanding(card.id, userId)) : 'none';
+    const takes = !!card && takesInviteRequests(card.id, card.permissions);
+    if (card && (status === 'member' || (status === 'pending' && takes))) return { network: inviteCardShown(card), status };
+    const waiting = await this.adapter.getWaitingNetworkCard(userId);
+    if (waiting) return { network: inviteCardShown(waiting), status: 'pending' };
+    if (!card || !takes) return { network: null, status: 'none' };
+    return { network: inviteCardShown(card), status };
+  }
+
+  /**
+   * Ask for an invite to Index Early. Lands in the owners' approval queue,
+   * the same one an invitation link feeds. Asking again changes nothing.
+   *
+   * @param userId - Who is asking.
+   * @throws InviteRequestsClosedError when Index Early is not taking requests.
+   */
+  async requestIndexEarlyInvite(userId: string): Promise<IndexEarlyAccess> {
+    const networkId = indexEarlyNetworkId();
+    const card = networkId ? await this.adapter.getNetworkInviteCard(networkId) : null;
+    if (!card || !takesInviteRequests(card.id, card.permissions)) throw new InviteRequestsClosedError();
+    const standing = await this.adapter.requestNetworkInvite(card.id, userId);
+    logger.verbose('Invite requested', { userId, networkId: card.id, standing });
+    const status = standingShown(standing);
+    return { network: { id: card.id, title: card.title, key: card.key ?? null, imageUrl: card.imageUrl ?? null }, status };
   }
 
   /**
    * List the people waiting for approval to join a network. Owner-only.
    * @param networkId - The network whose queue to read
    * @param userId - The caller; must be an owner of the network
-   * @returns Pending requesters with name and email
+   * @returns Pending and waitlisted requesters with name, email, and `status`
    * @throws Error if the caller is not an owner
    */
   async getJoinRequests(networkId: string, userId: string) {
@@ -402,6 +427,7 @@ export class NetworkService {
       name: r.name,
       email: r.email,
       avatar: r.avatar,
+      status: r.status,
       requestedAt: r.requestedAt,
     }));
   }
@@ -416,16 +442,42 @@ export class NetworkService {
    */
   async reviewJoinRequest(networkId: string, targetUserId: string, userId: string, decision: 'approve' | 'decline') {
     logger.verbose('Reviewing join request', { networkId, targetUserId, decision });
-    return this.adapter.reviewNetworkJoinRequest(networkId, targetUserId, userId, decision);
+    const result = await this.adapter.reviewNetworkJoinRequest(networkId, targetUserId, userId, decision);
+    if (decision === 'approve') void this.emailApprovedInviteRequest(networkId, targetUserId);
+    return result;
   }
 
   /**
-   * Join a public network.
+   * Someone waiting to be let in (by a request or an invitation link) hears
+   * nothing until an owner decides, so the approval reaches them by email.
+   * Never fails the review.
+   */
+  private async emailApprovedInviteRequest(networkId: string, userId: string): Promise<void> {
+    try {
+      const card = await this.adapter.getNetworkInviteCard(networkId);
+      if (!card) return;
+      const user = await userDatabaseAdapter.findById(userId);
+      if (!user?.email || user.deletedAt) return;
+      const homeUrl = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');
+      const rendered = inviteRequestApprovedTemplate({ networkName: card.title, homeUrl });
+      await executeSendEmail({ to: user.email, subject: rendered.subject, html: rendered.html, text: rendered.text });
+    } catch (error) {
+      logger.error('Failed to email approved invite request', { networkId, userId, error: String(error) });
+    }
+  }
+
+  /**
+   * Join a public network. With its steward on, this files a request instead
+   * and the network is not returned until the steward lets them in.
+   * @returns The outcome, and the network once joined.
    */
   async joinPublicNetwork(networkId: string, userId: string) {
     logger.verbose('Joining public network', { networkId, userId });
-    await this.adapter.joinPublicNetwork(networkId, userId);
-    return this.adapter.getNetworkDetail(networkId, userId);
+    const result = await this.adapter.joinPublicNetwork(networkId, userId);
+    if (result.status === 'pending' || result.status === 'waitlisted') {
+      return { status: result.status, network: null };
+    }
+    return { status: result.status, network: await this.adapter.getNetworkDetail(networkId, userId) };
   }
 
   /**

@@ -1,0 +1,118 @@
+/* Wrapped: one Index window on the old desktop blue. Every card reads the same
+   card: a small label, the character, its name, one line about you. Orange
+   marks the one word that matters. */
+.wr {
+  --wr-sans: "IBM Plex Sans", "Helvetica Neue", -apple-system, system-ui, sans-serif;
+  --wr-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background-color: #0055aa;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px);
+  background-size: 4px 4px;
+  color: #141414;
+  font-family: var(--wr-sans);
+}
+.wr *, .wr *::before, .wr *::after { box-sizing: border-box; }
+
+.wr-win {
+  width: min(100%, 440px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 #fff, inset -2px -2px 0 #6e6e6e, 4px 4px 0 rgba(0, 0, 0, 0.35);
+}
+.wr-titlebar { height: 24px; flex: none; display: flex; border-bottom: 2px solid #000; background: #fff; user-select: none; }
+.wr-box { width: 24px; flex: none; border-right: 2px solid #000; position: relative; }
+.wr-box::before { content: ""; position: absolute; inset: 4px; border: 2px solid #000; }
+.wr-box::after { content: ""; position: absolute; inset: 9px; background: #000; }
+.wr-box:focus-visible { outline: 2px solid #ff8a00; outline-offset: -2px; }
+.wr-stripes {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background-image: repeating-linear-gradient(0deg, #000 0 2px, transparent 2px 6px);
+  background-position: 0 4px;
+}
+.wr-stripes span {
+  background: #fff;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 8px;
+  margin-left: 4px;
+  font: 500 12px var(--wr-mono);
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+/* holiday trim */
+.wr-lights { flex: none; display: flex; justify-content: space-around; height: 20px; padding: 0 10px; border-bottom: 1px solid #e3e3e0; }
+.wr-lights i { width: 8px; height: 11px; border: 1px solid #000; border-radius: 1px 1px 4px 4px; position: relative; margin-top: 3px; animation: wr-twinkle 2.4s steps(1) infinite; }
+.wr-lights i::before { content: ""; position: absolute; left: 2px; top: -4px; width: 2px; height: 3px; background: #000; }
+.wr-lights i:nth-child(odd) { margin-top: 5px; animation-delay: 1.2s; }
+@keyframes wr-twinkle { 50% { opacity: 0.45; } }
+.wr-mistle { position: absolute; top: 0; right: 26px; width: 50px; height: auto; pointer-events: none; }
+
+/* one card */
+.wr-slide {
+  position: relative;
+  container-type: inline-size;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  padding: 26px 24px 22px;
+}
+.wr-k { font: 500 12px/1.3 var(--wr-mono); letter-spacing: 0.3px; color: #777; margin: 0 0 10px; }
+.wr-h { font: 600 clamp(22px, 6.6cqw, 29px)/1.15 var(--wr-sans); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+.wr-name { font: 700 clamp(28px, 9cqw, 38px)/1.02 var(--wr-sans); letter-spacing: -0.03em; margin: 0; text-wrap: balance; }
+.wr-desc { font: 400 17px/1.45 var(--wr-sans); margin: 12px 0 0; text-wrap: pretty; }
+.wr-hl { background: #ff8a00; color: #000; padding: 0 0.18em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.wr-mid { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px; padding: 18px 0; }
+.wr-take { margin: 0; padding-top: 14px; border-top: 1px solid #e3e3e0; font: 400 16px/1.45 var(--wr-sans); text-wrap: pretty; }
+.wr-who { display: flex; align-items: center; gap: 14px; font: 500 14px/1.3 var(--wr-sans); color: #555; }
+.wr-face { display: block; flex: none; border-radius: 2px; box-shadow: 0 0 0 2px #000, 4px 4px 0 rgba(0, 0, 0, 0.35); }
+.wr-portrait { display: grid; place-items: center; min-height: 180px; margin: 4px 0 18px; border: 2px solid #000; background: #f3f3f1; box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35); overflow: hidden; }
+.wr-portrait img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
+.wr-portrait .wr-face { margin: 24px; }
+
+/* the app's button. `:is(button, a)` lifts these over the app shell's own `.ih button` reset. */
+.wr :is(button, a).wr-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid #000;
+  border-radius: 2px;
+  background: #fff;
+  color: #000;
+  box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #888, 1px 1px 0 rgba(0, 0, 0, 0.25);
+  font: 500 12px/1.35 var(--wr-mono);
+  letter-spacing: 0.5px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wr :is(button, a).wr-btn:hover:not(:disabled) { background: #fff6e8; }
+.wr :is(button, a).wr-btn:active:not(:disabled) { box-shadow: inset 1px 1px 0 #888, inset -1px -1px 0 #fff; transform: translate(1px, 1px); }
+.wr :is(button, a).wr-btn.wr-go { background: #ff8a00; font-weight: 700; box-shadow: inset 1px 1px 0 #ffd7a0, inset -1px -1px 0 #8a4500, 1px 1px 0 rgba(0, 0, 0, 0.25); }
+.wr :is(button, a).wr-btn.wr-go:hover:not(:disabled) { background: #ff9d2b; }
+.wr :is(button, a).wr-btn:disabled { opacity: 0.4; cursor: default; }
+.wr :is(button, a).wr-btn:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+
+/* footer */
+.wr-ctrl { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 12px; border-top: 2px solid #000; background: #fff; }
+.wr-ctrl > span { font: 500 12px/1.3 var(--wr-mono); letter-spacing: 0.3px; color: #555; }
+.wr-actions { display: flex; gap: 8px; flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wr-lights i { animation: none; }
+}

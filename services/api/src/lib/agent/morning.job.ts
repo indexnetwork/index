@@ -23,6 +23,7 @@ import { isOpen, shownCards } from '../personal-agent/question-groups';
 import { describeFailure } from './failure-line';
 import { HostedIndex } from './hosted.index';
 import { createMorningBrief } from './morning';
+import { orgOf } from './morning-orgs';
 import { claimMorningBrief, claimMorningEmails, listHostedOwners, networkedIntentIds, owedForEmail } from './morning.store';
 
 const WEB_APP_URL = process.env.WEB_APP_URL ?? 'https://index.network';
@@ -53,16 +54,29 @@ async function morningGroups(userId: string): Promise<MorningGroup[]> {
  */
 export async function composeMorningEmail(userId: string, name: string, since: Date) {
   const owed = await owedForEmail(userId, since);
+  // People at a configured org go first and are named with it, unless it is the owner's own org.
+  const ownOrg = orgOf(owed.ownerAbout);
+  owed.waiting = owed.waiting
+    .map(({ about, ...person }) => {
+      const org = orgOf(about);
+      return { ...person, about: '', org: org && org !== ownOrg ? org : null };
+    })
+    .sort((a, b) => Number(!!b.org) - Number(!!a.org));
   const peerIds = owed.waiting.map((person) => person.userId);
   const [priors, chats, groups] = await Promise.all([
     chatDatabaseAdapter.findPriorOpportunities(userId, peerIds, owed.waiting.map((person) => person.opportunityId)),
     chatDatabaseAdapter.findPeerChats(userId, peerIds),
     morningGroups(userId),
   ]);
-  const isConnected = (person: { userId: string }) => priors.get(person.userId)?.status === 'accepted';
+  // Someone the owner already said yes to is not new, whether or not they answered:
+  // another match with them is listed apart and never asks for a second yes.
+  const isConnected = (person: { userId: string }) => priors.has(person.userId);
   const connected = owed.waiting.filter(isConnected).map((person) => {
     const last = chats.get(person.userId)?.lastMessage;
-    return { userId: person.userId, name: person.name, context: person.context, hasChat: chats.has(person.userId), noReply: !!last && last.fromUserId !== userId };
+    return {
+      userId: person.userId, name: person.name, context: person.context, hasChat: chats.has(person.userId),
+      noReply: !!last && last.fromUserId !== userId, mutual: priors.get(person.userId)?.status === 'accepted',
+    };
   });
   const waiting = await Promise.all(owed.waiting.filter((person) => !isConnected(person)).map(async (person, index) => {
     if (index >= MAX_WAITING) return person;

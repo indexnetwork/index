@@ -20,6 +20,7 @@ import IntentAgentPanel from "@/components/intents-home/IntentAgentPanel";
 import { HomeSectionsProvider } from "@/components/intents-home/homeSections";
 import { DEFAULT_HOME_SECTIONS, jumpTo, useHomeSections, usePublishHomeSections } from "@/components/intents-home/homeSectionsContext";
 import { usePersonalQuestions } from "@/components/intents-home/usePersonalQuestions";
+import { useHelpRows } from "@/components/intents-home/useHelpRows";
 import { countPeople } from "@/components/intents-home/stages";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { KeyboardProvider, useZone } from "@/components/intents-home/keyboard";
@@ -31,6 +32,7 @@ type RailKey = "home" | "intents" | "chat" | "introduce" | "profile" | "networks
 function railKey(pathname: string, me?: string, username?: string | null): RailKey {
   if (pathname === "/profile" || pathname.startsWith("/profile/") || (username && (pathname === `/${username}` || pathname === `/${username}/`))) return "profile";
   if (me && (pathname === `/u/${me}` || pathname === `/u/${me}/`)) return "profile";
+  if (pathname === "/peers" || pathname.startsWith("/peers/")) return "profile";
   if (pathname === "/") return "home";
   if (pathname === "/intents" || pathname.startsWith("/i/")) return "intents";
   if (pathname.startsWith("/chat") || /^\/u\/[^/]+\/chat(\/|$)/.test(pathname)) return "chat";
@@ -52,9 +54,11 @@ function RailCounts() {
   const { questions, loaded } = usePersonalQuestions();
   const { waiting, talking } = countPeople(entriesByIntent, decisions);
   const loadingPeople = intents.some((intent) => !radar[intent.id] && !radarFailed[intent.id]);
+  const help = useHelpRows(true);
   usePublishHomeSections(loaded ? [
     { id: "questions", label: "questions", count: questions.length },
     { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waiting },
+    ...(help.rows?.length ? [{ id: "help", label: "you can help", count: help.rows.length }] : []),
     ...(talking ? [{ id: "progress", label: "in progress", count: talking }] : []),
   ] : []);
   return null;

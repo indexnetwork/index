@@ -8,7 +8,10 @@ import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm/sq
 import { OPENROUTER_EMBEDDING_BASE_URL, OPENROUTER_EMBEDDING_DIMENSIONS, OPENROUTER_EMBEDDING_MODEL } from '../lib/embedding/embedding.config';
 import { embeddingConfigurationFingerprint } from '../lib/embedding/embedding.identity';
 import { traceAppOperation } from '../lib/sentry-performance';
+import { canonicalEmailSql } from '../lib/canonical-email';
+import { notDormantSql } from './dormancy.database.adapter';
 import * as schema from '../schemas/database.schema';
+import { allowsSeatSql } from '../lib/intent/allowed-seats';
 // ─────────────────────────────────────────────────────────────────────────────
 // Local types (structurally aligned with lib/protocol/interfaces/embedder.interface)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -60,10 +63,17 @@ export class EmbedderAdapter {
   private readonly openaiOptions: NonNullable<ConstructorParameters<typeof OpenAI>[0]>;
   private dimensions: number;
   private model: string;
+  private readonly zeroRetention: boolean;
   readonly identity: EmbedderAdapterIdentity;
 
+  /**
+   * @param options.zeroRetention - Route only to providers that keep no inputs
+   *   and never train on them (OpenRouter's zero data retention). Required for
+   *   text that carries Google user data.
+   */
   constructor(options?: {
     apiKey?: string;
+    zeroRetention?: boolean;
     baseURL?: string;
     dimensions?: number;
     maxRetries?: number;
@@ -72,6 +82,7 @@ export class EmbedderAdapter {
     const baseURL = options?.baseURL ?? OPENROUTER_EMBEDDING_BASE_URL;
     this.dimensions = options?.dimensions ?? OPENROUTER_EMBEDDING_DIMENSIONS;
     this.model = OPENROUTER_EMBEDDING_MODEL;
+    this.zeroRetention = options?.zeroRetention ?? false;
     this.openaiOptions = {
       apiKey: options?.apiKey ?? process.env.OPENROUTER_API_KEY,
       baseURL,
@@ -137,7 +148,9 @@ export class EmbedderAdapter {
       input: cleanTexts,
       dimensions: dim,
       encoding_format: 'float',
-    }, options?.signal ? { signal: options.signal } : undefined);
+      // OpenRouter's provider routing; the OpenAI SDK passes it through as is.
+      ...(this.zeroRetention ? { provider: { zdr: true, data_collection: 'deny' } } : {}),
+    } as OpenAI.EmbeddingCreateParams, options?.signal ? { signal: options.signal } : undefined);
 
     if (!response.data?.length) {
       throw new Error('No embedding data returned');
@@ -176,7 +189,7 @@ export class EmbedderAdapter {
     throw new Error(`Unknown collection: ${collection}`);
   }
 
-  /** Search only real intent embeddings of verified owners, with current lifecycle, broadcast and membership eligibility. */
+  /** Search member intent embeddings, including unclaimed ghosts, with current lifecycle, broadcast and membership eligibility. Quiet members are left out (see dormancy). */
   async searchIntentCandidates(embedding: number[], options: IntentSearchOptions): Promise<IntentCandidate[]> {
     options.signal?.throwIfAborted();
     return traceAppOperation({
@@ -199,6 +212,11 @@ export class EmbedderAdapter {
       eq(intents.isPrivate, false),
       ...(filter.excludeUserId ? [ne(intents.userId, filter.excludeUserId)] : []),
       ...(filter.excludeUserId ? [sql`not exists (
+        select 1 from ${schema.users} self_user
+        where self_user.id = ${filter.excludeUserId}
+          and ${canonicalEmailSql(sql`self_user.email`)} = ${canonicalEmailSql(schema.users.email)}
+      )`] : []),
+      ...(filter.excludeUserId ? [sql`not exists (
         select 1 from ${schema.intentExclusions}
         where ${schema.intentExclusions.intentId} = ${intents.id}
           and ${schema.intentExclusions.excludedUserId} = ${filter.excludeUserId}
@@ -209,10 +227,22 @@ export class EmbedderAdapter {
           and ${schema.intentExclusions.excludedUserId} = ${intents.userId}
       )`] : []),
       ...(filter.userId ? [eq(intents.userId, filter.userId)] : []),
+      // This is direct matching: the candidate intent must accept peer matches.
+      allowsSeatSql(intents.allowedSeats, 'peer'),
+      ...(filter.searchingIntentId ? [
+        // So must the intent searching, and it meets people not on Index only if it accepts them.
+        sql`exists (
+          select 1 from ${intents} si
+          where si.id = ${filter.searchingIntentId}
+            and ${allowsSeatSql(sql`si.allowed_seats`, 'peer')}
+            and (${schema.users.emailVerified} or ${allowsSeatSql(sql`si.allowed_seats`, 'ghost')})
+        )`,
+      ] : []),
       isNull(intents.archivedAt),
       or(isNull(intents.status), eq(intents.status, 'active')),
       isNull(schema.users.deletedAt),
-      eq(schema.users.emailVerified, true),
+      // A quiet member is matched with nobody until they act again.
+      notDormantSql(),
       isNull(schema.networkMembers.deletedAt),
       isNull(schema.networks.deletedAt),
       isNotNull(intents.embedding),

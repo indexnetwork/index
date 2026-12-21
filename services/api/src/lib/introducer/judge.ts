@@ -31,6 +31,8 @@ function judgeModel(): Model {
   model ??= createModel({
     apiKey: process.env.OPENROUTER_API_KEY,
     headers: { 'HTTP-Referer': 'https://index.network/introduce', 'X-Title': 'Index Intro Desk' },
+    // Prompts carry Google contact data: no provider may keep or train on them.
+    zeroRetention: true,
   });
   return model;
 }

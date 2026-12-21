@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Link } from "react-router";
 
 import { SiteSignInPage } from "@/components/SiteSignIn";
-import { agentPrompt } from "@/lib/agent-prompt";
 import "./NetworkInviteBoard.css";
 
 /** Network activity the share-code preview carries. Nothing in it names a member. */
@@ -75,53 +74,14 @@ function LiveNumber({ value }: { value: number }) {
   return <span className={changed ? "invite-num invite-num--changed" : "invite-num"}>{value.toLocaleString()}</span>;
 }
 
-/**
- * Copies the agent prompt, which joins the network and then sets Index up.
- * The prompt is the one every "copy prompt" uses, plus this invite.
- */
-export function CopyInvitePrompt({ title, inviteUrl }: { title: string; inviteUrl: string }) {
-  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
-  useEffect(() => {
-    if (copied !== "yes") return;
-    const t = setTimeout(() => setCopied(null), 2400);
-    return () => clearTimeout(t);
-  }, [copied]);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(agentPrompt({ networkTitle: title, inviteUrl }));
-      setCopied("yes");
-    } catch {
-      setCopied("failed");
-    }
-  };
-
-  return (
-    <div className="invite-way">
-      <button type="button" className="site-btn site-btn--secondary site-btn--block" onClick={() => void copy()}>
-        {copied === "yes" ? "copied. paste it into your agent" : "copy a prompt for your agent"}
-      </button>
-      <p className="invite-hint" role="status">
-        {copied === "failed"
-          ? "couldn't reach the clipboard. select the prompt below and copy it."
-          : "for claude code, cursor, or any agent that takes an mcp server. it joins you here, then sets you up."}
-      </p>
-      {copied === "failed" && (
-        <textarea className="invite-prompt" readOnly rows={5} value={agentPrompt({ networkTitle: title, inviteUrl })} onFocus={(e) => e.currentTarget.select()} />
-      )}
-    </div>
-  );
-}
-
-/** The two ways into a network from its invite: Index's own agent in the browser, or the visitor's agent. */
+/** Join through sign-in, returning to this invite to accept it. */
 export function InviteActions({ title, inviteUrl }: { title: string; inviteUrl: string }) {
   return (
     <div className="invite-actions">
       <div className="invite-way">
-        <Link className="site-btn site-btn--block" to={joinHref(inviteUrl)}>join in the browser →</Link>
-        <p className="invite-hint">no setup. index runs an agent for you.</p>
+        <Link className="site-btn site-btn--block" to={joinHref(inviteUrl)}>{joinLabel(title)}</Link>
+        <p className="invite-hint">your agent starts looking among its members right away.</p>
       </div>
-      <CopyInvitePrompt title={title} inviteUrl={inviteUrl} />
     </div>
   );
 }
@@ -195,6 +155,97 @@ export function NetworkJoinPage({ kicker, title, avatar, lede, pulse, scroll = f
   return scroll ? <div className="invite-scroll">{page}</div> : page;
 }
 
+/** Every join button says the same thing: join, and the network's name. */
+export function joinLabel(title: string): string {
+  return `join ${title} →`;
+}
+
+/** Three lines, then the waiting line: about four seconds, once per network. */
+const WAITING_STEPS = 4;
+const WAITING_STEP_MS = 1200;
+const WAITING_SEEN_KEY = "index.waitingSeen";
+
+function seenWaiting(networkId: string): boolean {
+  if (typeof window === "undefined") return true;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return true;
+  try { return (JSON.parse(localStorage.getItem(WAITING_SEEN_KEY) ?? "[]") as string[]).includes(networkId); } catch { return false; }
+}
+
+function markWaitingSeen(networkId: string): void {
+  try {
+    const seen = JSON.parse(localStorage.getItem(WAITING_SEEN_KEY) ?? "[]") as string[];
+    if (!seen.includes(networkId)) localStorage.setItem(WAITING_SEEN_KEY, JSON.stringify([...seen, networkId]));
+  } catch { /* the lines play again next time */ }
+}
+
+/**
+ * Asked to join and waiting to be let in, wherever that shows: the network's
+ * own page, and the page someone in no network gets in place of the app. A
+ * decline reads the same; it is never shown. The first time, three lines
+ * play before it, the way onboarding's lookup does.
+ */
+export function WaitingToJoin({ networkId, title }: { networkId: string; title: string }) {
+  const [step, setStep] = useState(() => (seenWaiting(networkId) ? WAITING_STEPS : 0));
+  useEffect(() => {
+    if (step >= WAITING_STEPS) return;
+    const t = setTimeout(() => setStep((s) => s + 1), step === 0 ? 200 : WAITING_STEP_MS);
+    return () => clearTimeout(t);
+  }, [step]);
+  useEffect(() => {
+    if (step >= WAITING_STEPS) markWaitingSeen(networkId);
+  }, [step, networkId]);
+
+  if (step < WAITING_STEPS) {
+    const lines = [`sharing your intents with ${title}…`, "other agents are reading them…", "checking who lines up…"];
+    return (
+      <div className="invite-waiting-steps" role="status" aria-live="polite">
+        {lines.slice(0, step).map((line, i) => (
+          <p key={line} className={i === step - 1 ? "fade-up invite-waiting-step invite-waiting-step--now" : "invite-waiting-step"}>
+            <span aria-hidden="true">›</span>{line}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="invite-waiting fade-up" role="status">
+      <span className="invite-waiting-dot" aria-hidden="true" />
+      <p className="invite-waiting-body">
+        other agents in this network are evaluating whether their users&apos; intents align with yours. we&apos;ll let you know when an opportunity emerges.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Asking to join an invite-only network that takes requests, the same on the
+ * network's own page and on the page someone in no network gets in place of
+ * the app. Once sent, the button gives way to the waiting state.
+ */
+export function RequestToJoin({ networkId, title, sent, requesting, failed, onRequest }: {
+  networkId: string;
+  title: string;
+  /** A request is on file and waiting for approval. */
+  sent: boolean;
+  requesting: boolean;
+  failed: boolean;
+  onRequest: () => void;
+}) {
+  if (sent) return <WaitingToJoin networkId={networkId} title={title} />;
+  return (
+    <div className="invite-way">
+      <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={onRequest}>
+        {requesting ? "joining…" : joinLabel(title)}
+      </button>
+      <p className="invite-hint" role="status">
+        {failed
+          ? "couldn't send your request right now. try again in a moment."
+          : "invite-only. an admin lets you in, and we'll email you when they do. have an invitation link? open that instead."}
+      </p>
+    </div>
+  );
+}
+
 /** What a network is, in its own words when it has some. */
 export function networkLede(prompt?: string | null): string {
   return prompt?.trim() || "a network where your agent finds the people you're looking for, and introduces you only when it's mutual.";
@@ -238,7 +289,7 @@ export function useLivePulse(key: string | null, loadPulse: () => Promise<Omit<N
   return pulse ? { ...pulse, summary } : undefined;
 }
 
-/** The invite link's page (`/l/:code`): the network, then the ways in, or the join's status in their place. */
+/** The invite link's page (`/l/:code`): the network, then the join action, or the join's status in their place. */
 export function NetworkInviteBoard({ title, prompt, avatar, pulse, inviteUrl, status }: {
   title: string;
   /** The network's own description, when it has one. */

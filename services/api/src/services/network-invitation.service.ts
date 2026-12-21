@@ -1,7 +1,8 @@
-import { and, eq, isNull } from 'drizzle-orm/sql';
+import { and, eq, isNull, ne } from 'drizzle-orm/sql';
 
 import db from '../lib/drizzle/drizzle';
 import { linkMemberIntents } from '../adapters/database.shared';
+import { publishIntentsAddedToNetwork, publishStewardEvent } from '../lib/steward/steward-events';
 import { log } from '../lib/log';
 import * as schema from '../schemas/database.schema';
 import { networkInvitationTemplate } from '../lib/email/templates/network-invitation.template';
@@ -190,14 +191,20 @@ class NetworkInvitationService {
       .returning({ userId: schema.networkMembers.userId });
 
     // A newly invited member's existing intents join the network with them.
-    if (inserted.length > 0) await linkMemberIntents(db, networkId, userId);
+    if (inserted.length > 0) {
+      const linked = await linkMemberIntents(db, networkId, userId);
+      void publishStewardEvent(networkId, 'network.member_joined', { userId });
+      void publishIntentsAddedToNetwork(networkId, linked, userId);
+    }
 
-    // An owner adding someone settles any request they had waiting.
+    // An owner adding someone settles any request they had waiting. An
+    // existing member keeps the record of their admit.
     await db
       .delete(schema.networkJoinRequests)
       .where(and(
         eq(schema.networkJoinRequests.networkId, networkId),
         eq(schema.networkJoinRequests.userId, userId),
+        ...(inserted.length > 0 ? [] : [ne(schema.networkJoinRequests.status, 'admitted')]),
       ));
 
     return { alreadyMember: inserted.length === 0 };

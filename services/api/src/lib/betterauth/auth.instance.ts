@@ -1,13 +1,15 @@
 import { AuthDatabaseAdapter } from '../../adapters/auth.adapter';
 import { getRedisClient } from '../../adapters/cache.adapter';
 import { ChatDatabaseAdapter } from '../../adapters/chat.database.adapter';
+import { UserDatabaseAdapter } from '../../adapters/user.database.adapter';
+import { agentVillageService } from '../../services/agent-village.service';
 import { getTrustedOrigins } from '../cors';
 import { sendVerificationEmail } from '../email/verification.handler';
 import { sendMagicLinkEmail } from '../email/magic-link.handler';
 import { isRedisConfigured } from '../redis-env';
+import { log } from '../log';
 
-import { createAuth, WEB_APP_URL, type AuthSecondaryStorage } from './betterauth';
-import { isInviteLanding } from './invite-landing';
+import { createAuth, type AuthSecondaryStorage } from './betterauth';
 
 const authDb = new AuthDatabaseAdapter();
 
@@ -40,8 +42,9 @@ const secondaryStorage: AuthSecondaryStorage | undefined = isRedisConfigured()
 
 const edgeCityNetworkId = process.env.EDGE_CITY_NETWORK_ID;
 const bonfiresNetworkId = process.env.BONFIRES_NETWORK_ID?.trim();
-const indexEarlyNetworkId = process.env.INDEX_EARLY_NETWORK_ID?.trim();
 const networkDb = new ChatDatabaseAdapter();
+const userDb = new UserDatabaseAdapter();
+const logger = log.lib.from('auth.instance');
 
 export const auth = createAuth({
   authDb,
@@ -59,17 +62,17 @@ export const auth = createAuth({
         await networkDb.addMemberToNetwork(bonfiresNetworkId, userId, 'member');
       }
     : undefined,
-  onIndexSignIn: indexEarlyNetworkId
-    ? async (userId, callbackURL) => {
-        // Index Early is for people who arrive at Index on their own. A
-        // sign-in on an invite landing, or an existing tie to another network
-        // (invited by link or email earlier), keeps them out of it.
-        if (isInviteLanding(callbackURL, WEB_APP_URL)) return;
-        const invited = await networkDb
-          .hasNetworkTieOutside(userId, indexEarlyNetworkId)
-          .catch(() => true);
-        if (invited) return;
-        await networkDb.addMemberToNetwork(indexEarlyNetworkId, userId, 'member').catch(() => {});
+  onAgentVillageSignIn: async (userId, collectiveIds) => {
+    await agentVillageService.onSignIn(userId, collectiveIds);
+  },
+  // A ghost signing in gets the notifications a new sign-up has.
+  onVerifiedUserUpdated: async (userId) => {
+    try {
+      if (await userDb.restoreClaimedNotificationDefaults(userId)) {
+        logger.info('Claimed profile: notification defaults restored', { userId });
       }
-    : undefined,
+    } catch (error) {
+      logger.warn('Restoring notification defaults failed', { userId, error: String(error) });
+    }
+  },
 });

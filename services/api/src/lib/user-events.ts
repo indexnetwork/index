@@ -33,6 +33,9 @@ import { log } from './log';
  * introduction they opened, in which they hold no seat, moved or heard back.
  * They carry the phase (and the note) only, never the turns or which side.
  *
+ * `owner.returned` is the agent's: its owner was quiet (see dormancy) and just
+ * did something, so their intents are worth a pass now. It carries nothing.
+ *
  * `message` is the exception to the pointer shape: it is human-addressed and
  * carries its text inline, so a desktop toast needs no follow-up read.
  */
@@ -51,6 +54,13 @@ export type UserEventType =
   | 'intent.updated'
   | 'agent.configuration'
   | 'agent.status'
+  | 'network.join_requested'
+  | 'network.member_joined'
+  | 'network.member_left'
+  | 'network.intent_added'
+  | 'network.steward_message'
+  | 'user.deleted'
+  | 'owner.returned'
   | 'message';
 
 /**
@@ -398,6 +408,15 @@ export async function publishUserInvalidation(
 ): Promise<void> {
   try {
     await publishUserEvent(userId, { type, id: crypto.randomUUID(), title: '', body: '', data: { intentId } });
+    // A waitlisted applicant's intent never joins the network, so the steward hears it here.
+    if (intentId && (type === 'intent.created' || type === 'intent.updated')) {
+      // Dynamic import: breaks the cycle with steward-events and keeps this module free of DB imports.
+      void import('./steward/steward-events')
+        .then((m) => m.publishWaitlistedApplicantIntent(userId, intentId))
+        .catch((error: unknown) => {
+          log.lib.from('user-events').error('Failed to load steward events', { userId, intentId, error: String(error) });
+        });
+    }
   } catch (error: unknown) {
     log.lib.from('user-events').error('Failed to publish user invalidation', { userId, intentId, type, error: String(error) });
   }

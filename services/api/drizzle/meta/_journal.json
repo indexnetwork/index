@@ -243,8 +243,50 @@
     {
       "idx": 34,
       "version": "7",
-      "when": 1796087742248,
-      "tag": "0034_create_user_plugins",
+      "when": 1797561492846,
+      "tag": "0034_mcp_tool_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797639316556,
+      "tag": "0035_agent_budget",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797715213247,
+      "tag": "0036_network_steward",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797807719169,
+      "tag": "0037_last_active",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797810493119,
+      "tag": "0038_intro_potential",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797824988928,
+      "tag": "0039_intent_allowed_seats",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0040_create_user_plugins",
       "breakpoints": true
     }
   ]

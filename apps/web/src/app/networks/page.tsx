@@ -1,3 +1,4 @@
+import NetworkAccessTag from '@/components/NetworkAccessTag';
 import { useCallback, useEffect, useState } from 'react';
 import PageHead from "@/components/intents-home/PageHead";
 import { useNavigate } from 'react-router';
@@ -102,10 +103,12 @@ export default function NetworksPage() {
   const [editingRequest, setEditingRequest] = useState<NetworkRequest | null>(null);
   const [myRequests, setMyRequests] = useState<NetworkRequest[]>([]);
   const [pendingRequests, setPendingRequests] = useState<NetworkRequest[]>([]);
-  const [publicNetworks, setPublicNetworks] = useState<(NetworkType & { isMember?: boolean; featured?: boolean })[]>([]);
+  const [publicNetworks, setPublicNetworks] = useState<(NetworkType & { isMember?: boolean; isOwner?: boolean; featured?: boolean })[]>([]);
   // Staff see every public network under discover and pick which are featured;
   // everyone else sees only the featured ones.
   const [canFeature, setCanFeature] = useState(false);
+  // Public networks with a steward: joining asks, and the steward decides.
+  const [askedIds, setAskedIds] = useState<Set<string>>(() => new Set());
   const [loadingPublic, setLoadingPublic] = useState(false);
   const [publicError, setPublicError] = useState(false);
   const [joiningNetwork, setJoiningNetwork] = useState<string | null>(null);
@@ -182,7 +185,10 @@ export default function NetworksPage() {
     try {
       setJoiningNetwork(networkId);
       const result = await networksService.joinNetwork(networkId);
-      if (result.alreadyMember) {
+      if (result.status === 'pending' || result.status === 'waitlisted' || !result.network) {
+        setAskedIds((prev) => new Set(prev).add(networkId));
+        success("asked to join. its steward lets you in when you'd match someone there.");
+      } else if (result.alreadyMember) {
         success('You are already a member of this network');
       } else {
         addNetwork(result.network);
@@ -370,7 +376,7 @@ export default function NetworksPage() {
                           <PlainMark id={network.id} name={network.title} photo={network.imageUrl} index={index} />
                           <span className="pl-net-text">
                             <span className="pl-net-name" title={network.title}>{network.title}</span>
-                            <span className="pl-net-n">{network._count?.members || 0} people · {isOwner ? 'owner' : 'member'}</span>
+                            <span className="pl-net-n" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><NetworkAccessTag isPublic={network.permissions?.joinPolicy === 'anyone'} /><span>{network._count?.members || 0} people · {isOwner ? 'owner' : 'member'}</span></span>
                           </span>
                           {pendingJoinCount > 0 && <span className="ih-badge" title={`${pendingJoinCount} waiting to join`}>{pendingJoinCount}</span>}
                         </a>
@@ -403,7 +409,7 @@ export default function NetworksPage() {
                 </div>
               ) : publicNetworks.length > 0 ? (
                 <>
-                {canFeature && <p className="pl-dim">you see every public network. only the featured ones show to everyone else.</p>}
+                {canFeature && <p className="pl-dim">you see every public network, yours too. only the featured ones show to everyone else.</p>}
                 <ul className="pl-nets big">
                   {publicNetworks.map((network, index) => (
                     <li key={network.id}>
@@ -419,10 +425,12 @@ export default function NetworksPage() {
                           </button>
                         )}
                         {network.isMember ? (
-                          <span className="pl-net-n">member</span>
+                          <span className="pl-net-n">{network.isOwner ? 'owner' : 'member'}</span>
+                        ) : askedIds.has(network.id) ? (
+                          <span className="pl-net-n">asked</span>
                         ) : (
                           <button aria-busy={joiningNetwork === network.id} type="button" className="go" onClick={() => handleJoinNetwork(network.id)} disabled={joiningNetwork === network.id}>
-                            {joiningNetwork === network.id ? 'joining' : 'join'}
+                            {joiningNetwork === network.id ? 'joining' : network.permissions?.steward?.enabled ? 'ask to join' : 'join'}
                           </button>
                         )}
                       </div>
@@ -558,7 +566,7 @@ export default function NetworksPage() {
                           <NetworkTile id={network.id} name={network.title} photo={network.imageUrl} />
                           <span style={{ flex: 1, minWidth: 0 }}>
                             <span style={{ display: "block", fontFamily: "var(--mac-mono)", fontSize: 15, fontWeight: 700, color: "inherit" }}>{network.title}</span>
-                            <span style={{ display: "block", marginTop: 2, fontFamily: "var(--mac-sans)", fontSize: 13, color: "var(--ink-2)" }}>{network._count?.members || 0} members</span>
+                            <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2, fontFamily: "var(--mac-sans)", fontSize: 13, color: "var(--ink-2)" }}><NetworkAccessTag isPublic={network.permissions?.joinPolicy === 'anyone'} /><span>{network._count?.members || 0} members</span></span>
                           </span>
                           {pendingJoinCount > 0 && <span className="wb-count">{pendingJoinCount}</span>}
                           <span style={{ flex: "0 0 auto", color: "var(--ink-3)", fontFamily: "var(--mac-mono)", fontSize: 13 }}>{isOwner ? "owner" : "member"}</span>
@@ -615,7 +623,9 @@ export default function NetworksPage() {
                           </button>
                         )}
                         {network.isMember ? (
-                          <span style={{ flex: "0 0 auto", color: "var(--ink-3)", fontSize: 12 }}>member</span>
+                          <span style={{ flex: "0 0 auto", color: "var(--ink-3)", fontSize: 12 }}>{network.isOwner ? 'owner' : 'member'}</span>
+                        ) : askedIds.has(network.id) ? (
+                          <span style={{ flex: "0 0 auto", color: "var(--ink-3)", fontSize: 12 }}>asked</span>
                         ) : (
                           <button aria-busy={joiningNetwork === network.id}
                             type="button"
@@ -623,7 +633,7 @@ export default function NetworksPage() {
                             onClick={() => handleJoinNetwork(network.id)}
                             disabled={joiningNetwork === network.id}
                           >
-                            {joiningNetwork === network.id ? 'joining' : 'join'}
+                            {joiningNetwork === network.id ? 'joining' : network.permissions?.steward?.enabled ? 'ask to join' : 'join'}
                           </button>
                         )}
                       </div>

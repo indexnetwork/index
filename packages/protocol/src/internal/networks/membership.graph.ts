@@ -100,6 +100,7 @@ export async function addMemberNode(state: NetworkMembershipState, deps: Network
       }
 
       const joinPolicy = networkRecord.permissions.joinPolicy;
+      const stewardOn = networkRecord.permissions.stewardOn === true;
       const isSelfJoin = state.targetUserId === state.userId;
 
       if (isSelfJoin) {
@@ -109,6 +110,16 @@ export async function addMemberNode(state: NetworkMembershipState, deps: Network
             mutationResult: {
               success: false,
               error: "This network is invite-only. You cannot join without an invitation from an existing member.",
+            },
+          };
+        }
+
+        // A public network with a steward: the steward decides who gets in.
+        if (stewardOn && !(await deps.database.isNetworkMember(state.networkId, state.userId))) {
+          return {
+            mutationResult: {
+              success: false,
+              error: `"${networkRecord.title}" has a steward that lets people in. Ask to join from the network's page on Index.`,
             },
           };
         }
@@ -127,10 +138,10 @@ export async function addMemberNode(state: NetworkMembershipState, deps: Network
         return { mutationResult: { success: false, error: "You must be a member of that network to add others." } };
       }
 
-      if (joinPolicy === 'invite_only') {
+      if (joinPolicy === 'invite_only' || stewardOn) {
         const isOwner = await deps.database.isNetworkOwner(state.networkId, state.userId);
         if (!isOwner) {
-          return { mutationResult: { success: false, error: "Only the network owner can add members when the network is invite-only." } };
+          return { mutationResult: { success: false, error: stewardOn && joinPolicy !== 'invite_only' ? "Only the network owner can add members while its steward lets people in." : "Only the network owner can add members when the network is invite-only." } };
         }
       }
 

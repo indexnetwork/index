@@ -20,6 +20,12 @@ export interface ModelClientOptions {
   models?: readonly string[];
   /** Sent on every request, e.g. `HTTP-Referer` and `X-Title` so OpenRouter attributes spend to this caller. */
   headers?: Record<string, string>;
+  /**
+   * Route only to providers that keep no prompts or answers and never train
+   * on them (OpenRouter's zero data retention). Required wherever a prompt
+   * carries Google user data.
+   */
+  zeroRetention?: boolean;
 }
 
 /**
@@ -36,5 +42,8 @@ export function createModel(options: ModelClientOptions = {}): Model {
   if (!models.length || models.length > 3 || models.some((model) => !model.trim())) {
     throw new Error("Provide one to three nonempty OpenRouter model IDs.");
   }
-  return createOpenRouter({ apiKey, ...(options.headers ? { headers: options.headers } : {}) }).chat(models[0]!, { models, reasoning: REASONING, provider: { require_parameters: true } });
+  return createOpenRouter({ apiKey, ...(options.headers ? { headers: options.headers } : {}) }).chat(models[0]!, { models, reasoning: REASONING, provider: {
+    require_parameters: true,
+    ...(options.zeroRetention ? { zdr: true, data_collection: "deny" as const } : {}),
+  } });
 }

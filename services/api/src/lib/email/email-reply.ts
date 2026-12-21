@@ -30,10 +30,11 @@ export type ReplyOutcome =
   | 'accepted';
 
 /**
- * Replies to the personal agent's email. An owner who replies to their
- * morning email is talking to their agent: the reply goes into the personal
- * agent chat as their message, the agent acts on it with the same tools as
- * on Home, and its answer comes back by email in the same thread.
+ * Inbound email replies:
+ * - Replies to a morning brief or agent email go into the owner's personal
+ *   agent chat and are answered by email in the same thread.
+ * - Replies to a DM notification email are posted directly into that DM
+ *   conversation as the recipient's message.
  *
  * A reply is taken only when its address is signed for the owner and not
  * expired, it comes from the owner's account email, and the receiving server
@@ -44,12 +45,11 @@ export class EmailReplyService {
   constructor(private readonly conversations = new ConversationService()) {}
 
   /**
-   * Check a received email and, when it's an owner's reply, start their agent's turn.
-   * The checks run before this returns; the turn and the answer run after.
+   * Check a received email and route a verified owner reply to their agent or DM.
    *
    * @param event - The `email.received` webhook's metadata.
    * @returns What was done with it.
-   * @throws When the email can't be read from Resend, so the webhook is retried.
+   * @throws When the email can't be read from Resend or a DM write fails transiently, so the webhook is retried.
    */
   async receive(event: ReceivedEmailEvent): Promise<ReplyOutcome> {
     const addressed = [...event.to, ...event.cc].map((address) => readReplyAddress(address));
@@ -78,6 +78,10 @@ export class EmailReplyService {
 
     const text = replyText(email).slice(0, MAX_TURN_TEXT).trim();
     if (!text) return 'empty';
+    // A real reply from the account's own address is the member acting.
+    if (process.env.NODE_ENV !== 'test') {
+      void import('../../adapters/dormancy.database.adapter').then(({ noteActivity }) => noteActivity(user.id)).catch(() => undefined);
+    }
 
     const hourKey = `email-reply:count:${user.id}:${Math.floor(Date.now() / 3_600_000)}`;
     const count = await redis.incr(hourKey);
@@ -87,8 +91,44 @@ export class EmailReplyService {
       return 'rate_limited';
     }
 
+    if (mine.kind === 'dm') {
+      return this.deliverDm(user.id, mine.conversationId, email, text, seenKey);
+    }
+
     void this.answer({ id: user.id, name: user.name, email: user.email }, email, text).catch((error: unknown) => {
       logger.error('Email reply turn failed', { userId: user.id, emailId: email.id, error: error instanceof Error ? error.message : String(error) });
+    });
+    return 'accepted';
+  }
+
+  /** Post the recipient's email reply into their DM conversation and mark the thread read. */
+  private async deliverDm(
+    userId: string,
+    conversationId: string,
+    email: ReceivedEmail,
+    text: string,
+    seenKey: string,
+  ): Promise<ReplyOutcome> {
+    try {
+      if (await this.conversations.isAgentDm(conversationId)) {
+        return this.toTeam(email, 'conversation is not a direct message');
+      }
+      await this.conversations.sendMessage(conversationId, userId, 'user', [{ kind: 'text', text }], {
+        metadata: { via: 'email' },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Forbidden')) {
+        return this.toTeam(email, 'not a participant in the conversation');
+      }
+      await getRedisClient().del(seenKey).catch(() => {});
+      throw error;
+    }
+    await this.conversations.markConversationRead(userId, conversationId).catch((error: unknown) => {
+      logger.warn('Marking DM read after email reply failed', {
+        userId,
+        conversationId,
+        error: error instanceof Error ? error.message : String(error),
+      });
     });
     return 'accepted';
   }

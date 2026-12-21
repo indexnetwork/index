@@ -38,6 +38,8 @@ export async function assertPublicHttpsUrl(raw: string): Promise<void> {
   }
 }
 
+export type WebhookSignatureFormat = 'standard' | 'stripe';
+
 /**
  * Standard Webhooks signature: HMAC-SHA256 over `id.timestamp.body` with the
  * base64 key after `whsec_`. Several secrets sign during a rotation.
@@ -49,6 +51,15 @@ export function signWebhook(secrets: readonly string[], id: string, timestamp: n
 }
 
 /**
+ * Stripe-style signature: `t=<unix>,v1=<hex HMAC-SHA256 of "t.body">` keyed with
+ * the raw secret string. Several secrets produce multiple `v1=` pairs during a rotation.
+ */
+export function signStripeWebhook(secrets: readonly string[], timestamp: number, body: string): string {
+  const signatures = secrets.map((secret) => `v1=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}`);
+  return `t=${timestamp},${signatures.join(',')}`;
+}
+
+/**
  * POST one signed JSON body to a public HTTPS callback without following redirects.
  *
  * @throws WebhookUrlError when the URL may not be called; network errors as thrown by fetch.
@@ -56,21 +67,27 @@ export function signWebhook(secrets: readonly string[], id: string, timestamp: n
 export async function postWebhook(options: {
   url: string;
   secrets: readonly string[];
+  signatureFormat?: WebhookSignatureFormat;
   id: string;
   subscriptionId: string;
   body: string;
 }): Promise<Response> {
   await assertPublicHttpsUrl(options.url);
   const timestamp = Math.floor(Date.now() / 1000);
+  const authHeaders: Record<string, string> = options.signatureFormat === 'stripe'
+    ? { 'webhook-signature': signStripeWebhook(options.secrets, timestamp, options.body) }
+    : {
+        'webhook-id': options.id,
+        'webhook-timestamp': String(timestamp),
+        'webhook-signature': signWebhook(options.secrets, options.id, timestamp, options.body),
+      };
   return fetch(options.url, {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
     headers: {
       'Content-Type': 'application/json',
-      'webhook-id': options.id,
-      'webhook-timestamp': String(timestamp),
-      'webhook-signature': signWebhook(options.secrets, options.id, timestamp, options.body),
+      ...authHeaders,
       'X-MCP-Subscription-Id': options.subscriptionId,
     },
     body: options.body,

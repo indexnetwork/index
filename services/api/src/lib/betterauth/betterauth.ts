@@ -1,12 +1,14 @@
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink, bearer, jwt, deviceAuthorization, mcp } from "better-auth/plugins";
 import { apiKey } from "@better-auth/api-key";
 
+import { agentVillage } from "./agent-village.plugin";
 import { bonfires } from "./bonfires.plugin";
 import { edgeCity } from "./edge-city.plugin";
 import { BOUND_LINK_PARAM, bindLinkToBrowser, browserKeyHashFrom, mayRedeemLink, otherBrowserRedirect } from "./magic-link-browser";
 import { mcpConsentSecurity } from "./mcp-consent.plugin";
+import { STEWARD_KEY_NAME_PREFIX, isStewardKeyId } from "../steward/steward-key";
 
 export const API_URL =
   process.env.API_URL || `http://localhost:${process.env.PORT || 3001}`;
@@ -22,6 +24,22 @@ export const WEB_APP_URL = process.env.WEB_APP_URL || 'https://index.network';
  * hosts.
  */
 const AUTH_VIA_WEB_APP = process.env.AUTH_VIA_WEB_APP === "true";
+
+/**
+ * Refuse a client's key call that touches a steward key: reading, updating or
+ * deleting one answers as if it did not exist, and no key may be created or
+ * renamed with the steward prefix.
+ */
+async function refuseStewardKeyAccess(path: string, body: unknown, query: unknown): Promise<void> {
+  const fields = { ...(query && typeof query === "object" ? query : {}), ...(body && typeof body === "object" ? body : {}) } as Record<string, unknown>;
+  if (typeof fields.name === "string" && fields.name.startsWith(STEWARD_KEY_NAME_PREFIX)) {
+    throw new APIError("BAD_REQUEST", { message: "That key name is reserved." });
+  }
+  const keyId = path === "/api-key/get" ? fields.id : fields.keyId;
+  if ((path === "/api-key/get" || path === "/api-key/update" || path === "/api-key/delete") && typeof keyId === "string" && await isStewardKeyId(keyId)) {
+    throw new APIError("NOT_FOUND", { message: "API Key not found" });
+  }
+}
 
 /** The same auth URL on the web app's origin, which proxies /api. */
 function onWebApp(url: string): string {
@@ -73,30 +91,14 @@ export interface AuthDeps {
   onEdgeCitySignIn?: (userId: string) => Promise<void>;
   /** Runs after every successful Bonfires sign-in (e.g. network auto-join). */
   onBonfiresSignIn?: (userId: string) => Promise<void>;
+  /** Runs after every successful Agent Village sign-in with the collectives the token lists. */
+  onAgentVillageSignIn?: (userId: string, collectiveIds: string[]) => Promise<void>;
   /**
-   * Runs after an Index session is created (web, Mac, Hermes). Not Edge City or Bonfires.
-   * `callbackURL` is the app URL the sign-in flow returns to, when the flow
-   * carries one — it tells the handler which page the user signed in from.
+   * Runs after any update to a user whose email is verified, including the
+   * one where someone with a profile made for them (a ghost) first signs in,
+   * by email link or by Google. Must be idempotent and cheap.
    */
-  onIndexSignIn?: (userId: string, callbackURL?: string) => Promise<void>;
-}
-
-/**
- * The app URL a sign-in flow returns to. Email sign-in/up carries it in the
- * body, magic-link verify in the query, and a social OAuth callback inside the
- * stored state. Undefined for flows without one (e.g. device authorization).
- */
-async function resolveSignInCallbackURL(context?: { body?: unknown; query?: unknown } | null): Promise<string | undefined> {
-  const fromRequest = readCallbackURL(context?.body) ?? readCallbackURL(context?.query);
-  if (fromRequest) return fromRequest;
-  const oauthState = await getOAuthState().catch(() => null);
-  return oauthState?.callbackURL;
-}
-
-function readCallbackURL(source: unknown): string | undefined {
-  if (!source || typeof source !== "object") return undefined;
-  const value = (source as { callbackURL?: unknown }).callbackURL;
-  return typeof value === "string" && value ? value : undefined;
+  onVerifiedUserUpdated?: (userId: string) => Promise<void>;
 }
 
 /**
@@ -108,7 +110,7 @@ function readCallbackURL(source: unknown): string | undefined {
  * REVIEWER_EMAIL — everyone else uses magic link or social OAuth.
  */
 export function createAuth(deps: AuthDeps) {
-  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn, onIndexSignIn } = deps;
+  const { authDb, getTrustedOrigins, sendMagicLinkEmail, secondaryStorage, onEdgeCitySignIn, onBonfiresSignIn, onAgentVillageSignIn, onVerifiedUserUpdated } = deps;
 
   return betterAuth({
     baseURL: API_URL,
@@ -140,16 +142,6 @@ export function createAuth(deps: AuthDeps) {
       enabled: false,
     },
     emailAndPassword: { enabled: emailPasswordEnabled },
-    databaseHooks: {
-      session: {
-        create: {
-          after: async (session, context) => {
-            if (!onIndexSignIn || context?.path === "/sign-in/edge-city" || context?.path === "/sign-in/bonfires") return;
-            await onIndexSignIn(session.userId, await resolveSignInCallbackURL(context));
-          },
-        },
-      },
-    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // A bound email link is spent only by the browser that asked for it,
@@ -166,12 +158,44 @@ export function createAuth(deps: AuthDeps) {
           if (!(await mayRedeemLink(ctx))) throw ctx.redirect(otherBrowserRedirect(ctx, WEB_APP_URL));
           return;
         }
+        // A network steward's key is managed only by switching the steward on
+        // and off. Through the owner's key routes it does not exist, and no
+        // other key may take its name. Server-side calls (no request) are the
+        // steward's own enable, which mints it.
+        if (ctx.request && ctx.path.startsWith("/api-key/")) {
+          await refuseStewardKeyAccess(ctx.path, ctx.body, ctx.query);
+          return;
+        }
         if (process.env.NODE_ENV !== 'production') return;
         if (ctx.path !== "/sign-in/email" && ctx.path !== "/sign-up/email") return;
         if (String(ctx.body?.email ?? '').trim().toLowerCase() !== REVIEWER_EMAIL) {
           throw new APIError("FORBIDDEN", { message: "Password sign-in isn't available for this account. Use Google or an email link." });
         }
       }),
+      after: createAuthMiddleware(async (ctx) => {
+        // Steward keys never show in the owner's key list.
+        if (ctx.path !== "/api-key/list" || !ctx.request) return;
+        const returned = ctx.context.returned as { _flag?: string; body?: unknown } | Record<string, unknown> | undefined;
+        const body = (returned && "_flag" in returned && returned._flag === "json" ? returned.body : returned) as { apiKeys?: Array<{ name?: string | null }>; total?: number } | undefined;
+        if (!body || !Array.isArray(body.apiKeys)) return;
+        const apiKeys = body.apiKeys.filter((key) => !(typeof key.name === "string" && key.name.startsWith(STEWARD_KEY_NAME_PREFIX)));
+        const hidden = body.apiKeys.length - apiKeys.length;
+        if (hidden === 0) return;
+        return ctx.json({ ...body, apiKeys, ...(typeof body.total === "number" ? { total: body.total - hidden } : {}) });
+      }),
+    },
+    databaseHooks: {
+      user: {
+        update: {
+          // Sign-in verifies a ghost's email through an update, by email link
+          // and by Google alike; this is the one place that sees both.
+          after: async (user) => {
+            if (!onVerifiedUserUpdated || !user.emailVerified) return;
+            // Never fails the sign-in; the callback logs its own errors.
+            await onVerifiedUserUpdated(user.id).catch(() => {});
+          },
+        },
+      },
     },
     emailVerification: {
       expiresIn: 3600,
@@ -224,22 +248,23 @@ export function createAuth(deps: AuthDeps) {
       // its default of off, so create/list/delete need the owner's own session:
       // a leaked key acts as the user in the product but cannot mint a
       // successor. The plugin's own throttle is disabled — it defaults to 10
-      // requests per key per day.
+      // requests per key per day. Names fit `steward:<network uuid>` (44
+      // characters); the plugin's default cap is 32.
       apiKey({
         defaultKeyLength: 64,
+        maximumNameLength: 64,
         rateLimit: { enabled: false },
       }),
       // Native clients (Mac app, CLI, Hermes) sign in as devices, each holding
-      // its own session rather than a shared long-lived key. `/cli-auth` runs
-      // the whole grant server-side from the owner's browser session and hands
-      // the device only the code, so there is no approval prompt and no
-      // attacker-supplied code can enter the flow. The code is redeemed
-      // immediately after the redirect, hence the short expiry.
+      // its own session rather than a shared long-lived key. Local clients can
+      // complete via `/cli-auth` loopback redirect; remote/web clients use the
+      // standard RFC 8628 device flow via `/device` with explicit approval.
       // `schema: {}` is required, not decorative: the plugin's option parser
       // declares `schema` without `.optional()`, so omitting it fails at boot.
       deviceAuthorization({
         expiresIn: "5m",
         interval: "1s",
+        verificationUri: `${WEB_APP_URL}/device`,
         schema: {},
       }),
       // MCP clients discover this provider from the server URL. Every grant
@@ -282,6 +307,16 @@ export function createAuth(deps: AuthDeps) {
               jwksUrl: process.env.BONFIRES_JWKS_URL,
               audience: API_URL,
               onSignIn: onBonfiresSignIn,
+            }),
+          ]
+        : []),
+      ...(process.env.AGENT_VILLAGE_ISSUER
+        ? [
+            agentVillage({
+              issuer: process.env.AGENT_VILLAGE_ISSUER,
+              jwksUrl: process.env.AGENT_VILLAGE_JWKS_URL,
+              audience: API_URL,
+              onSignIn: onAgentVillageSignIn,
             }),
           ]
         : []),

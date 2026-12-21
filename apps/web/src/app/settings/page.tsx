@@ -39,6 +39,8 @@ const PROTOCOL_PRESETS = [
 export interface FirstRunReview {
   lookup: PublicProfileLookup | null;
   name: string;
+  lookupFailed?: boolean;
+  onRetry?: () => void;
   /** Stepped back to after confirming: the form shows the saved profile. */
   returning?: boolean;
   /** Back to the step before (the name). */
@@ -497,9 +499,14 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
               ? `here's what i pulled together when ${firstRun.introduced.introducerName.trim() || "someone"} introduced you. ${firstRun.introduced.memberName.trim().split(" ")[0] || "the other person"} sees this, so make sure it's right.`
               : firstRun.returning
               ? "here's your profile. change anything you like."
+              : firstRun.lookupFailed
+              ? "i couldn't complete the public lookup. try again, or fill this in yourself."
               : lookupFoundNothing(firstRun.lookup)
               ? "i couldn't find anything public about you, so fill this in yourself. it's what your agent works from."
               : "here's what i pulled together. make sure it's right."}
+            {firstRun.lookupFailed && !firstRun.returning && firstRun.onRetry && (
+              <button type="button" className="st-link" onClick={firstRun.onRetry} style={{ marginLeft: 12 }}>try again</button>
+            )}
           </div>
         )}
         {/* First run: the form takes only the height it needs, so the buttons sit under it and not at the foot of the screen. */}

@@ -34,6 +34,8 @@ export interface PrincipalQuestion {
   id: string;
   question: string;
   options?: string[];
+  /** Several options may be picked, not just one. */
+  multiple?: boolean;
   scope: 'intent' | 'match';
   /** `wants` completes "looking for …": the most distinctive part of their intent, once written. */
   matches: { opportunityId: string; counterparty: { id: string; name: string | null; wants?: string } }[];

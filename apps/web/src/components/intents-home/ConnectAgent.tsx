@@ -80,7 +80,7 @@ function Instructions({ choice }: { choice: Choice }) {
     case "other":
       return (
         <div className="ca-instructions">
-          <p className="ca-note">For Claude, Cursor, and any MCP-compatible agent.</p>
+          <p className="ca-note">For Claude, ChatGPT, Grok Bot, Cursor, and any MCP-compatible agent.</p>
           <CopyLine text={prompt} label="copy prompt" />
           <p className="ca-note">Paste into your agent. Sign in when asked.</p>
         </div>

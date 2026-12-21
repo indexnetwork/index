@@ -6,9 +6,12 @@
  * code to ChatGPT.
  */
 const KNOWN_MCP_CLIENT_HOSTS: Record<string, string> = {
+  "antigravity.google": "Google Antigravity",
+  "antigravity.google.com": "Google Antigravity",
   "chatgpt.com": "ChatGPT",
   "claude.ai": "Claude",
   "claude.com": "Claude",
+  "www.cursor.com": "Cursor",
 };
 
 /** The name we vouch for when the redirect goes to a known client's host, else null. */

@@ -9,6 +9,8 @@ export interface IntroducerStatus {
    * email or meet them, so they really are your closest.
    */
   pool?: { contacts: number; network: string | null; ranked: boolean };
+  /** Test mode: sending an intro is accepted and nothing happens. */
+  dryRun?: boolean;
 }
 
 /**
@@ -27,12 +29,40 @@ export interface OpportunityProposal {
   confidence: number;
   opportunityId: string | null;
   networkTitle: string;
-  member: { userId: string; name: string; avatar: string | null; line: string; intentText: string };
+  /** intentText: the intent's summary when it has one. intentFull: the intent as its owner wrote it. */
+  member: { userId: string; name: string; avatar: string | null; line: string; intentId?: string; intentText: string; intentFull?: string };
   /** avatar: the face Google shows you for them, else the one Introduce found on the web. */
   /** ghostUserId: the identity-only ghost research found for them; their page is /u/<ghostUserId>. */
   contact: { id: string; name: string; line: string; detail: string | null; avatar: string | null; ghostUserId: string | null };
   draft: string;
 }
+
+/** One of your contacts who fits someone's intent, as "people you can help" shows them. */
+export interface HelpCandidate {
+  proposalId: string;
+  /** `opening`: you introduced them and both agents are being woken. */
+  status: 'proposed' | 'opening';
+  contact: OpportunityProposal['contact'];
+  draft: string;
+}
+
+/** Someone you can help: one intent of theirs and the contacts of yours who fit it, best first. */
+export interface HelpRow {
+  intentId: string;
+  intentText: string;
+  /** The intent as its owner wrote it, for the opened row. */
+  intentFull?: string;
+  member: { userId: string; name: string; avatar: string | null };
+  candidates: HelpCandidate[];
+}
+
+/**
+ * What introducing someone already on Index came to. `opened`: both agents
+ * are woken. `joined`: they already had an opportunity, now shown to both as
+ * introduced by you. `connected`: already connected. `taken`: someone else
+ * introduced them first.
+ */
+export type MemberIntroOutcome = 'opened' | 'joined' | 'connected' | 'taken';
 
 /** Someone you can pick on Introduce: a member of your networks (id = user id) or one of your contacts (id = contact id). */
 export interface PickablePerson {
@@ -58,6 +88,10 @@ export interface ContactEntry {
   web: { name: string; headline: string | null } | null;
   /** Their photo when one is known: the member's own, or the one found on the web. */
   avatar: string | null;
+  /** Meetings in the past year (plus sent emails, when Gmail is on), counted at the last sync. */
+  frequency: number;
+  /** Their place among the closest contacts Introduce draws from; null outside them. */
+  rank: number | null;
 }
 
 /** A member of your networks you said never to suggest. */
@@ -67,7 +101,8 @@ export interface ExcludedMember {
   avatar: string | null;
 }
 
-export type ContactFilter = 'all' | 'not_on_index' | 'on_index' | 'researched' | 'excluded';
+/** `closest`: the contacts Introduce draws from, closest first. */
+export type ContactFilter = 'all' | 'closest' | 'not_on_index' | 'on_index' | 'researched' | 'excluded';
 
 export interface IntroductionPerson {
   userId: string;
@@ -133,7 +168,8 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   /** New pairs for one person you picked; checked in the background, and `regenerating` says when it's done. */
   generate: (person: Pick<PickablePerson, 'kind' | 'id'>) => api.post<{ pairs: number }>('/introducer/generate', { kind: person.kind, id: person.id }),
   /** Open a proposal: your contact is seated through you and both agents wake, in the background. */
-  open: (id: string, context: string) => api.post<{ ok: true }>(`/introducer/proposals/${id}/open`, { context }),
+  /** `dryRun`: the API is in test mode, so it accepted the intro and sent nothing. */
+  open: (id: string, context: string) => api.post<{ ok: true; dryRun?: boolean }>(`/introducer/proposals/${id}/open`, { context }),
   contacts: (q: string, filter: ContactFilter, offset: number) =>
     api.get<{ contacts: ContactEntry[]; total: number }>(`/introducer/contacts?${new URLSearchParams({ q, filter, offset: String(offset) })}`),
   setExcluded: (id: string, excluded: boolean) => api.post<{ ok: true }>(`/introducer/contacts/${id}/exclude`, { excluded }),
@@ -144,4 +180,15 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   /** Remove one contact for good: hidden, never suggested, and not brought back by the daily sync. */
   removeContact: (id: string) => api.delete<{ ok: true }>(`/introducer/contacts/${id}`),
   deleteContacts: () => api.delete<{ deleted: number }>('/introducer/contacts'),
+  /** People you can help, for Home: intents a warm introduction would help, by how well your contacts fit. */
+  help: () => api.get<{ people: HelpRow[] }>('/introducer/help').then((r) => r.people),
+  /** "Skip" on someone you can help: every pair waiting for them leaves; they can come back with new ones. */
+  dismissHelp: (intentId: string) => api.post<{ ok: true }>(`/introducer/help/${encodeURIComponent(intentId)}/dismiss`),
+  /** Who you can suggest yourself for someone you can help, by name: your contacts, and people on Index who share a network with that intent. */
+  helpContacts: (q: string, intentId?: string) => api.get<{ people: PickablePerson[] }>(`/introducer/help/contacts?${new URLSearchParams(intentId ? { q, intentId } : { q })}`).then((r) => r.people),
+  /** "Someone else in mind", for someone already on Index: introduce them to that intent's owner with your note. */
+  introduceMember: (intentId: string, userId: string, context: string) =>
+    api.post<{ ok: true; outcome: MemberIntroOutcome; dryRun?: boolean }>(`/introducer/help/${encodeURIComponent(intentId)}/introduce`, { userId, context }),
+  /** "Someone else in mind": pair one of your contacts with that intent; it shows at once, with an empty intro to write. */
+  suggest: (intentId: string, contactId: string) => api.post<{ ok: true }>(`/introducer/help/${encodeURIComponent(intentId)}/suggest`, { contactId }),
 });

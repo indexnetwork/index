@@ -8,9 +8,11 @@
  *   bun --env-file=../../.env.development src/cli/dev-mock-home.ts <owner-email>
  *   bun --env-file=../../.env.development src/cli/dev-mock-home.ts <owner-email> --reset
  *   bun --env-file=../../.env.development src/cli/dev-mock-home.ts <owner-email> --remove
+ *   bun --env-file=../../.env.development src/cli/dev-mock-home.ts <owner-email> --reset --talking
  *
  * A plain run adds whoever in the list is not in the database yet and leaves the
- * rest alone; `--reset` removes everything and writes it again.
+ * rest alone; `--reset` removes everything and writes it again. `--talking` writes
+ * every match as still being talked about, so nobody is waiting on the owner.
  *
  * Everything it writes is tagged (mock people have `@mock.index.invalid`
  * emails; opportunities and questions carry `mock: 'dev-mock-home'`), so
@@ -294,9 +296,12 @@ const QUESTIONS: Question[] = [
   },
 ];
 
-const [ownerEmail, flag] = process.argv.slice(2);
+const [ownerEmail, ...flags] = process.argv.slice(2);
+const flag = flags.find((value) => value === '--reset' || value === '--remove');
+/** Nobody waiting on the owner: every conversation stops one turn short of its agreement. */
+const talkingOnly = flags.includes('--talking');
 if (!ownerEmail || !process.env.DATABASE_URL) {
-  console.error('usage: bun --env-file=../../.env.development src/cli/dev-mock-home.ts <owner-email> [--reset | --remove]');
+  console.error('usage: bun --env-file=../../.env.development src/cli/dev-mock-home.ts <owner-email> [--reset | --remove] [--talking]');
   process.exit(1);
 }
 if (process.env.NODE_ENV === 'production') {
@@ -337,7 +342,8 @@ try {
     if (flag === '--remove' || flag === '--reset') await remove(tx);
     if (flag === '--remove') return;
     const existing = new Set((await tx`SELECT email FROM users WHERE email LIKE ${`%@${MOCK_DOMAIN}`}`).map((row) => row.email as string));
-    const people = PEOPLE.filter((person) => !existing.has(`${person.slug}@${MOCK_DOMAIN}`));
+    const people = PEOPLE.filter((person) => !existing.has(`${person.slug}@${MOCK_DOMAIN}`))
+      .map((person) => (talkingOnly && !person.talking ? { ...person, talking: true, turns: person.turns.slice(0, -1) } : person));
     const firstRun = existing.size === 0;
 
     const [intent] = await tx`

@@ -11,6 +11,7 @@ import { conversationDatabaseAdapter, ConversationDatabaseAdapter } from '../ada
 import { SYSTEM_AGENT_ID } from '../adapters/database.shared';
 import { IntentDatabaseAdapter } from '../adapters/intent.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../adapters/question-groups.database.adapter';
+import { stewardDatabaseAdapter } from '../adapters/steward.database.adapter';
 import { background } from '../lib/background';
 import { queueMessageEmails } from '../lib/email/message-email.job';
 import { log } from '../lib/log';
@@ -68,6 +69,7 @@ function unanswered(messages: readonly PrincipalMessage[]): PrincipalQuestion[] 
     if (message.kind === 'question') {
       queue.push({
         id: message.questionId ?? message.id, question: message.text, options: message.options,
+        ...(message.multiple ? { multiple: true } : {}),
         scope: message.scope ?? 'intent', matches: message.matches,
       });
     } else if ((message.kind === 'answer' || message.kind === 'expire') && message.questionId) {
@@ -247,7 +249,7 @@ export class ConversationService {
    * @returns Ordered list of messages
    * @throws Error if opts.userId is provided and is not a participant
    */
-  async getMessages(conversationId: string, opts?: { limit?: number; before?: string; userId?: string; intentId?: string; scope?: string }) {
+  async getMessages(conversationId: string, opts?: { limit?: number; before?: string; after?: string; userId?: string; intentId?: string; scope?: string }) {
     if (opts?.userId) {
       await this.verifyParticipant(opts.userId, conversationId);
     }
@@ -473,7 +475,14 @@ export class ConversationService {
     } catch (error) {
       logger.warn('Question group answer failed', { userId, questionId, error: error instanceof Error ? error.message : String(error) });
     }
-    await this.groupNewQuestions(userId, { decide: false });
+    const shown = await this.groupNewQuestions(userId, { decide: false });
+    if (shown) {
+      for (const { lead } of shown) {
+        await publishPendingQuestionEvent(userId, lead.intentId, {
+          id: lead.questionId, question: lead.text, options: lead.options, scope: lead.scope, matches: lead.matches,
+        });
+      }
+    }
   }
 
   /**
@@ -603,10 +612,17 @@ export class ConversationService {
    */
   async openEventStream(
     userId: string,
-    options: { after?: string; consumer?: string } = {},
+    options: { after?: string; consumer?: string; stewardNetworkId?: string } = {},
   ): Promise<UserEventSubscription> {
     const group = options.consumer;
-    if (group) {
+    if (group && options.stewardNetworkId !== undefined) {
+      // A steward key may only consume as its own steward, so it can never
+      // acknowledge (and so take) entries meant for the owner's negotiator.
+      const steward = (await stewardDatabaseAdapter.getNetwork(options.stewardNetworkId))?.permissions.steward;
+      if (!steward?.enabled || steward.agentId !== group || steward.ownerUserId !== userId) {
+        throw new AgentConversationError("consumer must name this network's steward.", 404);
+      }
+    } else if (group) {
       const agent = await this.registry.getAgent(group);
       if (!agent || agent.ownerId !== userId) {
         throw new AgentConversationError('consumer must name one of your agents.', 404);
