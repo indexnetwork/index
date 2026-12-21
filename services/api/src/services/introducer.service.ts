@@ -10,7 +10,7 @@ import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
-import { agentIntroPotential, introPotential } from '../lib/introducer/potential';
+import { introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
 import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
@@ -55,6 +55,8 @@ const VALUE_FLOOR = 50;
 /** The desk, on Home and on Introduce alike: how many people, and how many contacts each keeps. */
 const HELP_SIZE = 30;
 const HELP_CANDIDATES = 5;
+/** People on the desk one contact may be suggested for at once; the rest wait until those are woken or skipped. */
+const HELP_PER_CONTACT = 3;
 /** How many contacts each person on the desk should have, when that many fit. */
 const HELP_TARGET = 3;
 /** Topping a person up: how far down the introducer's contacts to look, and how many to try per person. */
@@ -66,8 +68,6 @@ const TOP_UP_EVERY_MS = 6 * 60 * 60_000;
 /** Unscored intents judged per background pass, and how many at a time. */
 const SCORE_BATCH = 60;
 const SCORE_CONCURRENCY = 6;
-/** How many of the owner's other intents their agent reads when it decides. */
-const OTHER_INTENTS = 12;
 /** How many people the "ask someone" picker returns. */
 /** Pick a person: matches of each kind shown, contacts read per member intent, and pairs checked per run (each may be researched, a paid call). */
 const PICK_LIMIT = 6;
@@ -513,38 +513,27 @@ export class IntroducerService {
   }
 
   /**
-   * Decide, for intents nobody has decided on yet, whether introducers may
-   * be shown them. The intent's own agent decides, reading its owner's other
-   * intents. An owner who runs their own external agent cannot be asked, so
-   * theirs are scored from the text alone. One that clears the threshold is
-   * matched to introducers at once, since it may be older than the sweep's
-   * cursor; the rest are never shown to them. A failed decision leaves the
-   * intent for the next pass.
-   * @returns How many were decided.
+   * Judge intents nobody has scored yet for how much a warm introduction
+   * would help. One that clears the threshold is matched to introducers at
+   * once, since it may be older than the sweep's cursor; the rest are never
+   * shown to them. A failed judgment leaves the intent for the next pass.
+   * @returns How many were scored.
    */
   async scoreIntents(limit: number): Promise<number> {
     const pending = await this.adapter.unscoredIntents(limit);
     let scored = 0;
-    let byAgent = 0;
     for (let i = 0; i < pending.length; i += SCORE_CONCURRENCY) {
       await Promise.all(pending.slice(i, i + SCORE_CONCURRENCY).map(async (intent) => {
-        const score = intent.hosted
-          ? await agentIntroPotential({
-            owner: { id: intent.userId, name: intent.ownerName, intro: intent.ownerIntro },
-            intent: { id: intent.id, text: intent.text },
-            others: await this.adapter.otherIntents(intent.userId, intent.id, OTHER_INTENTS),
-          })
-          : await introPotential(intent.text);
+        const score = await introPotential(intent.text);
         if (score === null) return;
         await this.adapter.setIntroPotential(intent.id, intent.text, score);
         scored += 1;
-        if (intent.hosted) byAgent += 1;
         if (score >= INTRO_POTENTIAL_MIN) {
           await this.matchIntent(intent.id).catch((error) => logger.warn('Matching a scored intent failed', { intentId: intent.id, error: String(error) }));
         }
       }));
     }
-    if (scored) logger.info('Decided which intents introducers may see', { scored, byAgent });
+    if (scored) logger.info('Scored introduction potential', { scored });
     return scored;
   }
 
@@ -621,6 +610,8 @@ export class IntroducerService {
     this.sweeping = true;
     try {
       await this.embedContacts(500);
+      const retired = await this.adapter.retireStaleChecking(FAILURES.not_visible);
+      if (retired) logger.info('Retired checking pairs nothing can work on', { retired });
       await this.scoreIntents(SCORE_BATCH);
       const fresh = await this.adapter.publicIntentsSince(this.sweepCursor, 100);
       for (const intent of fresh) {
@@ -1446,16 +1437,21 @@ export class IntroducerService {
  * Which ranked pairs the desk shows, for Home and Introduce alike. Going down
  * the proposed pairs, best first: a person is shown for the intent of their
  * best pair only, with up to HELP_CANDIDATES contacts, and only the first
- * HELP_SIZE people are shown. Pairs already introduced or failed always stay.
+ * HELP_SIZE people are shown, and one contact is suggested for at most
+ * HELP_PER_CONTACT of them. Pairs already introduced or failed always stay.
  */
 function deskPairs(rows: ProposalRow[]): ProposalRow[] {
   const intentOf = new Map<string, string>();
   const shown = new Map<string, number>();
   const pairs = new Set<string>();
+  const perContact = new Map<string, number>();
   return rows.filter((row) => {
     if (row.status !== 'proposed') return true;
     const member = row.member.userId;
     const intent = row.member.intentId;
+    const contact = row.contact.email.toLowerCase();
+    // Checked before the person takes a desk slot, so a person whose only pairs are held back doesn't use one.
+    if ((perContact.get(contact) ?? 0) >= HELP_PER_CONTACT) return false;
     if (!intentOf.has(member)) {
       if (intentOf.size >= HELP_SIZE) return false;
       intentOf.set(member, intent);
@@ -1464,6 +1460,7 @@ function deskPairs(rows: ProposalRow[]): ProposalRow[] {
     if (intentOf.get(member) !== intent || pairs.has(pair) || (shown.get(intent) ?? 0) >= HELP_CANDIDATES) return false;
     pairs.add(pair);
     shown.set(intent, (shown.get(intent) ?? 0) + 1);
+    perContact.set(contact, (perContact.get(contact) ?? 0) + 1);
     return true;
   });
 }

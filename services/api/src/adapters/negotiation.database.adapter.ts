@@ -18,6 +18,7 @@ import { publishNegotiationChange, publishUserEvent } from '../lib/user-events';
 import { publishOpeningTurns } from '../lib/negotiation-opening.events';
 import { sameCanonicalEmail } from '../lib/canonical-email';
 import { RuntimeConflictError } from '../lib/agent/runtime-errors';
+import { allowsSeats } from '../lib/intent/allowed-seats';
 
 export type NegotiationExecution = AgentExecution | { userId: string; agentId: string };
 
@@ -329,7 +330,7 @@ export class NegotiationDatabaseAdapter {
           .where(eq(negotiations.pairKey, pair.pairKey)).limit(1);
         if (existing) return null;
 
-        const parties = await tx.select({ id: users.id, email: users.email }).from(users)
+        const parties = await tx.select({ id: users.id, email: users.email, emailVerified: users.emailVerified }).from(users)
           .where(inArray(users.id, [pair.userA, pair.userB]));
         const partyA = parties.find((u) => u.id === pair.userA);
         const partyB = parties.find((u) => u.id === pair.userB);
@@ -349,7 +350,7 @@ export class NegotiationDatabaseAdapter {
           if (passed) return null;
         }
 
-        const seats = await tx.select({ id: intents.id, userId: intents.userId }).from(intents)
+        const seats = await tx.select({ id: intents.id, userId: intents.userId, allowedSeats: intents.allowedSeats }).from(intents)
           .innerJoin(intentNetworks, and(eq(intentNetworks.intentId, intents.id), eq(intentNetworks.networkId, pair.networkId)))
           .innerJoin(networkMembers, and(eq(networkMembers.userId, intents.userId), eq(networkMembers.networkId, pair.networkId)))
           .where(and(inArray(intents.id, pair.via || !pair.intentB ? [pair.intentA] : [pair.intentA, pair.intentB]), liveIntentWhere(),
@@ -358,11 +359,18 @@ export class NegotiationDatabaseAdapter {
           .orderBy(asc(intents.id)).for('share');
         if (pair.via && pair.intentB) {
           // Reached through a person: B's seat is B's own live intent, in no network.
-          const [viaSeat] = await tx.select({ id: intents.id, userId: intents.userId }).from(intents)
+          const [viaSeat] = await tx.select({ id: intents.id, userId: intents.userId, allowedSeats: intents.allowedSeats }).from(intents)
             .where(and(eq(intents.id, pair.intentB), liveIntentWhere())).for('share');
           if (viaSeat) seats.push(viaSeat);
         }
-        const decision = decide({ ...pair, eligible:
+        // Each seated intent must accept this kind of opportunity: introduced
+        // or matched directly, and with someone not on Index yet or not.
+        const kind = pair.detection?.source === 'introducer' ? 'introducer' as const : 'peer' as const;
+        const seatsAllow = seats.every((seat) => {
+          const other = seat.userId === pair.userA ? partyB : partyA;
+          return allowsSeats(seat.allowedSeats, other?.emailVerified === false ? [kind, 'ghost'] : [kind]);
+        });
+        const decision = decide({ ...pair, eligible: seatsAllow &&
           seats.some((seat) => seat.id === pair.intentA && seat.userId === pair.userA)
           && (pair.intentB ? seats.some((seat) => seat.id === pair.intentB && seat.userId === pair.userB)
             // An introduced contact, reached through the introducer who holds their email.

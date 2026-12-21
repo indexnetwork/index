@@ -11,6 +11,7 @@ import { intentIndexing } from '../lib/intent/indexing';
 import { scheduleMutualCheck } from '../lib/intent/mutual-check';
 import { issuePreparationReceipt, readPreparationReceipt } from '../lib/intent/intent.preparation';
 import { IntentEvents } from '../events/intent.event';
+import { normalizeSeats, type Seat } from '../lib/intent/allowed-seats';
 
 const logger = log.service.from("IntentService");
 
@@ -244,8 +245,9 @@ export class IntentService {
     networkIds: string[],
     preparationReceipt?: string,
     source: IntentSource = {},
-    options: { visibility?: AssignmentVisibility; isPrivate?: boolean } = {},
+    options: { visibility?: AssignmentVisibility; isPrivate?: boolean; allowedSeats?: Seat[] | null } = {},
   ): Promise<{ id: string; networkIds: string[] }> {
+    const allowedSeats = options.allowedSeats === undefined ? undefined : normalizeSeats(options.allowedSeats);
     if (options.isPrivate && options.visibility) {
       throw new IntentCreateRejectedError('A private intent has no assignment visibility.');
     }
@@ -261,6 +263,7 @@ export class IntentService {
         embedding,
         sourceType: source.sourceType,
         sourceId: source.sourceId,
+        allowedSeats,
       });
       for (const networkId of networkIds) await this.adapter.assignIntentToNetwork(created.id, networkId);
       this.emitCreated(created.id, userId);
@@ -311,6 +314,7 @@ export class IntentService {
       throw new IntentNetworkMembershipError(missing[0]);
     }
 
+    if (allowedSeats !== undefined) await this.adapter.updateIntent(created.intentId, { allowedSeats });
     this.emitCreated(created.intentId, userId);
     return { id: created.intentId, networkIds: linked };
   }
@@ -335,7 +339,7 @@ export class IntentService {
     userId: string,
     description: string | undefined,
     source: IntentSource = {},
-    options: { isPrivate?: boolean } = {},
+    options: { isPrivate?: boolean; allowedSeats?: Seat[] | null } = {},
   ): Promise<IntentUpdateOutcome> {
     logger.verbose('Updating intent', { intentId, userId });
 
@@ -344,6 +348,11 @@ export class IntentService {
     if (intent.archivedAt) return { kind: 'archived' };
     if (intent.isPrivate && options.isPrivate === false) {
       return { kind: 'rejected', detail: 'A private intent stays private. Create a new one instead.' };
+    }
+
+    if (options.allowedSeats !== undefined) {
+      const updated = await this.adapter.updateIntent(intentId, { allowedSeats: normalizeSeats(options.allowedSeats) });
+      if (!updated) return { kind: 'not_found' };
     }
 
     if (intent.isPrivate || options.isPrivate) {

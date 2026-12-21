@@ -11,6 +11,7 @@ import { traceAppOperation } from '../lib/sentry-performance';
 import { canonicalEmailSql } from '../lib/canonical-email';
 import { notDormantSql } from './dormancy.database.adapter';
 import * as schema from '../schemas/database.schema';
+import { allowsSeatSql } from '../lib/intent/allowed-seats';
 // ─────────────────────────────────────────────────────────────────────────────
 // Local types (structurally aligned with lib/protocol/interfaces/embedder.interface)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -226,6 +227,17 @@ export class EmbedderAdapter {
           and ${schema.intentExclusions.excludedUserId} = ${intents.userId}
       )`] : []),
       ...(filter.userId ? [eq(intents.userId, filter.userId)] : []),
+      // This is direct matching: the candidate intent must accept peer matches.
+      allowsSeatSql(intents.allowedSeats, 'peer'),
+      ...(filter.searchingIntentId ? [
+        // So must the intent searching, and it meets people not on Index only if it accepts them.
+        sql`exists (
+          select 1 from ${intents} si
+          where si.id = ${filter.searchingIntentId}
+            and ${allowsSeatSql(sql`si.allowed_seats`, 'peer')}
+            and (${schema.users.emailVerified} or ${allowsSeatSql(sql`si.allowed_seats`, 'ghost')})
+        )`,
+      ] : []),
       isNull(intents.archivedAt),
       or(isNull(intents.status), eq(intents.status, 'active')),
       isNull(schema.users.deletedAt),

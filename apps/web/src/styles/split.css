@@ -751,8 +751,6 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-hp-cand > .sv-via { flex: none; align-self: center; max-width: 45%; text-align: right; }
 .sv-hp-write { margin-top: 8px; }
 .sv .sv-hp-write textarea { display: block; width: 100%; margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--sv-ink); border-radius: 2px; background: var(--sv-paper); box-shadow: var(--sv-sh-field); font: 400 13px/1.45 var(--sv-sans); color: var(--sv-ink); resize: vertical; }
-/* Under the intro box: what happens to these words once sent. */
-.sv-hp-hint { margin: -2px 0 8px; font-size: 12px; line-height: 1.4; color: var(--sv-ink2); }
 .sv-hp { position: relative; }
 /* Introduce has the room: the name on its own line, then up to two lines of the intent. Opened, all of it. */
 .sv .sv-hp.roomy .sv-hp-line { align-items: flex-start; padding-top: 11px; padding-bottom: 11px; }

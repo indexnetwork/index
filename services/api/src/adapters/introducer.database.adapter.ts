@@ -4,6 +4,7 @@ import db from '../lib/drizzle/drizzle';
 import { applyOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import * as schema from '../schemas/database.schema';
 import type { IntroducerReportSetting, OpportunityProposalActor, OpportunityProposalStatus } from '../schemas/database.schema';
+import { allowsSeatSql } from '../lib/intent/allowed-seats';
 
 const { contacts, users, opportunityProposals, introducerExclusions } = schema;
 
@@ -235,11 +236,32 @@ const IN_POOL = sql`(p.detection->>'createdBy' in (${PICKED}, ${TOPPED_UP})
  * Where a pair sits on the desk (aliases p, c, i its intent): what the side
  * that gains less gets (the judge's value, 0 to 1), times how close the
  * contact is (1 for the closest, 0.7 for the 30th or anyone outside the
- * pool), times how fresh the intent is (1 up to 14 days old, 0.7 from 90).
+ * pool), times how fresh the intent is (1 up to 14 days old, 0.7 from 90),
+ * divided by one plus the contact's other proposed pairs, so a contact
+ * paired with many members sinks below ones paired with few.
  */
 const DESK_SCORE = sql`(p.confidence::float8
   * (case when c.rank is null or c.rank > ${TOP_CONTACTS} then 0.7 else 1 - 0.3 * (c.rank - 1)::float8 / ${TOP_CONTACTS - 1} end)
-  * greatest(0.7, least(1.0, 1 - 0.3 * (extract(epoch from now() - i.created_at) / 86400 - 14) / 76)))`;
+  * greatest(0.7, least(1.0, 1 - 0.3 * (extract(epoch from now() - i.created_at) / 86400 - 14) / 76))
+  / (1 + (select count(*) from opportunity_proposals op join contacts oc on oc.id = op.contact_id
+          where op.introducer_user_id = p.introducer_user_id and op.status = 'proposed' and op.id <> p.id
+            and lower(oc.email) = lower(c.email)))::float8)`;
+
+/**
+ * Pairs one contact may have open (checking, proposed or opening) for its
+ * introducer before the matcher stops making more. Without it, a contact
+ * whose card sits near what most members ask for (an investor, say) is
+ * paired with nearly every new intent.
+ */
+export const MAX_OPEN_PER_CONTACT = 8;
+
+/** How many pairs the contact `c` (by address, for its owner) has open. */
+const OPEN_PAIRS_OF_CONTACT = sql`(select count(*) from opportunity_proposals op join contacts oc on oc.id = op.contact_id
+  where op.introducer_user_id = c.owner_user_id and lower(oc.email) = lower(c.email)
+    and op.status in ('checking', 'proposed', 'opening'))`;
+
+/** The contact `c` may still be given new pairs. */
+const UNDER_PAIR_CAP = sql`${OPEN_PAIRS_OF_CONTACT} < ${MAX_OPEN_PER_CONTACT}`;
 
 /** Machine and help-desk senders, by how their address starts: support-123@, noreply+x@, updates@. */
 const MACHINE_INBOX = '^(support|noreply|no-reply|donotreply|do-not-reply|notifications?|updates?|alerts?|digest|mailer|bounces?|destek)([^a-z]|$)';
@@ -267,9 +289,15 @@ export function oneStatement(text: string): string {
   return first.replace(/^["“”'‘’]+|["“”'‘’]+$/g, '').trim();
 }
 
+/**
+ * A live, public intent of a member in good standing. The desk introduces
+ * members to contacts not on Index, so the intent must accept both the
+ * introducer and the ghost seat (see allowed-seats).
+ */
 const LIVE_PUBLIC_INTENT = sql`
   i.archived_at is null and (i.status is null or i.status = 'active') and i.is_private = false
-  and i.embedding is not null and u.email_verified and u.deleted_at is null and u.shadowbanned_at is null`;
+  and i.embedding is not null and u.email_verified and u.deleted_at is null and u.shadowbanned_at is null
+  and ${allowsSeatSql(sql`i.allowed_seats`, 'introducer')} and ${allowsSeatSql(sql`i.allowed_seats`, 'ghost')}`;
 
 /** How far back an unscored intent may have been written or last changed and still be scored for introducers. */
 export const SCORE_WINDOW_DAYS = 7;
@@ -512,6 +540,7 @@ export class IntroducerDatabaseAdapter {
              1 - (c.embedding <=> it.embedding) as score
       from it
       join contacts c on c.embedding is not null and c.rank <= ${TOP_CONTACTS} and c.matched_user_id is null and c.excluded_at is null and ${NOT_STOPPED}
+        and ${UNDER_PAIR_CAP}
       join introducers intr on intr.user_id = c.owner_user_id
       where not exists (
         select 1 from opportunity_proposals s
@@ -563,6 +592,7 @@ export class IntroducerDatabaseAdapter {
       where c.owner_user_id = ${ownerUserId}
         and c.id in (${sql.join(contactIds.map((id) => sql`${id}`), sql`, `)})
         and c.embedding is not null and c.rank <= ${TOP_CONTACTS} and c.excluded_at is null and ${NOT_STOPPED}
+        and ${UNDER_PAIR_CAP}
         and not exists (
           select 1 from opportunity_proposals s
           where s.introducer_user_id = c.owner_user_id and s.intent_id = x.intent_id and s.contact_id = c.id
@@ -602,7 +632,8 @@ export class IntroducerDatabaseAdapter {
   /**
    * For one contact, by a vector of what research found about them: the
    * closest public intents its owner can see, skipping pairs ever proposed.
-   * @param pooled Only intents in the owner's pool network; a person picked by hand reads every network.
+   * @param pooled Only intents in the owner's pool network, and only as many as the contact has room for
+   *   under MAX_OPEN_PER_CONTACT; a person picked by hand reads every network, uncapped.
    */
   async candidatesForVector(ownerUserId: string, contact: ContactCard, vector: number[], limit: number, pooled: boolean): Promise<MatchCandidate[]> {
     const v = `[${vector.join(',')}]`;
@@ -628,7 +659,10 @@ export class IntroducerDatabaseAdapter {
         and not exists (select 1 from opportunity_proposals s
                         where s.introducer_user_id = ${ownerUserId} and s.intent_id = i.id and s.contact_id = ${contact.id})
       order by i.embedding <=> ${v}::vector
-      limit ${limit}
+      limit ${pooled ? sql`greatest(0, least(${limit}, ${MAX_OPEN_PER_CONTACT} - (select count(*) from opportunity_proposals op
+          join contacts oc on oc.id = op.contact_id
+          where op.introducer_user_id = ${ownerUserId} and lower(oc.email) = lower(${contact.email})
+            and op.status in ('checking', 'proposed', 'opening'))))` : sql`${limit}`}
     `);
     return rowsOf(result).map((r) => ({
       introducerUserId: ownerUserId,
@@ -1028,17 +1062,12 @@ export class IntroducerDatabaseAdapter {
 
   // Kept short so turning this on does not judge, match and look up contacts for every intent ever written.
   /**
-   * Live public intents nobody has decided on yet (new, or reworded since),
-   * newest first: the ones introducers cannot be shown until someone does.
-   * `hosted` is false when the owner runs their own external agent, which
-   * Index cannot ask.
+   * Live public intents nobody has scored yet (new, or reworded since),
+   * newest first: the ones introducers cannot be shown until they are.
    */
-  async unscoredIntents(limit: number): Promise<{ id: string; text: string; userId: string; ownerName: string | null; ownerIntro: string | null; hosted: boolean }[]> {
+  async unscoredIntents(limit: number): Promise<{ id: string; text: string }[]> {
     const result = await db.execute(sql`
-      select i.id, i.payload, u.id as user_id, u.name as owner_name, u.intro as owner_intro,
-             not exists (select 1 from agents a
-                         where a.owner_id = u.id and a.type = 'external' and a.handle_negotiations and a.deleted_at is null) as hosted
-      from intents i join users u on u.id = i.user_id
+      select i.id, i.payload from intents i join users u on u.id = i.user_id
       where ${LIVE_PUBLIC_INTENT} and i.intro_potential is null
         -- Only intents written or changed lately: an older one waits until its owner touches it.
         and greatest(i.created_at, i.updated_at) > now() - ${sql.raw(`interval '${SCORE_WINDOW_DAYS} days'`)}
@@ -1046,26 +1075,7 @@ export class IntroducerDatabaseAdapter {
       order by i.created_at desc
       limit ${limit}
     `);
-    return rowsOf(result).map((r) => ({
-      id: String(r.id), text: String(r.payload ?? ''), userId: String(r.user_id),
-      ownerName: (r.owner_name as string | null) ?? null, ownerIntro: (r.owner_intro as string | null) ?? null,
-      hosted: Boolean(r.hosted),
-    }));
-  }
-
-  /**
-   * An owner's other live intents, private ones included, newest first. Only
-   * their own agent reads these, to judge what they keep quiet.
-   */
-  async otherIntents(userId: string, exceptIntentId: string, limit: number): Promise<{ statement: string; private: boolean }[]> {
-    const result = await db.execute(sql`
-      select i.payload, i.is_private from intents i
-      where i.user_id = ${userId} and i.id <> ${exceptIntentId}
-        and i.archived_at is null and (i.status is null or i.status = 'active')
-      order by i.created_at desc
-      limit ${limit}
-    `);
-    return rowsOf(result).map((r) => ({ statement: String(r.payload ?? ''), private: Boolean(r.is_private) }));
+    return rowsOf(result).map((r) => ({ id: String(r.id), text: String(r.payload ?? '') }));
   }
 
   /** Record an intent's introduction potential, unless its words changed while it was being judged. */
@@ -1124,6 +1134,7 @@ export class IntroducerDatabaseAdapter {
         and c.matched_user_id is null and ${NOT_STOPPED}
         and c.embedding is not null and i.embedding is not null and c.rank <= ${maxRank}
         and coalesce(r.status, 'found') <> 'not_found'
+        and ${UNDER_PAIR_CAP}
         and not exists (select 1 from opportunity_proposals s
                         where s.introducer_user_id = ${introducerUserId} and s.intent_id = i.id and s.contact_id = c.id)
       order by coalesce(r.status = 'found', false) desc, i.embedding <=> c.embedding
@@ -1346,6 +1357,27 @@ export class IntroducerDatabaseAdapter {
     await db.update(opportunityProposals)
       .set({ status: 'unmatched', failure, updatedAt: new Date() })
       .where(and(eq(opportunityProposals.id, id), eq(opportunityProposals.status, 'checking')));
+  }
+
+  /**
+   * Checking pairs nothing will ever work on again: the member left the
+   * pair's network or no longer stands, the intent stopped being public and
+   * live there, the introducer left, or the contact side closed. Research and
+   * the judge skip them, so without this they sit in checking for good and
+   * count against the contact's open pairs. Pairs only outside the pool
+   * (rank moved) are left alone, since a re-rank can bring them back.
+   * @returns How many were settled.
+   */
+  async retireStaleChecking(failure: string): Promise<number> {
+    const result = await db.execute(sql`
+      update opportunity_proposals p set status = 'unmatched', failure = ${failure}, updated_at = now()
+      from intents i, users u, contacts c
+      where i.id = p.intent_id and u.id = i.user_id and c.id = p.contact_id
+        and p.status = 'checking' and p.updated_at < now() - interval '1 day'
+        and not (${VISIBLE_MEMBER_SIDE} and ${OPEN_CONTACT_SIDE})
+      returning p.id
+    `);
+    return rowsOf(result).length;
   }
 
   /** A found email's judging left pairs checking: wait out the backoff before judging it again. */
