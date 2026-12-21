@@ -2956,7 +2956,8 @@ export class ChatDatabaseAdapter {
       }
       const updatedAt = new Date(Math.max(Date.now(), before.updatedAt.getTime() + 1));
       const [updated] = await tx.update(schema.intents)
-        .set({ payload, updatedAt })
+        // New words are a new ask: whether introducers may see it is decided again.
+        .set({ payload, updatedAt, introPotential: null })
         .where(and(eq(schema.intents.id, intentId), eq(schema.intents.userId, userId)))
         .returning({ id: schema.intents.id, userId: schema.intents.userId, payload: schema.intents.payload, summary: schema.intents.summary });
       if (!updated) return { kind: 'stale' as const };

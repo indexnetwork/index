@@ -178,6 +178,4 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   helpContacts: (q: string) => api.get<{ people: PickablePerson[] }>(`/introducer/help/contacts?${new URLSearchParams({ q })}`).then((r) => r.people),
   /** "Someone else in mind": pair one of your contacts with that intent; it shows at once, with an empty intro to write. */
   suggest: (intentId: string, contactId: string) => api.post<{ ok: true }>(`/introducer/help/${encodeURIComponent(intentId)}/suggest`, { contactId }),
-  /** "Skip": that intent's pairs leave. */
-  dismissHelp: (intentId: string) => api.post<{ ok: true }>(`/introducer/help/${encodeURIComponent(intentId)}/dismiss`),
 });

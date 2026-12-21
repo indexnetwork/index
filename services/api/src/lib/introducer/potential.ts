@@ -1,4 +1,4 @@
-import { createModel, type Model } from '@indexnetwork/agent';
+import { createModel, introducible, type Introducible, type Model } from '@indexnetwork/agent';
 import { generateText, jsonSchema, Output } from 'ai';
 
 import { log } from '../log';
@@ -57,6 +57,40 @@ export async function introPotential(text: string): Promise<number | null> {
     return Math.round(Math.min(100, Math.max(0, output.potential)));
   } catch (error) {
     logger.warn('Scoring introduction potential failed', { error: String(error) });
+    return null;
+  }
+}
+
+/**
+ * What an agent's decision is stored as, on the same 0 to 100 scale the
+ * introducer thresholds read: `open` clears the bar for everyone, `asked`
+ * only the lower bar for someone who looked the owner up by name.
+ */
+const DECIDED: Record<Introducible, number> = { open: 90, asked: 65, closed: 0 };
+
+/**
+ * The intent's own agent decides whether the intent may be shown to people
+ * who might introduce someone for it.
+ *
+ * @param input - The owner, the intent, and the owner's other live intents (private ones included).
+ * @returns The decision on the 0 to 100 scale; null when the agent's run failed or decided nothing.
+ */
+export async function agentIntroPotential(input: {
+  owner: { id: string; name: string | null; intro: string | null };
+  intent: { id: string; text: string };
+  others: { statement: string; private: boolean }[];
+}): Promise<number | null> {
+  if (!input.intent.text.trim()) return 0;
+  try {
+    const decision = await introducible({
+      user: input.owner,
+      intent: { id: input.intent.id, statement: input.intent.text },
+      others: input.others,
+      model: potentialModel(),
+    });
+    return decision ? DECIDED[decision] : null;
+  } catch (error) {
+    logger.warn('Agent decision on introductions failed', { intentId: input.intent.id, error: String(error) });
     return null;
   }
 }

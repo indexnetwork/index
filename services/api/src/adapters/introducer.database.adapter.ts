@@ -108,6 +108,8 @@ export interface AnsweredRow {
   introducerName: string;
   /** The member had already said yes, so the chat is open. */
   memberSaidYes: boolean;
+  /** False when the member turned off "an opportunity surfaces" emails. */
+  wantsEmail: boolean;
 }
 
 /** What an introducer sees for a pair that can't go ahead because the contact stopped. Never why. */
@@ -161,7 +163,7 @@ function toProposalRow(r: Row): ProposalRow {
     createdAt: new Date(String(r.created_at)),
     member: {
       userId: String(r.member_id), name: String(r.member_name), avatar: (r.member_avatar as string | null) ?? null,
-      intentId: String(r.intent_id), intentText: String(r.intent_text), intentFull: String(r.intent_full ?? r.intent_text),
+      intentId: String(r.intent_id), intentText: oneStatement(String(r.intent_text)), intentFull: oneStatement(String(r.intent_full ?? r.intent_text)),
     },
     contact: {
       id: String(r.contact_id), email: String(r.email), name: (r.name as string | null) ?? null,
@@ -242,9 +244,22 @@ const JUDGED = sql`(p.metadata ? 'judgment' and p.confidence::float8 >= 0.5)`;
 /** A contact's researched seat (aliases `r` contact_research, `g` users): still unclaimed and not opted out. */
 const RESEARCHED_SEAT = sql`g.id = r.seat_user_id and g.deleted_at is null and g.email_verified = false`;
 
+/**
+ * One intent, as one plain sentence. Some intents were saved as several
+ * quoted statements on their own lines; an introducer is shown the first,
+ * without the quotes around it.
+ */
+export function oneStatement(text: string): string {
+  const first = text.split(/\n+/).map((line) => line.trim()).find(Boolean) ?? '';
+  return first.replace(/^["“”'‘’]+|["“”'‘’]+$/g, '').trim();
+}
+
 const LIVE_PUBLIC_INTENT = sql`
   i.archived_at is null and (i.status is null or i.status = 'active') and i.is_private = false
   and i.embedding is not null and u.email_verified and u.deleted_at is null and u.shadowbanned_at is null`;
+
+/** How far back an unscored intent may have been written or last changed and still be scored for introducers. */
+export const SCORE_WINDOW_DAYS = 7;
 
 /** The lowest introduction potential (0 to 100) an intent needs before introducers are shown it. */
 export const INTRO_POTENTIAL_MIN = 80;
@@ -998,19 +1013,46 @@ export class IntroducerDatabaseAdapter {
 
   // ─── introduction potential ────────────────────────────────────────────────
 
+  // Kept short so turning this on does not judge, match and look up contacts for every intent ever written.
   /**
-   * Live public intents nobody has scored yet (new, or reworded since),
-   * newest first: the ones introducers cannot be shown until they are.
+   * Live public intents nobody has decided on yet (new, or reworded since),
+   * newest first: the ones introducers cannot be shown until someone does.
+   * `hosted` is false when the owner runs their own external agent, which
+   * Index cannot ask.
    */
-  async unscoredIntents(limit: number): Promise<{ id: string; text: string }[]> {
+  async unscoredIntents(limit: number): Promise<{ id: string; text: string; userId: string; ownerName: string | null; ownerIntro: string | null; hosted: boolean }[]> {
     const result = await db.execute(sql`
-      select i.id, i.payload from intents i join users u on u.id = i.user_id
+      select i.id, i.payload, u.id as user_id, u.name as owner_name, u.intro as owner_intro,
+             not exists (select 1 from agents a
+                         where a.owner_id = u.id and a.type = 'external' and a.handle_negotiations and a.deleted_at is null) as hosted
+      from intents i join users u on u.id = i.user_id
       where ${LIVE_PUBLIC_INTENT} and i.intro_potential is null
+        -- Only intents written or changed lately: an older one waits until its owner touches it.
+        and greatest(i.created_at, i.updated_at) > now() - ${sql.raw(`interval '${SCORE_WINDOW_DAYS} days'`)}
         and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.visibility = 'networks_only')
       order by i.created_at desc
       limit ${limit}
     `);
-    return rowsOf(result).map((r) => ({ id: String(r.id), text: String(r.payload ?? '') }));
+    return rowsOf(result).map((r) => ({
+      id: String(r.id), text: String(r.payload ?? ''), userId: String(r.user_id),
+      ownerName: (r.owner_name as string | null) ?? null, ownerIntro: (r.owner_intro as string | null) ?? null,
+      hosted: Boolean(r.hosted),
+    }));
+  }
+
+  /**
+   * An owner's other live intents, private ones included, newest first. Only
+   * their own agent reads these, to judge what they keep quiet.
+   */
+  async otherIntents(userId: string, exceptIntentId: string, limit: number): Promise<{ statement: string; private: boolean }[]> {
+    const result = await db.execute(sql`
+      select i.payload, i.is_private from intents i
+      where i.user_id = ${userId} and i.id <> ${exceptIntentId}
+        and i.archived_at is null and (i.status is null or i.status = 'active')
+      order by i.created_at desc
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({ statement: String(r.payload ?? ''), private: Boolean(r.is_private) }));
   }
 
   /** Record an intent's introduction potential, unless its words changed while it was being judged. */
@@ -1377,7 +1419,8 @@ export class IntroducerDatabaseAdapter {
              exists (
                select 1 from opportunity_events e
                where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
-             ) as member_said_yes
+             ) as member_said_yes,
+             coalesce((select ns.preferences->>'opportunity' from user_notification_settings ns where ns.user_id = mu.id), 'true') <> 'false' as wants_email
       from opportunity_proposals s
       join opportunities o on o.id = s.opportunity_id
       join users seat on seat.id = s.actors->1->>'userId' and not seat.email_verified and seat.deleted_at is null
@@ -1548,6 +1591,7 @@ export class IntroducerDatabaseAdapter {
       contactName: String(r.contact_name ?? ''),
       introducerName: String(r.introducer_name ?? ''),
       memberSaidYes: r.member_said_yes === true,
+      wantsEmail: r.wants_email !== false,
     }));
   }
 

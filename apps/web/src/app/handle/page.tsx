@@ -218,6 +218,14 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
           <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
         ) : (
           <>
+            {/* Signed out, they may already be in it: members added by their
+                owners, before they ever signed in, only find out by signing in. */}
+            {!isAuthenticated && (
+              <div className="invite-way">
+                <Link className="site-btn site-btn--block" to={`/login?next=${encodeURIComponent(`/${handle}`)}`}>sign in →</Link>
+                <p className="invite-hint">already a member? sign in, and it opens.</p>
+              </div>
+            )}
             <p className="site-p">this network is invite-only. ask a member for its invite link, and it lets you straight in.</p>
             <div className="site-btn-row">
               <Link className="site-btn site-btn--secondary" to="/">{isAuthenticated ? "go home →" : "see what index is →"}</Link>

@@ -13,6 +13,8 @@ export { wake } from "./wake.ts";
 export { negotiate } from "./negotiate.ts";
 export { summarize } from "./summary.ts";
 export { report } from "./report.ts";
+export { introducible } from "./introducible.ts";
+export type { Introducible, IntroducibleInput } from "./introducible.ts";
 
 // One run each, against whatever implements Index: read what the run needs,
 // call it, publish what it produced.

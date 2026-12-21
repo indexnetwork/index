@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import type { HelpRow } from "@/services/introducer";
@@ -34,9 +34,13 @@ const statusWith = (total: number, connected = false): NonNullable<HelpState["st
   contacts: { total, onIndex: 0, lastImportAt: null },
 });
 
-function Section({ service, rows = ROWS, status = statusWith(40, true) }: { service: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"] }) {
+function SectionBody({ service = {}, rows = ROWS, status = statusWith(40, true) }: { service?: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"] }) {
   const [state, setState] = useState<HelpRow[] | null>(rows);
-  return <MemoryRouter><PeopleYouCanHelp rows={state} setRows={setState} service={service as HelpState["service"]} status={status} /></MemoryRouter>;
+  return <PeopleYouCanHelp rows={state} setRows={setState} service={service as HelpState["service"]} status={status} />;
+}
+
+function Section(props: { service: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"] }) {
+  return <MemoryRouter><SectionBody {...props} /></MemoryRouter>;
 }
 
 describe("people you can help", () => {
@@ -95,6 +99,12 @@ describe("people you can help", () => {
     expect(screen.queryByText("Maya Chen")).toBeNull();
   });
 
+  it("sends \"show all\" to Introduce instead of opening the rest here", () => {
+    render(<MemoryRouter><Routes><Route path="/" element={<SectionBody />} /><Route path="/introduce" element={<div>the introduce page</div>} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByText("show all ›"));
+    expect(screen.getByText("the introduce page")).toBeTruthy();
+  });
+
   it("opens one line at a time into the people who fit", () => {
     render(<Section service={{}} />);
     fireEvent.click(screen.getByText("Seren Sandikci"));
@@ -119,11 +129,11 @@ describe("people you can help", () => {
     const skip = vi.fn().mockResolvedValue({ ok: true });
     render(<Section service={{ skip }} />);
     fireEvent.click(screen.getByText("Seren Sandikci"));
-    fireEvent.click(screen.getAllByText("skip")[1]);
+    fireEvent.click(screen.getAllByText("skip")[0]);
     expect(skip).toHaveBeenCalledWith("a-0");
     expect(screen.getByText("Seren Sandikci")).toBeTruthy();
     fireEvent.click(screen.getByText("Lena Ortiz"));
-    fireEvent.click(screen.getAllByText("skip")[1]);
+    fireEvent.click(screen.getAllByText("skip")[0]);
     expect(screen.queryByText("Lena Ortiz")).toBeNull();
   });
 
@@ -138,15 +148,5 @@ describe("people you can help", () => {
     fireEvent.click(await screen.findByText("Nora Vale"));
     await waitFor(() => expect(suggest).toHaveBeenCalledWith("a", "c-nora"));
     expect(await screen.findByText("Nora Vale invests at seed")).toBeTruthy();
-  });
-
-  it("takes a person off on \"skip\"", () => {
-    const dismissHelp = vi.fn().mockResolvedValue({ ok: true });
-    render(<Section service={{ dismissHelp }} />);
-    fireEvent.click(screen.getByText("Seren Sandikci"));
-    fireEvent.click(screen.getByLabelText("skip Seren Sandikci"));
-    expect(dismissHelp).toHaveBeenCalledWith("a");
-    expect(screen.queryByText("Seren Sandikci")).toBeNull();
-    expect(screen.getByText("people you can help · 3")).toBeTruthy();
   });
 });
