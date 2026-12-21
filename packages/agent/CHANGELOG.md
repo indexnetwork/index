@@ -16,7 +16,6 @@
 - An opportunity is always briefed as `continue`, including one someone else opened. The screen was tried on 400 of those and could not tell them apart: at a 0.9 threshold it skipped 5% of the ones that agreed for 12% of the ones that were declined, so the negotiator's own turn decides.
 
 ### Added
-- `introducible()` is the intent agent deciding whether its intent may be shown to people who might introduce someone for it: `open` (anyone in the principal's networks), `asked` (only someone who looked the principal up by name) or `closed`. It reads the principal's other intents, private ones included, and leans closed when unsure.
 - `createModel({ headers })` sends headers on every request, for OpenRouter spend attribution.
 - Every run sends OpenRouter `user` (the principal), `session_id` (the intent) and a `trace` and `metadata` (`service: "agent"`, `operation`) named by its operation: `wake`, `wake.morning`, `wake.stalls`, `wake.reply`, `brief`, `screen`, `negotiate` or `summary`. `briefIfMissing` takes an optional operation name. Other providers ignore these fields.
 - `Decide` is a provider-neutral decision model: it picks one option for a question about a state. `createDecide()` backs it with OpenRouter's Decisions API and `decideWith(model)` with any chat model. A host passes it as `decide` in the runtime, and discovery then screens each candidate with it instead of a full briefing call; if it fails, the briefing runs as before.

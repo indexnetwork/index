@@ -161,7 +161,6 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
                               placeholder={`why ${first(row.member.name)} and ${first(name)} should talk`}
                               aria-label={`your intro for ${first(row.member.name)} and ${first(name)}`}
                             />
-                            <div className="sv-hp-hint">{first(name)}&apos;s agent emails them your message if both agents agree it&apos;s a fit.</div>
                             <div className="sv-actions">
                               <button type="submit" className="sv-btn go sm" disabled={!draft.text.trim() || sending === candidate.proposalId}>
                                 {sending === candidate.proposalId ? "sending…" : "send intro"}

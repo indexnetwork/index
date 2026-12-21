@@ -10,7 +10,7 @@ import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
-import { agentIntroPotential, introPotential } from '../lib/introducer/potential';
+import { introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
 import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
@@ -66,8 +66,6 @@ const TOP_UP_EVERY_MS = 6 * 60 * 60_000;
 /** Unscored intents judged per background pass, and how many at a time. */
 const SCORE_BATCH = 60;
 const SCORE_CONCURRENCY = 6;
-/** How many of the owner's other intents their agent reads when it decides. */
-const OTHER_INTENTS = 12;
 /** How many people the "ask someone" picker returns. */
 /** Pick a person: matches of each kind shown, contacts read per member intent, and pairs checked per run (each may be researched, a paid call). */
 const PICK_LIMIT = 6;
@@ -513,38 +511,27 @@ export class IntroducerService {
   }
 
   /**
-   * Decide, for intents nobody has decided on yet, whether introducers may
-   * be shown them. The intent's own agent decides, reading its owner's other
-   * intents. An owner who runs their own external agent cannot be asked, so
-   * theirs are scored from the text alone. One that clears the threshold is
-   * matched to introducers at once, since it may be older than the sweep's
-   * cursor; the rest are never shown to them. A failed decision leaves the
-   * intent for the next pass.
-   * @returns How many were decided.
+   * Judge intents nobody has scored yet for how much a warm introduction
+   * would help. One that clears the threshold is matched to introducers at
+   * once, since it may be older than the sweep's cursor; the rest are never
+   * shown to them. A failed judgment leaves the intent for the next pass.
+   * @returns How many were scored.
    */
   async scoreIntents(limit: number): Promise<number> {
     const pending = await this.adapter.unscoredIntents(limit);
     let scored = 0;
-    let byAgent = 0;
     for (let i = 0; i < pending.length; i += SCORE_CONCURRENCY) {
       await Promise.all(pending.slice(i, i + SCORE_CONCURRENCY).map(async (intent) => {
-        const score = intent.hosted
-          ? await agentIntroPotential({
-            owner: { id: intent.userId, name: intent.ownerName, intro: intent.ownerIntro },
-            intent: { id: intent.id, text: intent.text },
-            others: await this.adapter.otherIntents(intent.userId, intent.id, OTHER_INTENTS),
-          })
-          : await introPotential(intent.text);
+        const score = await introPotential(intent.text);
         if (score === null) return;
         await this.adapter.setIntroPotential(intent.id, intent.text, score);
         scored += 1;
-        if (intent.hosted) byAgent += 1;
         if (score >= INTRO_POTENTIAL_MIN) {
           await this.matchIntent(intent.id).catch((error) => logger.warn('Matching a scored intent failed', { intentId: intent.id, error: String(error) }));
         }
       }));
     }
-    if (scored) logger.info('Decided which intents introducers may see', { scored, byAgent });
+    if (scored) logger.info('Scored introduction potential', { scored });
     return scored;
   }
 
