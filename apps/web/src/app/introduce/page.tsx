@@ -334,14 +334,12 @@ const samePerson = (a: PickablePerson, b: PickablePerson) => a.kind === b.kind &
 const pairsOf = (who: PickablePerson, pairs: OpportunityProposal[]) =>
   who.kind === "member" ? pairs[0].member.userId === who.id : pairs.some((p) => p.contact.id === who.id);
 
-function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContacts, onSuggest, onNotNow, added, addedState, onLook, onRemove }: {
+function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContacts, onSuggest, added, addedState, onLook, onRemove }: {
   /** People you added by name, newest first: they head the list, with a line of their own until pairs for them arrive. */
   added: PickablePerson[];
   addedState: (who: PickablePerson) => AddedState;
   onLook: (who: PickablePerson) => void;
   onRemove: (who: PickablePerson) => void;
-  /** "Skip" on a person: all their pairs leave. */
-  onNotNow: (pairs: OpportunityProposal[]) => void;
   proposals: OpportunityProposal[];
   /** "Someone else in mind": your contacts by name, and adding the one you pick to that person. */
   searchContacts: (q: string) => Promise<PickablePerson[]>;
@@ -417,7 +415,6 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContac
               <span className="sv-hp-t"><b {...(open ? opens(pairs[0]) : {})}>{member.name}</b>{member.intentFull || member.intentText || member.line}</span>
               <span className="sv-hp-chev" aria-hidden="true">›</span>
             </button>
-            {open && <button type="button" className="sv-link sv-hp-notnow" aria-label={`skip ${member.name}`} onClick={() => onNotNow(pairs)}>skip</button>}
             {open && (
               <div className="sv-hp-open">
                 {pairs.map((p) => <PairRow key={p.id} proposal={p} onOpen={onOpen} onSkip={onSkip} onNever={onNever} onPerson={onPerson} />)}
@@ -783,19 +780,6 @@ export default function IntroducePage() {
         setSkipping((all) => { const next = new Set(all); next.delete(p.id); return next; });
       });
     };
-    const notNow = (pairs: OpportunityProposal[]) => {
-      setSide(null);
-      const ids = pairs.map((p) => p.id);
-      setSkipping((all) => new Set([...all, ...ids]));
-      const intentId = pairs[0].member.intentId;
-      later(`skipped ${first(pairs[0].member.name)}`, () => {
-        // Every pair for this person goes, whichever intent it was for.
-        if (intentId) void service.dismissHelp(intentId).then(refreshProposals).catch((err: unknown) => logger.warn("skip failed", { error: String(err) }));
-        else pairs.forEach(skip);
-      }, () => {
-        setSkipping((all) => { const next = new Set(all); ids.forEach((id) => next.delete(id)); return next; });
-      });
-    };
     // Nothing under the title once your contacts are in, bar the offer to rank them by who you meet.
     const calendar = calendarLink("sv-open");
     const sub = !ready ? <span>your contacts come first</span> : calendar ? <><span className="sp" />{calendar}</> : undefined;
@@ -833,7 +817,6 @@ export default function IntroducePage() {
                 <div className="sv-empty">No pairs yet. Index matches your contacts in the background, against what people in your networks post. New pairs show up here as they come in.</div>
               ) : <PairGroups
                 proposals={shown} onOpen={wake} onSkip={skipLater} onNever={neverSuggest} onPerson={setSide}
-                onNotNow={notNow}
                 added={added}
                 addedState={addedState}
                 onLook={(who) => void generate(who)}

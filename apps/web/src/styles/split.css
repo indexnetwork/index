@@ -752,8 +752,6 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-hp-write { margin-top: 8px; }
 .sv .sv-hp-write textarea { display: block; width: 100%; margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--sv-ink); border-radius: 2px; background: var(--sv-paper); box-shadow: var(--sv-sh-field); font: 400 13px/1.45 var(--sv-sans); color: var(--sv-ink); resize: vertical; }
 .sv-hp { position: relative; }
-.sv .sv-hp > button.sv-link.sv-hp-notnow { position: absolute; top: 34px; right: 20px; font-size: 10px; letter-spacing: 0; color: var(--sv-dim); }
-.sv-hp:has(> .sv-hp-notnow) .sv-hp-t { padding-right: 30px; }
 /* Introduce has the room: the name on its own line, then up to two lines of the intent. Opened, all of it. */
 .sv .sv-hp.roomy .sv-hp-line { align-items: flex-start; padding-top: 11px; padding-bottom: 11px; }
 .sv-hp.roomy .sv-hp-t { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; line-height: 1.45; }

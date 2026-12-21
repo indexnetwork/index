@@ -1488,39 +1488,59 @@ function profileLinks(urls: string[]): { label: string; value: string }[] {
   return rows;
 }
 
-/** The first email the contact gets: from the person who introduced them, once the agents agreed. */
+/** The ghost agent's own name on its email, the way the personal agent signs as "Your agent". */
+const GHOST_AGENT_FROM = 'Your ghost agent on Index <updates@agent.index.network>';
+
+/**
+ * The first email the contact gets, once the agents agreed. Their ghost agent
+ * writes it, in the personal agent's voice: who it is, who introduced them to
+ * whom, what the introducer wrote, and the one thing to do.
+ */
 function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null; memberSaidYes: boolean }, offLink: string) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const intro = oneLine(row.introducerName);
   const member = oneLine(row.memberName);
+  const introFirst = firstName(intro);
+  const memberFirst = firstName(member);
   // The seat's own name, from research or their email; never the introducer's label for them.
   const hello = row.seatName?.trim() ? `Hi ${firstName(row.seatName)},` : 'Hi,';
   // Sign-in that lands on the member, not the marketing page; the page names them.
   const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
   const url = escapeHtml(link);
   const work = row.memberIntent.trim() ? clip(row.memberIntent, 300) : '';
+  const who = `I'm your ghost agent on index.network. ${intro} introduced you to ${member}, so Index set me up to speak for you until you're here yourself.`;
   // "said yes" only when it is true at send time.
-  const yes = row.memberSaidYes ? `, and ${firstName(member)} said yes` : '';
-  const contextHtml = row.context ? `<blockquote style="margin: 12px 0; padding-left: 12px; border-left: 3px solid #ddd;">${escapeHtml(row.context)}</blockquote>` : '';
+  const agreed = `I talked it over with ${memberFirst}'s agent and we both think it's worth your time${row.memberSaidYes ? `. ${memberFirst} already said yes` : ''}. Nothing happens unless you say yes too.`;
+  const cta = 'Sign in with this email to see it and decide';
+  const why = `I work from a short profile Index wrote of you from public web pages when ${introFirst} introduced you. Not interested?`;
+  const gone = 'Index deletes that profile and me with it, and no one can introduce you through Index again.';
+  const contextHtml = row.context ? `<p>${escapeHtml(introFirst)} wrote:</p>
+  <blockquote style="margin: 12px 0; padding-left: 12px; border-left: 3px solid #ddd;">${escapeHtml(row.context)}</blockquote>` : '';
   return {
+    from: GHOST_AGENT_FROM,
     subject: `${intro} introduced you to ${member}`,
-    html: `<div style="font-family: Arial, sans-serif;">
+    html: `<div style="font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; line-height: 1.7; color: #111; max-width: 560px;">
   <p>${escapeHtml(hello)}</p>
-  <p><strong>${escapeHtml(intro)}</strong> thinks you should meet <strong>${escapeHtml(member)}</strong>${escapeHtml(yes)}.</p>
+  <p>${escapeHtml(who)}</p>
   ${contextHtml}
-  ${work ? `<p>${escapeHtml(firstName(member))} is working on: ${escapeHtml(work)}</p>` : ''}
-  <p><a href="${url}">Sign in with this email to see it and reply</a></p>
-  <p style="color: #666; font-size: 12px;">You're getting this because ${escapeHtml(intro)} has you in their contacts. To suggest it, Index wrote a short profile of you from public web pages. Not interested? <a href="${escapeHtml(offLink)}" style="color: #666;">Remove me</a>. Index deletes that profile, and no one can introduce you through Index again.</p>
+  ${work ? `<p>${escapeHtml(memberFirst)} is working on: ${escapeHtml(work)}</p>` : ''}
+  <p>${escapeHtml(agreed)}</p>
+  <p><a href="${url}" style="color: #111;">${cta}</a></p>
+  <p>Your ghost agent</p>
+  <p style="color: #999; font-size: 11px; margin-top: 28px;">${escapeHtml(why)} <a href="${escapeHtml(offLink)}" style="color: #999;">Remove me</a>. ${gone}</p>
 </div>`,
     text: `${hello}
 
-${intro} thinks you should meet ${member}${yes}.
-${row.context ? `\n"${row.context}"\n` : ''}${work ? `\n${firstName(member)} is working on: ${work}` : ''}
+${who}
+${row.context ? `\n${introFirst} wrote:\n"${row.context}"\n` : ''}${work ? `\n${memberFirst} is working on: ${work}\n` : ''}
+${agreed}
 
-Sign in with this email to see it and reply: ${link}
+${cta}: ${link}
 
-You're getting this because ${intro} has you in their contacts. To suggest it, Index wrote a short profile of you from public web pages. Not interested? Remove me: ${offLink}
-Index deletes that profile, and no one can introduce you through Index again.`,
+Your ghost agent
+
+${why} Remove me: ${offLink}
+${gone}`,
   };
 }
 

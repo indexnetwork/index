@@ -117,16 +117,6 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
     }, back);
   };
 
-  const notNow = (row: HelpRow) => {
-    const at = rows.findIndex((r) => r.intentId === row.intentId);
-    patch(row.intentId, () => null);
-    setOpenId(null);
-    const back = () => setRows((current) => current && [...current.slice(0, at), row, ...current.slice(at)]);
-    later(`skipped ${first(row.member.name)}`, () => {
-      service.dismissHelp(row.intentId).catch(() => { showError("couldn't save that."); back(); });
-    }, back);
-  };
-
   return (
     <>
       <ListHead id="help" fold={list.fold}>people you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>
@@ -146,8 +136,6 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
               <span className="sv-hp-t"><b {...(open ? profileLink(`/u/${row.member.userId}`, row.member.name) : {})}>{row.member.name}</b>{open ? row.intentFull || row.intentText : row.intentText}</span>
               <span className="sv-hp-chev" aria-hidden="true">›</span>
             </button>
-            {/* Under the count, top right: it can't sit inside the line, which is itself a button. */}
-            {open && <button type="button" className="sv-link sv-hp-notnow" aria-label={`skip ${row.member.name}`} onClick={() => notNow(row)}>skip</button>}
             {open && (
               <div className="sv-hp-open">
                 {row.candidates.map((candidate) => {

@@ -119,11 +119,11 @@ describe("people you can help", () => {
     const skip = vi.fn().mockResolvedValue({ ok: true });
     render(<Section service={{ skip }} />);
     fireEvent.click(screen.getByText("Seren Sandikci"));
-    fireEvent.click(screen.getAllByText("skip")[1]);
+    fireEvent.click(screen.getAllByText("skip")[0]);
     expect(skip).toHaveBeenCalledWith("a-0");
     expect(screen.getByText("Seren Sandikci")).toBeTruthy();
     fireEvent.click(screen.getByText("Lena Ortiz"));
-    fireEvent.click(screen.getAllByText("skip")[1]);
+    fireEvent.click(screen.getAllByText("skip")[0]);
     expect(screen.queryByText("Lena Ortiz")).toBeNull();
   });
 
@@ -138,15 +138,5 @@ describe("people you can help", () => {
     fireEvent.click(await screen.findByText("Nora Vale"));
     await waitFor(() => expect(suggest).toHaveBeenCalledWith("a", "c-nora"));
     expect(await screen.findByText("Nora Vale invests at seed")).toBeTruthy();
-  });
-
-  it("takes a person off on \"skip\"", () => {
-    const dismissHelp = vi.fn().mockResolvedValue({ ok: true });
-    render(<Section service={{ dismissHelp }} />);
-    fireEvent.click(screen.getByText("Seren Sandikci"));
-    fireEvent.click(screen.getByLabelText("skip Seren Sandikci"));
-    expect(dismissHelp).toHaveBeenCalledWith("a");
-    expect(screen.queryByText("Seren Sandikci")).toBeNull();
-    expect(screen.getByText("people you can help · 3")).toBeTruthy();
   });
 });
