@@ -31,10 +31,8 @@ export default function IntentsIndex() {
   ) : shown.length === 0 ? (
     <div className="sv-empty">{filter === "paused" ? "nothing paused." : "nothing live. resume an intent or write a new one."}</div>
   ) : [...shown].sort((a, b) => {
-    // Live first, then paused; each oldest first.
-    const pa = (a.status || "").toLowerCase() === "paused" ? 1 : 0;
-    const pb = (b.status || "").toLowerCase() === "paused" ? 1 : 0;
-    return pa - pb || (a.createdAt ?? "").localeCompare(b.createdAt ?? "");
+    // Newest first.
+    return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
   }).map((intent) => {
     const paused = (intent.status || "").toLowerCase() === "paused";
     const counts: Record<Stage, number> = { awaiting: 0, talks: 0, chat: 0, closed: 0 };
