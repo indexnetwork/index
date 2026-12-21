@@ -108,6 +108,8 @@ export interface AnsweredRow {
   introducerName: string;
   /** The member had already said yes, so the chat is open. */
   memberSaidYes: boolean;
+  /** False when the member turned off "an opportunity surfaces" emails. */
+  wantsEmail: boolean;
 }
 
 /** What an introducer sees for a pair that can't go ahead because the contact stopped. Never why. */
@@ -1417,7 +1419,8 @@ export class IntroducerDatabaseAdapter {
              exists (
                select 1 from opportunity_events e
                where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = mu.id
-             ) as member_said_yes
+             ) as member_said_yes,
+             coalesce((select ns.preferences->>'opportunity' from user_notification_settings ns where ns.user_id = mu.id), 'true') <> 'false' as wants_email
       from opportunity_proposals s
       join opportunities o on o.id = s.opportunity_id
       join users seat on seat.id = s.actors->1->>'userId' and not seat.email_verified and seat.deleted_at is null
@@ -1588,6 +1591,7 @@ export class IntroducerDatabaseAdapter {
       contactName: String(r.contact_name ?? ''),
       introducerName: String(r.introducer_name ?? ''),
       memberSaidYes: r.member_said_yes === true,
+      wantsEmail: r.wants_email !== false,
     }));
   }
 

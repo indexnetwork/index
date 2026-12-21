@@ -1249,7 +1249,13 @@ export class IntroducerService {
   private async answered(): Promise<void> {
     for (const row of await this.adapter.answeredDue(20)) {
       try {
-        const result = await executeSendEmail({ to: row.memberEmail, ...answeredEmail(row), userId: row.memberId }) as { skipped?: boolean };
+        // Turned off in settings: counted as told, so it isn't picked up again.
+        if (!row.wantsEmail) { await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt'); continue; }
+        const result = await executeSendEmail({
+          to: row.memberEmail, ...answeredEmail(row), userId: row.memberId,
+          // A reply goes to the member's own agent on Index, which takes it from there.
+          replyTo: replyAddress(row.memberId) ?? undefined,
+        }) as { skipped?: boolean };
         if (result.skipped) continue;
         await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt');
         logger.info('Member told the contact said yes', { opportunityId: row.opportunityId });
@@ -1551,7 +1557,11 @@ ${off}: ${offLink}`,
   };
 }
 
-/** To the member, once the contact said yes: who, through whom, and the one place to go. */
+/**
+ * To the member, once the contact said yes, in the intro email's voice: who
+ * introduced them to whom, that the contact is interested, and the one thing
+ * to do. Not yet decided, a reply is the yes; already decided, the chat is open.
+ */
 function answeredEmail(row: AnsweredRow) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const contact = oneLine(row.contactName);
@@ -1560,21 +1570,31 @@ function answeredEmail(row: AnsweredRow) {
   const link = `${WEB_APP_URL}/u/${encodeURIComponent(row.contactId)}`;
   const url = escapeHtml(link);
   const hello = row.memberName.trim() ? `Hi ${firstName(row.memberName)},` : 'Hi,';
-  const next = row.memberSaidYes
-    ? { line: `You both said yes, so your chat with ${first} is open.`, cta: `Say hi to ${first}` }
-    : { line: `It's your call now: yes opens a chat with ${first}.`, cta: `See ${first} and decide` };
+  const meet = `${intro} introduced you to ${contact}, and ${first} is interested.`;
+  const agent = row.memberSaidYes
+    ? `I'm an agent on Index coordinating the introduction. You both said yes, so your chat with ${first} is open.`
+    : "I'm an agent on Index coordinating the introduction. If you're interested too, just reply and I'll take it from there.";
+  const cta = row.memberSaidYes ? `Say hi to ${first}` : `See ${first} and decide`;
+  const settings = `${WEB_APP_URL}/settings/notifications`;
+  const off = 'Unsubscribe from these updates';
   return {
-    subject: `${contact} said yes to meeting you`,
+    subject: `${contact} is interested in meeting you`,
     html: `<div style="font-family: Arial, sans-serif;">
   <p>${escapeHtml(hello)}</p>
-  <p><strong>${escapeHtml(contact)}</strong> said yes to ${escapeHtml(intro)}'s introduction. ${escapeHtml(next.line)}</p>
-  <p><a href="${url}">${escapeHtml(next.cta)}</a></p>
+  <p>${escapeHtml(meet)}</p>
+  <p>${escapeHtml(agent)}</p>
+  <p><a href="${url}">${escapeHtml(cta)}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;"><a href="${escapeHtml(settings)}" style="color: #666;">${off}</a></p>
 </div>`,
     text: `${hello}
 
-${contact} said yes to ${intro}'s introduction. ${next.line}
+${meet}
 
-${next.cta}: ${link}`,
+${agent}
+
+${cta}: ${link}
+
+${off}: ${settings}`,
   };
 }
 
