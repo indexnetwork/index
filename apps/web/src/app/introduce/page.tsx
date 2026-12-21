@@ -783,7 +783,7 @@ export default function IntroducePage() {
     };
     // Nothing under the title once your contacts are in, bar the offer to rank them by who you meet.
     const calendar = calendarLink("sv-open");
-    const sub = !ready ? <span>your contacts come first</span> : calendar ? <><span className="sp" />{calendar}</> : undefined;
+    const sub = ready && calendar ? <><span className="sp" />{calendar}</> : undefined;
     return (
       <>
       <PageView title={"Introduce"} sub={sub}>
@@ -882,7 +882,7 @@ export default function IntroducePage() {
     </div>
   );
 
-  const headStatus = !ready ? "your contacts come first" : `${waiting.length} pair${waiting.length === 1 ? "" : "s"} you could introduce`;
+  const headStatus = !ready ? undefined : `${waiting.length} pair${waiting.length === 1 ? "" : "s"} you could introduce`;
 
   if (plain) {
     return (
