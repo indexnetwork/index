@@ -4,6 +4,7 @@ import db from '../lib/drizzle/drizzle';
 import { applyOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import * as schema from '../schemas/database.schema';
 import type { IntroducerReportSetting, OpportunityProposalActor, OpportunityProposalStatus } from '../schemas/database.schema';
+import { allowsSeatSql } from '../lib/intent/allowed-seats';
 
 const { contacts, users, opportunityProposals, introducerExclusions } = schema;
 
@@ -288,9 +289,15 @@ export function oneStatement(text: string): string {
   return first.replace(/^["“”'‘’]+|["“”'‘’]+$/g, '').trim();
 }
 
+/**
+ * A live, public intent of a member in good standing. The desk introduces
+ * members to contacts not on Index, so the intent must accept both the
+ * introducer and the ghost seat (see allowed-seats).
+ */
 const LIVE_PUBLIC_INTENT = sql`
   i.archived_at is null and (i.status is null or i.status = 'active') and i.is_private = false
-  and i.embedding is not null and u.email_verified and u.deleted_at is null and u.shadowbanned_at is null`;
+  and i.embedding is not null and u.email_verified and u.deleted_at is null and u.shadowbanned_at is null
+  and ${allowsSeatSql(sql`i.allowed_seats`, 'introducer')} and ${allowsSeatSql(sql`i.allowed_seats`, 'ghost')}`;
 
 /** How far back an unscored intent may have been written or last changed and still be scored for introducers. */
 export const SCORE_WINDOW_DAYS = 7;

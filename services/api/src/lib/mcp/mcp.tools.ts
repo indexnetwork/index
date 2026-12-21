@@ -20,6 +20,7 @@ import { clientRequestedProgress, mcpProgress } from './mcp.progress';
 import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
 import { userEventTail, watchIntentDiscovery, type IntentWatchOutcome } from './mcp.watch';
 import type { McpPrincipal } from './mcp.types';
+import { SEATS } from '../intent/allowed-seats';
 
 const LINK_HINT = ' The result includes a markdown summary with links on person, intent, or opportunity names.';
 const DISCOVERY_RESULT_HINT = ' Discovery continues during the watch period. The result includes available updates about negotiations, opportunities, and waiting questions.';
@@ -130,11 +131,14 @@ function conciseIntent(intent: Awaited<ReturnType<typeof intentService.listInten
     waitingOpportunityCount: intent.waitingOpportunityCount,
     sourceType: intent.sourceType,
     sourceId: intent.sourceId,
+    allowedSeats: intent.allowedSeats ?? null,
   };
 }
 
 const SOURCE_FIELDS_HINT = ' Optional sourceType and sourceId are client-owned strings Index stores and returns unchanged, for mapping your own records (such as an inferred ambient intent) to this intent.';
 const sourceFieldSchema = z.string().max(1024).nullable().optional();
+const allowedSeatsSchema = z.array(z.enum(SEATS)).nullable().optional()
+  .describe("Which kinds of opportunity this intent may form: 'peer' (other members' agents match it directly), 'introducer' (someone introduces the owner to one of their contacts), 'ghost' (the other side is not on Index yet). Null or omitted means all of them, and you decide case by case. Set it when the owner wants to limit how this intent is matched, or when the ask clearly only fits some kinds; [] stops all matching for it.");
 
 /** Resolve conversation scope without granting intent operations to an identity seat. */
 async function resolveConversationScope(scope: string, principal: McpPrincipal) {
@@ -392,6 +396,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         networkIds: z.array(z.string().uuid()).optional(),
         visibility: z.enum(['networks_only', 'mutuals_only']).optional(),
         private: z.boolean().optional(),
+        allowedSeats: allowedSeatsSchema,
         sourceType: sourceFieldSchema,
         sourceId: sourceFieldSchema,
         watchSeconds: z.number().int().min(0).max(300).optional()
@@ -399,10 +404,10 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       }).strict(),
       annotations: hints('Create intent', false, false, false, false),
     },
-    ({ description, networkIds, visibility, private: isPrivate, sourceType = null, sourceId = null, watchSeconds }, ctx) => runTool('create_intent', principal, async () => {
+    ({ description, networkIds, visibility, private: isPrivate, allowedSeats, sourceType = null, sourceId = null, watchSeconds }, ctx) => runTool('create_intent', principal, async () => {
       if (isPrivate) {
         try {
-          const created = await intentService.create(principal.userId, description, networkIds ?? [], undefined, { sourceType, sourceId }, { isPrivate: true });
+          const created = await intentService.create(principal.userId, description, networkIds ?? [], undefined, { sourceType, sourceId }, { isPrivate: true, allowedSeats });
           const url = appLink('i', created.id);
           return mcpSuccess({ intentId: created.id, url, networkIds: created.networkIds, sourceType, sourceId }, `${mdLink(intentLabel(description), url)} — created`);
         } catch (error) {
@@ -442,7 +447,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           networkIds ?? [],
           prepared.preparationReceipt,
           { sourceType, sourceId },
-          { visibility, isPrivate },
+          { visibility, isPrivate, allowedSeats },
         );
         await step('Discovering counterparties...');
         // The intent exists now, so a watch failure must degrade to the plain created result.
@@ -505,23 +510,24 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'update_intent',
     {
-      description: 'Replace the description or source fields of one owned, non-archived intent. The previous description is not kept. Omitted fields stay; null clears a source field.' + SOURCE_FIELDS_HINT + LINK_HINT,
+      description: 'Replace the description, allowed seats, or source fields of one owned, non-archived intent. The previous description is not kept. Omitted fields stay; null clears a source field, or resets allowedSeats to all.' + SOURCE_FIELDS_HINT + LINK_HINT,
       inputSchema: z.object({
         intentId: z.string().trim().min(1),
         description: z.string().trim().min(1).max(65_536).optional(),
         private: z.literal(true).optional(),
+        allowedSeats: allowedSeatsSchema,
         sourceType: sourceFieldSchema,
         sourceId: sourceFieldSchema,
       }).strict(),
       annotations: hints('Update intent', false, true, false, true),
     },
-    ({ intentId, description, private: isPrivate, sourceType, sourceId }) => runTool('update_intent', principal, async () => {
-      if (description === undefined && isPrivate === undefined && sourceType === undefined && sourceId === undefined) {
-        return mcpError('invalid_input', 'description, private, sourceType, or sourceId is required.');
+    ({ intentId, description, private: isPrivate, allowedSeats, sourceType, sourceId }) => runTool('update_intent', principal, async () => {
+      if (description === undefined && isPrivate === undefined && allowedSeats === undefined && sourceType === undefined && sourceId === undefined) {
+        return mcpError('invalid_input', 'description, private, allowedSeats, sourceType, or sourceId is required.');
       }
       const resolved = await resolveIntent(intentId, principal);
       if ('error' in resolved) return resolved.error;
-      const outcome = await intentService.update(resolved.id, principal.userId, description, { sourceType, sourceId }, { isPrivate });
+      const outcome = await intentService.update(resolved.id, principal.userId, description, { sourceType, sourceId }, { isPrivate, allowedSeats });
       if (outcome.kind === 'not_found') return mcpError('intent_not_found', 'Intent not found.');
       if (outcome.kind === 'archived') return mcpError('intent_archived', 'Archived intents cannot be updated.');
       if (outcome.kind === 'rejected') return mcpError('intent_rejected', outcome.detail);

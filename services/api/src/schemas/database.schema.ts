@@ -654,6 +654,13 @@ export const intents = pgTable('intents', {
    * again after the text changes.
    */
   introPotential: integer('intro_potential'),
+  /**
+   * Which kinds of opportunity this intent may form: 'peer' (other members'
+   * agents match it directly), 'introducer' (someone introduces its owner to
+   * one of their contacts), 'ghost' (the other side is not on Index yet).
+   * Null means all of them, and the owner's agent decides case by case.
+   */
+  allowedSeats: text('allowed_seats').array(),
 }, (table) => [
   index('embeddingIndex').using('hnsw', table.embedding.op('vector_cosine_ops')),
 ]);

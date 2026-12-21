@@ -61,6 +61,8 @@ export interface CreateIntentInput {
   felicityClarity?: number | null;
   intentMode?: 'REFERENTIAL' | 'ATTRIBUTIVE' | null;
   speechActType?: 'COMMISSIVE' | 'DIRECTIVE' | null;
+  /** Kinds of opportunity the intent may form; null means all (see allowed-seats). */
+  allowedSeats?: string[] | null;
 }
 export interface UpdateIntentInput {
   payload?: string;
@@ -76,6 +78,8 @@ export interface UpdateIntentInput {
   felicityClarity?: number | null;
   intentMode?: 'REFERENTIAL' | 'ATTRIBUTIVE' | null;
   speechActType?: 'COMMISSIVE' | 'DIRECTIVE' | null;
+  /** Kinds of opportunity the intent may form; null means all (see allowed-seats). */
+  allowedSeats?: string[] | null;
   /** Final row-lock compare-and-set guard for recovery-answer updates only. */
   expectedIntentFingerprint?: string;
   /** Expected owner paired with the recovery-answer fingerprint guard. */
@@ -107,6 +111,8 @@ export interface IntentListRow {
   archivedAt: Date | null;
   sourceType: string | null;
   sourceId: string | null;
+  /** Kinds of opportunity the intent may form; null means all (see allowed-seats). */
+  allowedSeats: string[] | null;
   /**
    * Networks this intent is currently registered to. Empty when the owner
    * shared it nowhere, which lets the UI surface orphaned intents instead of

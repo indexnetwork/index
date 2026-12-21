@@ -7,17 +7,21 @@ import { IntentPreparationReceiptError } from '../lib/intent/intent.preparation'
 import { CREATE_OPPORTUNITIES_LIMIT, DISCOVER_LIMIT_MAX, IntentCreateRejectedError, IntentNetworkMembershipError, IntentPreparationFailedError, intentService } from '../services/intent.service';
 import { opportunityService } from '../services/opportunity.service';
 import { parseListOpportunitiesQuery } from '../services/opportunity.list-query';
+import { SEATS } from '../lib/intent/allowed-seats';
 
 const logger = log.controller.from('intent');
 
 const SourceFieldSchema = z.string().max(1024).nullable().optional();
 const VisibilitySchema = z.enum(['networks_only', 'mutuals_only']);
+/** Kinds of opportunity the intent may form; null (or omitted on create) means all, and the agent decides. */
+const AllowedSeatsSchema = z.array(z.enum(SEATS)).nullable().optional();
 const CreateSchema = z.object({
   description: z.string().max(65_536).refine((text) => text.trim().length > 0, 'description is required'),
   preparationReceipt: z.string().min(1).max(65_536).optional(),
   networkIds: z.array(z.string().uuid('networkIds must be UUIDs')).default([]),
   visibility: VisibilitySchema.optional(),
   private: z.boolean().optional(),
+  allowedSeats: AllowedSeatsSchema,
   sourceType: SourceFieldSchema,
   sourceId: SourceFieldSchema,
 }).strict();
@@ -35,11 +39,12 @@ const StatusSchema = z.object({
 const UpdateSchema = z.object({
   description: z.string().trim().min(1, 'description is required').max(65_536).optional(),
   private: z.literal(true).optional(),
+  allowedSeats: AllowedSeatsSchema,
   sourceType: SourceFieldSchema,
   sourceId: SourceFieldSchema,
 }).strict().refine(
-  (body) => body.description !== undefined || body.private !== undefined || body.sourceType !== undefined || body.sourceId !== undefined,
-  'description, private, sourceType, or sourceId is required',
+  (body) => body.description !== undefined || body.private !== undefined || body.allowedSeats !== undefined || body.sourceType !== undefined || body.sourceId !== undefined,
+  'description, private, allowedSeats, sourceType, or sourceId is required',
 );
 const LinkSchema = z.object({
   networkId: z.string().uuid('networkId must be a UUID'),
@@ -160,10 +165,10 @@ export class IntentController {
         { status: 400 },
       );
     }
-    const { description, networkIds, preparationReceipt, visibility, private: isPrivate, sourceType = null, sourceId = null } = parsed.data;
+    const { description, networkIds, preparationReceipt, visibility, private: isPrivate, allowedSeats, sourceType = null, sourceId = null } = parsed.data;
 
     try {
-      const created = await intentService.create(user.id, description, networkIds, preparationReceipt, { sourceType, sourceId }, { visibility, isPrivate });
+      const created = await intentService.create(user.id, description, networkIds, preparationReceipt, { sourceType, sourceId }, { visibility, isPrivate, allowedSeats });
       return Response.json({ intentId: created.id, networkIds: created.networkIds, sourceType, sourceId });
     } catch (err) {
       if (err instanceof IntentPreparationReceiptError) {
@@ -506,8 +511,8 @@ export class IntentController {
       return Response.json({ error: resolved.error }, { status: resolved.status });
     }
 
-    const { description, private: isPrivate, sourceType, sourceId } = parsed.data;
-    const result = await intentService.update(resolved.id, user.id, description, { sourceType, sourceId }, { isPrivate });
+    const { description, private: isPrivate, allowedSeats, sourceType, sourceId } = parsed.data;
+    const result = await intentService.update(resolved.id, user.id, description, { sourceType, sourceId }, { isPrivate, allowedSeats });
     if (result.kind === 'not_found') {
       return Response.json({ error: 'Intent not found' }, { status: 404 });
     }
@@ -524,6 +529,7 @@ export class IntentController {
       description: intent?.payload ?? description,
       sourceType: intent?.sourceType ?? null,
       sourceId: intent?.sourceId ?? null,
+      allowedSeats: intent?.allowedSeats ?? null,
     });
   }
 

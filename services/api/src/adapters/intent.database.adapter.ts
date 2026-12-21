@@ -113,6 +113,7 @@ export class IntentDatabaseAdapter {
           felicityClarity: data.felicityClarity,
           intentMode: data.intentMode,
           speechActType: data.speechActType,
+          allowedSeats: data.allowedSeats,
         })
         .returning({
           id: schema.intents.id,
@@ -169,6 +170,7 @@ export class IntentDatabaseAdapter {
       if (data.felicityClarity !== undefined) updateData.felicityClarity = data.felicityClarity;
       if (data.intentMode !== undefined) updateData.intentMode = data.intentMode;
       if (data.speechActType !== undefined) updateData.speechActType = data.speechActType;
+      if (data.allowedSeats !== undefined) updateData.allowedSeats = data.allowedSeats;
 
       const result = await db.transaction(async (tx) => {
         const [before] = await tx.select({
@@ -548,6 +550,7 @@ export class IntentDatabaseAdapter {
         archivedAt: schema.intents.archivedAt,
         sourceType: schema.intents.sourceType,
         sourceId: schema.intents.sourceId,
+        allowedSeats: schema.intents.allowedSeats,
         firstDiscoverySucceededAt: schema.intents.firstDiscoverySucceededAt,
       })
         .from(schema.intents)
@@ -776,6 +779,7 @@ export class IntentDatabaseAdapter {
       archivedAt: schema.intents.archivedAt,
       sourceType: schema.intents.sourceType,
       sourceId: schema.intents.sourceId,
+      allowedSeats: schema.intents.allowedSeats,
       firstDiscoverySucceededAt: schema.intents.firstDiscoverySucceededAt,
     })
       .from(schema.intents)
