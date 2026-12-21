@@ -56,6 +56,14 @@ export interface HelpRow {
   candidates: HelpCandidate[];
 }
 
+/**
+ * What introducing someone already on Index came to. `opened`: both agents
+ * are woken. `joined`: they already had an opportunity, now shown to both as
+ * introduced by you. `connected`: already connected. `taken`: someone else
+ * introduced them first.
+ */
+export type MemberIntroOutcome = 'opened' | 'joined' | 'connected' | 'taken';
+
 /** Someone you can pick on Introduce: a member of your networks (id = user id) or one of your contacts (id = contact id). */
 export interface PickablePerson {
   kind: 'member' | 'contact';
@@ -174,8 +182,11 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   deleteContacts: () => api.delete<{ deleted: number }>('/introducer/contacts'),
   /** People you can help, for Home: intents a warm introduction would help, by how well your contacts fit. */
   help: () => api.get<{ people: HelpRow[] }>('/introducer/help').then((r) => r.people),
-  /** Your contacts by name, to suggest one yourself for someone you can help. */
-  helpContacts: (q: string) => api.get<{ people: PickablePerson[] }>(`/introducer/help/contacts?${new URLSearchParams({ q })}`).then((r) => r.people),
+  /** Who you can suggest yourself for someone you can help, by name: your contacts, and people on Index who share a network with that intent. */
+  helpContacts: (q: string, intentId?: string) => api.get<{ people: PickablePerson[] }>(`/introducer/help/contacts?${new URLSearchParams(intentId ? { q, intentId } : { q })}`).then((r) => r.people),
+  /** "Someone else in mind", for someone already on Index: introduce them to that intent's owner with your note. */
+  introduceMember: (intentId: string, userId: string, context: string) =>
+    api.post<{ ok: true; outcome: MemberIntroOutcome; dryRun?: boolean }>(`/introducer/help/${encodeURIComponent(intentId)}/introduce`, { userId, context }),
   /** "Someone else in mind": pair one of your contacts with that intent; it shows at once, with an empty intro to write. */
   suggest: (intentId: string, contactId: string) => api.post<{ ok: true }>(`/introducer/help/${encodeURIComponent(intentId)}/suggest`, { contactId }),
 });

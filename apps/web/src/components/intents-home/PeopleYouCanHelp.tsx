@@ -78,6 +78,12 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
     setRows(await service.help());
   };
 
+  // "Someone else in mind", already on Index: no pair to keep, the intro goes out with your note.
+  const introduceMember = async (row: HelpRow, member: PickablePerson, context: string) => {
+    const sent = await service.introduceMember(row.intentId, member.id, context);
+    return sent.dryRun ? "test" as const : sent.outcome;
+  };
+
   // "Never suggest": the person leaves entirely, or that contact leaves every row.
   const never = (row: HelpRow, candidate: HelpCandidate, side: NeverWho) => {
     const before = rows;
@@ -182,7 +188,12 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
                     </div>
                   );
                 })}
-                <SuggestContact forName={first(row.member.name)} search={service.helpContacts} onPick={(contact) => suggest(row, contact)} />
+                <SuggestContact
+                  forName={first(row.member.name)}
+                  search={(q) => service.helpContacts(q, row.intentId)}
+                  onPick={(contact) => suggest(row, contact)}
+                  onIntroduce={(member, context) => introduceMember(row, member, context)}
+                />
               </div>
             )}
           </div>

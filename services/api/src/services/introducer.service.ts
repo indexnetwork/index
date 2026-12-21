@@ -19,7 +19,7 @@ import { publishUserEvent, type UserEvent } from '../lib/user-events';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
-import { introducerDatabaseAdapter, TOP_CONTACTS, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, CANT_INTRODUCE, INTRO_POTENTIAL_MIN } from '../adapters/introducer.database.adapter';
+import { introducerDatabaseAdapter, TOP_CONTACTS, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, type MemberIntroRow, CANT_INTRODUCE, INTRO_POTENTIAL_MIN } from '../adapters/introducer.database.adapter';
 
 const logger = log.service.from('IntroducerService');
 
@@ -75,6 +75,8 @@ const GENERATE_PER_INTENT = 3;
 const GENERATE_MAX = 8;
 const EMBED_BATCH = 64;
 const INTRODUCER_REASONING = 'Opened by a third party who knows the second person; that person is not on Index.';
+/** The same, for two people who are both on Index. */
+const MEMBER_INTRODUCER_REASONING = 'Opened by a third party who knows both people.';
 const WEB_APP_URL = process.env.WEB_APP_URL ?? 'https://index.network';
 
 let screenModel: Model | null = null;
@@ -211,6 +213,17 @@ type SeatOutcome =
   | { kind: 'seated'; userId: string }
   | { kind: 'on_index' | 'opted_out' | 'not_found' }
   | { kind: 'unavailable'; attempts: number };
+
+/**
+ * Introducing a member you picked yourself. `opened`: a new introduction, the
+ * agents are woken. `joined`: they already had an opportunity, now shown to
+ * both as introduced by you. `connected`: they are already connected, nothing
+ * changes. `taken`: someone else introduced them already. `ended`: you
+ * introduced them before and it is over.
+ */
+export type MemberIntroOutcome =
+  | { kind: 'opened' | 'joined'; opportunityId: string }
+  | { kind: 'connected' | 'taken' | 'ended' | 'not_found' | 'not_opened' };
 
 export type WakeOutcome = { kind: 'ok' } | { kind: 'not_found' } | { kind: 'busy' } | { kind: 'gone' };
 
@@ -621,6 +634,7 @@ export class IntroducerService {
       // Research makes slow paid calls: it runs on its own, never holding up matching or outreach.
       void this.researchStep().catch((error) => logger.warn('Contact research step failed', { error: String(error) }));
       await this.outreach();
+      await this.memberIntros();
       await this.answered();
       await this.ghostInvites();
     } finally {
@@ -1015,13 +1029,67 @@ export class IntroducerService {
       .map(({ best: _best, ...group }) => group);
   }
 
-  /** Your contacts by name, to suggest one yourself for someone you can help. */
-  async helpContacts(userId: string, q: string): Promise<PickablePerson[]> {
-    const { contacts } = await this.adapter.pickablePeople(userId, q.trim(), PICK_LIMIT);
-    return contacts.map((c): PickablePerson => ({
-      kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar,
-      line: c.headline || [c.title, c.organization].filter(Boolean).join(', ') || null,
-    }));
+  /**
+   * Who you can suggest yourself for someone you can help, by name: your
+   * contacts, and with an intent given, people already on Index who share a
+   * network with it.
+   */
+  async helpContacts(userId: string, q: string, intentId?: string): Promise<PickablePerson[]> {
+    const term = q.trim();
+    const [{ contacts }, members] = await Promise.all([
+      this.adapter.pickablePeople(userId, term, PICK_LIMIT),
+      intentId && term ? this.adapter.pickableMembersFor(userId, intentId, term, PICK_LIMIT) : [],
+    ]);
+    return [
+      ...members.map((m): PickablePerson => ({ kind: 'member', id: m.userId, name: m.name, avatar: m.avatar, line: m.headline })),
+      ...contacts.map((c): PickablePerson => ({
+        kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar,
+        line: c.headline || [c.title, c.organization].filter(Boolean).join(', ') || null,
+      })),
+    ];
+  }
+
+  /**
+   * "Someone else in mind", for a person already on Index: introduce them to
+   * the intent's owner with your note. If the two already have an opportunity
+   * nobody introduced, it becomes yours: both see "you introduced them" on
+   * it. Otherwise a new one opens and both agents are woken. Either way both
+   * people are emailed your note once the agents agree.
+   */
+  async introduceMember(userId: string, intentId: string, memberUserId: string, context: string): Promise<MemberIntroOutcome> {
+    const target = await this.adapter.memberIntroTarget(userId, intentId, memberUserId);
+    if (!target) return { kind: 'not_found' };
+    const existing = await this.adapter.liveOpportunityBetween(target.ownerUserId, memberUserId, intentId);
+    if (existing) {
+      if (existing.introducerUserId === userId) return { kind: 'joined', opportunityId: existing.id };
+      if (existing.introducerUserId) return { kind: 'taken' };
+      if (existing.status === 'accepted') return { kind: 'connected' };
+      if (!await this.adapter.joinAsIntroducer(existing.id, userId, context)) return { kind: 'taken' };
+      logger.info('Introducer joined an existing opportunity', { userId, opportunityId: existing.id });
+      return { kind: 'joined', opportunityId: existing.id };
+    }
+    const pairKey = identityPairKeyOf(target.networkId, intentId, memberUserId);
+    await negotiationDatabaseAdapter.openCounterparties([{
+      pairKey,
+      networkId: target.networkId,
+      intentA: intentId,
+      intentB: null,
+      userA: target.ownerUserId,
+      userB: memberUserId,
+      score: 100,
+      reasoning: MEMBER_INTRODUCER_REASONING,
+      evidence: [],
+      detection: { source: 'introducer', createdBy: userId },
+      introducer: { userId, context },
+    }], decideNegotiationOpening);
+    const opened = await negotiationDatabaseAdapter.findByPairKey(pairKey);
+    if (!opened) return { kind: 'not_opened' };
+    // The pair's record outlives its talks: one from an earlier introduction that is over is not a new one.
+    const record = await this.adapter.reportTarget(opened.opportunityId);
+    if (!record || record.status === 'rejected' || record.status === 'expired') return { kind: 'ended' };
+    await this.adapter.flagMemberIntro(opened.opportunityId, userId);
+    logger.info('Member introduced', { userId, opportunityId: opened.opportunityId });
+    return { kind: 'opened', opportunityId: opened.opportunityId };
   }
 
   /**
@@ -1233,6 +1301,30 @@ export class IntroducerService {
         logger.info('Introduced contact emailed', { opportunityId: row.opportunityId });
       } catch (error) {
         logger.error('Introduction email failed', { opportunityId: row.opportunityId, error: String(error) });
+      }
+    }
+  }
+
+  /**
+   * Two members introduced from "someone else…": once the agents agree, each
+   * is emailed the introducer's note, once. Someone who turned these emails
+   * off is counted as told.
+   */
+  private async memberIntros(): Promise<void> {
+    for (const row of await this.adapter.memberIntrosDue(20)) {
+      try {
+        if (row.wantsEmail) {
+          const result = await executeSendEmail({
+            to: row.email, ...memberIntroEmail(row), userId: row.userId,
+            // A reply goes to their own agent on Index, which takes it from there.
+            replyTo: replyAddress(row.userId) ?? undefined,
+          }) as { skipped?: boolean };
+          if (result.skipped) continue;
+        }
+        await this.adapter.markMemberIntroEmailed(row.opportunityId, row.userId);
+        logger.info('Introduced member emailed', { opportunityId: row.opportunityId, sent: row.wantsEmail });
+      } catch (error) {
+        logger.error('Member introduction email failed', { opportunityId: row.opportunityId, error: String(error) });
       }
     }
   }
@@ -1576,6 +1668,49 @@ ${agent}
 ${cta}: ${link}
 
 ${off}: ${offLink}`,
+  };
+}
+
+/**
+ * To each of two members someone introduced, once their agents agreed: who
+ * thinks they should meet whom, the introducer's note signed with their name,
+ * and that replying is all it takes. The reply goes to their own agent.
+ */
+export function memberIntroEmail(row: Pick<MemberIntroRow, 'name' | 'otherId' | 'otherName' | 'introducerName' | 'context' | 'otherSaidYes'>) {
+  const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
+  const intro = oneLine(row.introducerName);
+  const other = oneLine(row.otherName);
+  const first = firstName(other);
+  const hello = row.name.trim() ? `Hi ${firstName(row.name)},` : 'Hi,';
+  const link = `${WEB_APP_URL}/u/${encodeURIComponent(row.otherId)}`;
+  const url = escapeHtml(link);
+  // "is interested" only when the other person said yes by send time.
+  const meet = `${intro} thinks you should meet ${other}${row.otherSaidYes ? `, and ${first} is interested` : ''}.`;
+  const agent = "I'm an agent on Index coordinating the introduction. If you're interested too, just reply and I'll take it from there.";
+  const cta = `See ${first} and decide`;
+  const settings = `${WEB_APP_URL}/settings/notifications`;
+  const off = 'Unsubscribe from these updates';
+  const noteHtml = row.context ? `<p style="margin: 16px 0 4px;">\u201c${escapeHtml(row.context)}\u201d</p>
+  <p style="margin: 0 0 16px;">\u2014 ${escapeHtml(intro)}</p>` : '';
+  return {
+    subject: `${intro} introduced you to ${other}`,
+    html: `<div style="font-family: Arial, sans-serif;">
+  <p>${escapeHtml(hello)}</p>
+  <p>${escapeHtml(meet)}</p>
+  ${noteHtml}
+  <p>${escapeHtml(agent)}</p>
+  <p><a href="${url}">${escapeHtml(cta)}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;"><a href="${escapeHtml(settings)}" style="color: #666;">${off}</a></p>
+</div>`,
+    text: `${hello}
+
+${meet}
+${row.context ? `\n\u201c${row.context}\u201d\n\n\u2014 ${intro}\n` : ''}
+${agent}
+
+${cta}: ${link}
+
+${off}: ${settings}`,
   };
 }
 
