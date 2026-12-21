@@ -4,6 +4,7 @@ import { generateText, jsonSchema, Output } from 'ai';
 
 import { auth } from '../lib/betterauth/auth.instance';
 import { executeSendEmail } from '../lib/email/transport.helper';
+import { replyAddress } from '../lib/email/reply-address';
 import { introductionsOffLink } from '../lib/app-link';
 import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
@@ -1231,6 +1232,8 @@ export class IntroducerService {
         const off = introductionsOffLink(row.email);
         const result = await executeSendEmail({
           to: row.email, ...introEmail(row, off), userId: row.seatUserId,
+          // A reply goes to the contact's own agent on Index, which takes it from there.
+          replyTo: replyAddress(row.seatUserId) ?? undefined,
           headers: { 'List-Unsubscribe': `<${off}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
         }) as { skipped?: boolean };
         if (result.skipped) continue;
@@ -1505,59 +1508,46 @@ function profileLinks(urls: string[]): { label: string; value: string }[] {
   return rows;
 }
 
-/** The ghost agent's own name on its email, the way the personal agent signs as "Your agent". */
-const GHOST_AGENT_FROM = 'Your agent on Index <updates@agent.index.network>';
-
 /**
- * The first email the contact gets, once the agents agreed. Their ghost agent
- * writes it, in the personal agent's voice: who it is, who introduced them to
- * whom, what the introducer wrote, and the one thing to do.
+ * The first email the contact gets, once the agents agreed: who thinks they
+ * should meet whom, the introducer's note signed with their name, and that
+ * replying is all it takes. The reply goes to the contact's agent on Index.
  */
 function introEmail(row: { introducerName: string; memberId: string; memberName: string; memberIntent: string; context: string; seatName: string | null; memberSaidYes: boolean }, offLink: string) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 120);
   const intro = oneLine(row.introducerName);
   const member = oneLine(row.memberName);
-  const introFirst = firstName(intro);
-  const memberFirst = firstName(member);
   // The seat's own name, from research or their email; never the introducer's label for them.
   const hello = row.seatName?.trim() ? `Hi ${firstName(row.seatName)},` : 'Hi,';
   // Sign-in that lands on the member, not the marketing page; the page names them.
   const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
   const url = escapeHtml(link);
-  const work = row.memberIntent.trim() ? clip(row.memberIntent, 300) : '';
-  const who = `I'm your agent on index.network. ${intro} introduced you to ${member}, so Index set me up to speak for you until you're here yourself.`;
-  // "said yes" only when it is true at send time.
-  const agreed = `I talked it over with ${memberFirst}'s agent and we both think it's worth your time${row.memberSaidYes ? `. ${memberFirst} already said yes` : ''}. Nothing happens unless you say yes too.`;
-  const cta = 'Sign in with this email to see it and decide';
-  const why = `I work from a short profile Index wrote of you from public web pages when ${introFirst} introduced you. Not interested?`;
-  const gone = 'Index deletes that profile and me with it, and no one can introduce you through Index again.';
-  const contextHtml = row.context ? `<p>${escapeHtml(introFirst)} wrote:</p>
-  <blockquote style="margin: 12px 0; padding-left: 12px; border-left: 3px solid #ddd;">${escapeHtml(row.context)}</blockquote>` : '';
+  // "is interested" only when the member said yes by send time.
+  const meet = `${intro} thinks you should meet ${member}${row.memberSaidYes ? `, and ${firstName(member)} is interested` : ''}.`;
+  const agent = "I'm an agent on Index coordinating the introduction. If you're interested too, just reply and I'll take it from there.";
+  const cta = 'Sign in with this email to see it and reply';
+  const off = 'Unsubscribe from these updates';
+  const noteHtml = row.context ? `<p style="margin: 16px 0 4px;">\u201c${escapeHtml(row.context)}\u201d</p>
+  <p style="margin: 0 0 16px;">\u2014 ${escapeHtml(intro)}</p>` : '';
   return {
-    from: GHOST_AGENT_FROM,
     subject: `${intro} introduced you to ${member}`,
-    html: `<div style="font-family: 'SF Mono', Menlo, Consolas, 'Courier New', monospace; font-size: 13px; line-height: 1.7; color: #111; max-width: 560px;">
+    html: `<div style="font-family: Arial, sans-serif;">
   <p>${escapeHtml(hello)}</p>
-  <p>${escapeHtml(who)}</p>
-  ${contextHtml}
-  ${work ? `<p>${escapeHtml(memberFirst)} is working on: ${escapeHtml(work)}</p>` : ''}
-  <p>${escapeHtml(agreed)}</p>
-  <p><a href="${url}" style="color: #111;">${cta}</a></p>
-  <p>Your agent</p>
-  <p style="color: #999; font-size: 11px; margin-top: 28px;">${escapeHtml(why)} <a href="${escapeHtml(offLink)}" style="color: #999;">Remove me</a>. ${gone}</p>
+  <p>${escapeHtml(meet)}</p>
+  ${noteHtml}
+  <p>${escapeHtml(agent)}</p>
+  <p><a href="${url}">${cta}</a></p>
+  <p style="color: #666; font-size: 12px; margin-top: 24px;"><a href="${escapeHtml(offLink)}" style="color: #666;">${off}</a></p>
 </div>`,
     text: `${hello}
 
-${who}
-${row.context ? `\n${introFirst} wrote:\n"${row.context}"\n` : ''}${work ? `\n${memberFirst} is working on: ${work}\n` : ''}
-${agreed}
+${meet}
+${row.context ? `\n\u201c${row.context}\u201d\n\n\u2014 ${intro}\n` : ''}
+${agent}
 
 ${cta}: ${link}
 
-Your agent
-
-${why} Remove me: ${offLink}
-${gone}`,
+${off}: ${offLink}`,
   };
 }
 
