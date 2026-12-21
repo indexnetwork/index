@@ -5,7 +5,6 @@ import { Link, useNavigate } from "react-router";
 import UserAvatar from "@/components/UserAvatar";
 import { ListHead } from "@/components/intents-home/SplitView";
 import { useUndo } from "@/components/intents-home/undo";
-import NeverMenu, { type NeverWho } from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useContactsImport } from "@/hooks/useContactsImport";
@@ -42,6 +41,16 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
     title: `open ${name}`,
     onClick: (event: MouseEvent) => { event.stopPropagation(); navigate(to); },
     onKeyDown: (event: KeyboardEvent) => { if (event.key === "Enter") { event.stopPropagation(); event.preventDefault(); navigate(to); } },
+  });
+
+  // "skip" beside the name: the line is a button, so this is a span that acts as one.
+  const act = (label: string, run: () => void) => ({
+    role: "button" as const,
+    tabIndex: 0,
+    className: "sv-link",
+    "aria-label": label,
+    onClick: (event: MouseEvent) => { event.stopPropagation(); run(); },
+    onKeyDown: (event: KeyboardEvent) => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); event.preventDefault(); run(); } },
   });
 
   const patch = useCallback((intentId: string, change: (row: HelpRow) => HelpRow | null) => {
@@ -84,23 +93,20 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
     return sent.dryRun ? "test" as const : sent.outcome;
   };
 
-  // "Never suggest": the person leaves entirely, or that contact leaves every row.
-  const never = (row: HelpRow, candidate: HelpCandidate, side: NeverWho) => {
+  // "Skip" beside a person's name: they leave the list with every pair waiting for them; new pairs
+  // can bring them back. The message that follows can make it for good.
+  const skipPerson = (row: HelpRow) => {
     const before = rows;
     const memberId = row.member.userId;
-    const contactId = candidate.contact.id;
-    setRows((current) => current && (side === "member"
-      ? current.filter((r) => r.member.userId !== memberId)
-      : current.flatMap((r) => {
-        const candidates = r.candidates.filter((c) => c.contact.id !== contactId);
-        return candidates.length ? [{ ...r, candidates }] : [];
-      })));
-    if (side === "member") setOpenId(null);
+    setRows((current) => current && current.filter((r) => r.member.userId !== memberId));
+    if (openId === row.intentId) setOpenId(null);
     const back = () => setRows(before);
-    later(`won't suggest ${side === "member" ? row.member.name : candidate.contact.name} again`, () => {
-      (side === "member" ? service.setMemberExcluded(memberId, true) : service.setExcluded(contactId, true))
-        .catch(() => { showError("couldn't save that."); back(); });
-    }, back);
+    later(`skipped ${row.member.name}`, () => {
+      service.dismissHelp(row.intentId).catch(() => { showError("couldn't save that."); back(); });
+    }, back, {
+      label: `never suggest ${first(row.member.name)}`,
+      go: () => { service.setMemberExcluded(memberId, true).catch(() => showError("couldn't save that.")); },
+    });
   };
 
   const notThem = (row: HelpRow, candidate: HelpCandidate) => {
@@ -118,7 +124,18 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
     });
     later(`won't suggest ${first(candidate.contact.name)} for ${first(row.member.name)}`, () => {
       service.skip(candidate.proposalId).catch(() => { showError("couldn't save that."); back(); });
-    }, back);
+    }, back, {
+      // For good, and for everyone: the contact leaves every row.
+      label: `never suggest ${first(candidate.contact.name)}`,
+      go: () => {
+        const contactId = candidate.contact.id;
+        setRows((current) => current && current.flatMap((r) => {
+          const candidates = r.candidates.filter((c) => c.contact.id !== contactId);
+          return candidates.length ? [{ ...r, candidates }] : [];
+        }));
+        service.setExcluded(contactId, true).catch(() => showError("couldn't save that."));
+      },
+    });
   };
 
   return (
@@ -137,7 +154,13 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
               <span {...profileLink(`/u/${row.member.userId}`, row.member.name)}>
                 <UserAvatar id={row.member.userId} name={row.member.name} avatar={row.member.avatar} size={26} />
               </span>
-              <span className="sv-hp-t"><b {...(open ? profileLink(`/u/${row.member.userId}`, row.member.name) : {})}>{row.member.name}</b>{open ? row.intentFull || row.intentText : row.intentText}</span>
+              <span className="sv-hp-t">
+                <span className="sv-hp-nm">
+                  <b {...(open ? profileLink(`/u/${row.member.userId}`, row.member.name) : {})}>{row.member.name}</b>
+                  {open && <span className="sv-hp-ps"> · <span {...act(`skip ${row.member.name}`, () => skipPerson(row))}>skip</span></span>}
+                </span>
+                {open ? row.intentFull || row.intentText : row.intentText}
+              </span>
               <span className="sv-hp-chev" aria-hidden="true">›</span>
             </button>
             {open && (
@@ -182,7 +205,6 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
                         <span className="sv-actions sv-hp-act">
                           <button type="button" className="sv-btn sm" onClick={() => setWriting({ proposalId: candidate.proposalId, text: candidate.draft })}>introduce</button>
                           <button type="button" className="sv-link sv-hp-skip" onClick={() => notThem(row, candidate)}>skip</button>
-                          <NeverMenu memberName={row.member.name} contactName={name} onNever={(side) => never(row, candidate, side)} />
                         </span>
                       )}
                     </div>

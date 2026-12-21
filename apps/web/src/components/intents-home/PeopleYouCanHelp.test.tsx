@@ -129,11 +129,11 @@ describe("you can help", () => {
     const skip = vi.fn().mockResolvedValue({ ok: true });
     render(<Section service={{ skip }} />);
     fireEvent.click(screen.getByText("Seren Sandikci"));
-    fireEvent.click(screen.getAllByText("skip")[0]);
+    fireEvent.click(document.querySelector(".sv-hp-skip")!);
     expect(skip).toHaveBeenCalledWith("a-0");
     expect(screen.getByText("Seren Sandikci")).toBeTruthy();
     fireEvent.click(screen.getByText("Lena Ortiz"));
-    fireEvent.click(screen.getAllByText("skip")[0]);
+    fireEvent.click(document.querySelector(".sv-hp-skip")!);
     expect(screen.queryByText("Lena Ortiz")).toBeNull();
   });
 
@@ -149,6 +149,20 @@ describe("you can help", () => {
     await waitFor(() => expect(suggest).toHaveBeenCalledWith("a", "c-nora"));
     expect(await screen.findByText("Nora Vale invests at seed")).toBeTruthy();
     expect(helpContacts).toHaveBeenCalledWith("nora", "a");
+  });
+
+  it("skips a person from beside their name, once their row is open", async () => {
+    const dismissHelp = vi.fn().mockResolvedValue({ ok: true });
+    const setMemberExcluded = vi.fn().mockResolvedValue({ ok: true });
+    render(<Section service={{ dismissHelp, setMemberExcluded }} />);
+    // A closed row carries no skip.
+    expect(screen.queryByLabelText("skip Ashish Rao")).toBeNull();
+    fireEvent.click(screen.getByText("Ashish Rao"));
+    fireEvent.click(screen.getByLabelText("skip Ashish Rao"));
+    await waitFor(() => expect(dismissHelp).toHaveBeenCalledWith("b"));
+    expect(screen.queryByText("Ashish Rao")).toBeNull();
+    expect(screen.queryByText("Priya Nair")).toBeNull();
+    expect(setMemberExcluded).not.toHaveBeenCalled();
   });
 
   it("introduces someone already on Index with your own note", async () => {
