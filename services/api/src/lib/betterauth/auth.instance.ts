@@ -1,11 +1,13 @@
 import { AuthDatabaseAdapter } from '../../adapters/auth.adapter';
 import { getRedisClient } from '../../adapters/cache.adapter';
 import { ChatDatabaseAdapter } from '../../adapters/chat.database.adapter';
+import { UserDatabaseAdapter } from '../../adapters/user.database.adapter';
 import { agentVillageService } from '../../services/agent-village.service';
 import { getTrustedOrigins } from '../cors';
 import { sendVerificationEmail } from '../email/verification.handler';
 import { sendMagicLinkEmail } from '../email/magic-link.handler';
 import { isRedisConfigured } from '../redis-env';
+import { log } from '../log';
 
 import { createAuth, type AuthSecondaryStorage } from './betterauth';
 
@@ -41,6 +43,8 @@ const secondaryStorage: AuthSecondaryStorage | undefined = isRedisConfigured()
 const edgeCityNetworkId = process.env.EDGE_CITY_NETWORK_ID;
 const bonfiresNetworkId = process.env.BONFIRES_NETWORK_ID?.trim();
 const networkDb = new ChatDatabaseAdapter();
+const userDb = new UserDatabaseAdapter();
+const logger = log.lib.from('auth.instance');
 
 export const auth = createAuth({
   authDb,
@@ -60,5 +64,15 @@ export const auth = createAuth({
     : undefined,
   onAgentVillageSignIn: async (userId, collectiveIds) => {
     await agentVillageService.onSignIn(userId, collectiveIds);
+  },
+  // A ghost signing in gets the notifications a new sign-up has.
+  onVerifiedUserUpdated: async (userId) => {
+    try {
+      if (await userDb.restoreClaimedNotificationDefaults(userId)) {
+        logger.info('Claimed profile: notification defaults restored', { userId });
+      }
+    } catch (error) {
+      logger.warn('Restoring notification defaults failed', { userId, error: String(error) });
+    }
   },
 });
