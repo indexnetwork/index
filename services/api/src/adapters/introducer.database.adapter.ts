@@ -1152,7 +1152,8 @@ export class IntroducerDatabaseAdapter {
   /**
    * Put a pair the introducer chose themselves straight on their desk: no
    * lookup and no judge, since they know both people. A pair that was
-   * skipped, settled or still being checked comes back as theirs; one
+   * skipped, settled, still being checked, or proposed by the matcher but
+   * never shown (unjudged, or outside the pool) comes back as theirs; one
    * already opened is left alone.
    */
   async suggestPair(row: {
@@ -1168,7 +1169,7 @@ export class IntroducerDatabaseAdapter {
           metadata = case when metadata ? 'judgment' then metadata
                           else metadata || '{"judgment": {"by": "introducer"}}'::jsonb end
       where introducer_user_id = ${row.introducerUserId} and intent_id = ${row.intentId} and contact_id = ${row.contactId}
-        and status in ('checking', 'skipped', 'unmatched', 'failed')
+        and status in ('proposed', 'checking', 'skipped', 'unmatched', 'failed')
     `);
   }
 
