@@ -55,6 +55,8 @@ const VALUE_FLOOR = 50;
 /** The desk, on Home and on Introduce alike: how many people, and how many contacts each keeps. */
 const HELP_SIZE = 30;
 const HELP_CANDIDATES = 5;
+/** People on the desk one contact may be suggested for at once; the rest wait until those are woken or skipped. */
+const HELP_PER_CONTACT = 3;
 /** How many contacts each person on the desk should have, when that many fit. */
 const HELP_TARGET = 3;
 /** Topping a person up: how far down the introducer's contacts to look, and how many to try per person. */
@@ -608,6 +610,8 @@ export class IntroducerService {
     this.sweeping = true;
     try {
       await this.embedContacts(500);
+      const retired = await this.adapter.retireStaleChecking(FAILURES.not_visible);
+      if (retired) logger.info('Retired checking pairs nothing can work on', { retired });
       await this.scoreIntents(SCORE_BATCH);
       const fresh = await this.adapter.publicIntentsSince(this.sweepCursor, 100);
       for (const intent of fresh) {
@@ -1433,16 +1437,21 @@ export class IntroducerService {
  * Which ranked pairs the desk shows, for Home and Introduce alike. Going down
  * the proposed pairs, best first: a person is shown for the intent of their
  * best pair only, with up to HELP_CANDIDATES contacts, and only the first
- * HELP_SIZE people are shown. Pairs already introduced or failed always stay.
+ * HELP_SIZE people are shown, and one contact is suggested for at most
+ * HELP_PER_CONTACT of them. Pairs already introduced or failed always stay.
  */
 function deskPairs(rows: ProposalRow[]): ProposalRow[] {
   const intentOf = new Map<string, string>();
   const shown = new Map<string, number>();
   const pairs = new Set<string>();
+  const perContact = new Map<string, number>();
   return rows.filter((row) => {
     if (row.status !== 'proposed') return true;
     const member = row.member.userId;
     const intent = row.member.intentId;
+    const contact = row.contact.email.toLowerCase();
+    // Checked before the person takes a desk slot, so a person whose only pairs are held back doesn't use one.
+    if ((perContact.get(contact) ?? 0) >= HELP_PER_CONTACT) return false;
     if (!intentOf.has(member)) {
       if (intentOf.size >= HELP_SIZE) return false;
       intentOf.set(member, intent);
@@ -1451,6 +1460,7 @@ function deskPairs(rows: ProposalRow[]): ProposalRow[] {
     if (intentOf.get(member) !== intent || pairs.has(pair) || (shown.get(intent) ?? 0) >= HELP_CANDIDATES) return false;
     pairs.add(pair);
     shown.set(intent, (shown.get(intent) ?? 0) + 1);
+    perContact.set(contact, (perContact.get(contact) ?? 0) + 1);
     return true;
   });
 }
