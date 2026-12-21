@@ -781,6 +781,11 @@ span.sv-hp-who { flex: none; display: inline-flex; }
 .sv-never-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: flex; flex-direction: column; padding: 4px 0; background: #fff; border: 1px solid var(--sv-line); border-radius: 3px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
 .sv .sv-never-menu button { display: block; width: 100%; padding: 8px 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; text-align: left; white-space: nowrap; cursor: pointer; font: 500 12px var(--sv-mono); color: var(--sv-ink); }
 .sv .sv-never-menu button:hover { background: #f7f7f5; }
+/* "· skip" beside the name of someone you can help, as a question has it beside who is asking. */
+.sv-hp-ps { font: 400 11px var(--sv-mono); color: var(--sv-dim); margin-right: 8px; white-space: nowrap; }
+.sv .sv-hp-ps .sv-link { cursor: pointer; }
+.sv-hp.roomy .sv-hp-nm { display: block; margin: 0 0 2px; }
+.sv-hp.roomy .sv-hp-t .sv-hp-nm b { display: inline; margin: 0 6px 0 0; }
 /* "Someone else in mind": the type-in chip questions use, under the people who fit. */
 .sv-hp-add { margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--sv-line); }
 .sv .sv-chip.sv-hp-pick { display: inline-flex; align-items: center; gap: 6px; }

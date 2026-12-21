@@ -58,8 +58,8 @@ function RailCounts() {
   usePublishHomeSections(loaded ? [
     { id: "questions", label: "questions", count: questions.length },
     { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waiting },
-    ...(talking ? [{ id: "progress", label: "in progress", count: talking }] : []),
     ...(help.rows?.length ? [{ id: "help", label: "you can help", count: help.rows.length }] : []),
+    ...(talking ? [{ id: "progress", label: "in progress", count: talking }] : []),
   ] : []);
   return null;
 }

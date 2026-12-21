@@ -13,7 +13,6 @@ import ChatView from "@/components/chat/ChatView";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import UserAvatar from "@/components/UserAvatar";
 import IntroducePersonPicker from "@/components/IntroducePersonPicker";
-import SharedNeverMenu from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
 import { ContactsSetup } from "@/components/ContactsImport";
 import { useAuthContext } from "@/contexts/AuthContext";
@@ -253,12 +252,11 @@ const lc = (text: string) => {
 };
 
 /** One contact inside an opened person: who they are, then "introduce" (which opens the intro to edit and send) or "skip". */
-function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
+function PairRow({ proposal, onOpen, onSkip, onPerson }: {
   proposal: OpportunityProposal;
   onPerson: (who: SidePerson) => void;
   onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
   onSkip: (p: OpportunityProposal) => void;
-  onNever: (p: OpportunityProposal, who: NeverWho) => void;
 }) {
   const [text, setText] = useState(proposal.draft);
   // A pair that failed comes back with its intro open, to try again.
@@ -314,7 +312,6 @@ function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
         <span className="sv-actions sv-hp-act">
           <button type="button" className="sv-btn sm" onClick={() => setWriting(true)}>introduce</button>
           <button type="button" className="sv-link sv-hp-skip" onClick={() => onSkip(proposal)}>skip</button>
-          <SharedNeverMenu memberName={proposal.member.name} contactName={proposal.contact.name} disabled={busy} onNever={(side) => onNever(proposal, side)} />
         </span>
       )}
     </div>
@@ -335,7 +332,7 @@ const samePerson = (a: PickablePerson, b: PickablePerson) => a.kind === b.kind &
 const pairsOf = (who: PickablePerson, pairs: OpportunityProposal[]) =>
   who.kind === "member" ? pairs[0].member.userId === who.id : pairs.some((p) => p.contact.id === who.id);
 
-function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContacts, onSuggest, onIntroduceMember, added, addedState, onLook, onRemove }: {
+function PairGroups({ proposals, onOpen, onSkip, onSkipPerson, onPerson, searchContacts, onSuggest, onIntroduceMember, added, addedState, onLook, onRemove }: {
   /** People you added by name, newest first: they head the list, with a line of their own until pairs for them arrive. */
   added: PickablePerson[];
   addedState: (who: PickablePerson) => AddedState;
@@ -350,7 +347,8 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContac
   onPerson: (who: SidePerson) => void;
   onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
   onSkip: (p: OpportunityProposal) => void;
-  onNever: (p: OpportunityProposal, who: NeverWho) => void;
+  /** "Skip" on the person a pair is for: every pair waiting for them leaves. */
+  onSkipPerson: (p: OpportunityProposal) => void;
 }) {
   const groups = useMemo(() => {
     const byKey = new Map<string, OpportunityProposal[]>();
@@ -417,12 +415,24 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContac
               <span {...opens(pairs[0])}>
                 <UserAvatar id={member.userId} name={member.name} avatar={member.avatar} size={26} />
               </span>
-              <span className="sv-hp-t"><b {...(open ? opens(pairs[0]) : {})}>{member.name}</b>{member.intentFull || member.intentText || member.line}</span>
+              <span className="sv-hp-t">
+                <span className="sv-hp-nm">
+                  <b {...(open ? opens(pairs[0]) : {})}>{member.name}</b>
+                  {open && member.intentId && (
+                    <span className="sv-hp-ps"> · <span
+                      role="button" tabIndex={0} className="sv-link" aria-label={`skip ${member.name}`}
+                      onClick={(event) => { event.stopPropagation(); onSkipPerson(pairs[0]); }}
+                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); event.preventDefault(); onSkipPerson(pairs[0]); } }}
+                    >skip</span></span>
+                  )}
+                </span>
+                {member.intentFull || member.intentText || member.line}
+              </span>
               <span className="sv-hp-chev" aria-hidden="true">›</span>
             </button>
             {open && (
               <div className="sv-hp-open">
-                {pairs.map((p) => <PairRow key={p.id} proposal={p} onOpen={onOpen} onSkip={onSkip} onNever={onNever} onPerson={onPerson} />)}
+                {pairs.map((p) => <PairRow key={p.id} proposal={p} onOpen={onOpen} onSkip={onSkip} onPerson={onPerson} />)}
                 {member.intentId && (
                   <SuggestContact
                     forName={first(member.name)}
@@ -790,6 +800,25 @@ export default function IntroducePage() {
       .finally(() => unhide(id)), () => unhide(id), toNever);
   };
 
+  // "Skip" on a person: every pair waiting for them leaves the desk. New pairs can bring them back.
+  const skipPerson = (p: OpportunityProposal) => {
+    const userId = p.member.userId;
+    const intentId = p.member.intentId;
+    if (!intentId) return;
+    setHidingMembers((all) => new Set(all).add(userId));
+    later(`skipped ${p.member.name}`, () => service.dismissHelp(intentId)
+      .then(() => setProposals((all) => all?.filter((x) => x.member.userId !== userId || x.status !== "proposed") ?? all))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't save"))
+      .finally(() => unhideMember(userId)), () => unhideMember(userId), {
+      label: `never suggest ${first(p.member.name)}`,
+      go: () => {
+        service.setMemberExcluded(userId, true)
+          .then(() => setProposals((all) => all?.filter((x) => x.member.userId !== userId) ?? all))
+          .catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't save"));
+      },
+    });
+  };
+
   // Signed out: sign in first, then come back here.
   if (!authLoading && !isAuthenticated) return <Navigate to="/login?next=/introduce" replace />;
 
@@ -822,6 +851,15 @@ export default function IntroducePage() {
       setSkipping((all) => new Set(all).add(p.id));
       later(`skipped ${first(p.member.name)} ⇄ ${first(p.contact.name)}`, () => skip(p), () => {
         setSkipping((all) => { const next = new Set(all); next.delete(p.id); return next; });
+      }, {
+        // For good, and for everyone: the contact leaves every pair.
+        label: `never suggest ${first(p.contact.name)}`,
+        go: () => {
+          const id = p.contact.id;
+          service.setExcluded(id, true)
+            .then(() => setProposals((all) => all?.filter((x) => x.contact.id !== id) ?? all))
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't save"));
+        },
       });
     };
     // Nothing under the title once your contacts are in, bar the offer to rank them by who you meet.
@@ -860,7 +898,7 @@ export default function IntroducePage() {
               ) : shown.length === 0 && added.length === 0 ? (
                 <div className="sv-empty">No pairs yet. Index matches your contacts in the background, against what people in your networks post. New pairs show up here as they come in.</div>
               ) : <PairGroups
-                proposals={shown} onOpen={wake} onSkip={skipLater} onNever={neverSuggest} onPerson={setSide}
+                proposals={shown} onOpen={wake} onSkip={skipLater} onSkipPerson={skipPerson} onPerson={setSide}
                 added={added}
                 addedState={addedState}
                 onLook={(who) => void generate(who)}

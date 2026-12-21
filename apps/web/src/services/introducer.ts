@@ -182,6 +182,8 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   deleteContacts: () => api.delete<{ deleted: number }>('/introducer/contacts'),
   /** People you can help, for Home: intents a warm introduction would help, by how well your contacts fit. */
   help: () => api.get<{ people: HelpRow[] }>('/introducer/help').then((r) => r.people),
+  /** "Skip" on someone you can help: every pair waiting for them leaves; they can come back with new ones. */
+  dismissHelp: (intentId: string) => api.post<{ ok: true }>(`/introducer/help/${encodeURIComponent(intentId)}/dismiss`),
   /** Who you can suggest yourself for someone you can help, by name: your contacts, and people on Index who share a network with that intent. */
   helpContacts: (q: string, intentId?: string) => api.get<{ people: PickablePerson[] }>(`/introducer/help/contacts?${new URLSearchParams(intentId ? { q, intentId } : { q })}`).then((r) => r.people),
   /** "Someone else in mind", for someone already on Index: introduce them to that intent's owner with your note. */
