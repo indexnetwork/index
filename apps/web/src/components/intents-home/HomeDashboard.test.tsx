@@ -20,6 +20,10 @@ vi.mock("@/components/intents-home/agentWindowContext", () => ({
 }));
 vi.mock("@/components/intents-home/undo", () => ({ useUndo: () => vi.fn() }));
 vi.mock("@/components/intents-home/homeSectionsContext", () => ({ usePublishHomeSections: () => {} }));
+vi.mock("@/components/intents-home/PeopleYouCanHelp", () => ({ default: () => null }));
+vi.mock("@/components/intents-home/useHelpRows", () => ({
+  useHelpRows: () => ({ rows: [], setRows: vi.fn(), service: {} }),
+}));
 vi.mock("@/components/intents-home/usePersonalQuestions", () => ({
   usePersonalQuestions: () => ({ questions: [], all: [], loaded: true, answer: vi.fn() }),
 }));

@@ -128,6 +128,11 @@
 .sv .sv-btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
 .sv .sv-btn.sm { height: 24px; padding: 0 10px; font-size: 11px; }
 .sv-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+/* A card whose buttons sit beside its text, not under it. */
+.sv-side { display: flex; align-items: center; gap: 20px; }
+.sv-side-main { min-width: 0; flex: 1; }
+.sv-side-main > .sv-blurb:last-child { margin-bottom: 0; }
+.sv-side > .sv-actions { flex: none; flex-wrap: nowrap; }
 .sv-badge { flex: none; background: var(--sv-orange); border: 1px solid var(--sv-ink); font: 700 11px var(--sv-mono); padding: 0 5px; box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.3); color: var(--sv-ink); }
 .sv .sv-link { background: none; border: 0; padding: 0; font: 500 11px var(--sv-mono); color: var(--sv-ink2); text-decoration: underline; }
 .sv .sv-link:hover { color: var(--sv-ink); }
@@ -503,6 +508,7 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv .sv-facename:hover > span:not(.sv-notonindex) { text-decoration: underline; }
 /* someone not on Index yet: a mini ghost after their name */
 .sv .sv-notonindex { display: inline-flex; margin-left: -2px; color: var(--sv-dim); }
+.sv .sv-hp-cn .sv-notonindex { margin-left: 5px; vertical-align: -1px; }
 .sv-pairswap { color: var(--sv-dim); }
 .sv-pair { padding: 14px 20px 16px; }
 .sv-pair .sv-blurb { margin: 3px 0 12px; line-height: 1.45; }
@@ -704,6 +710,8 @@ a.sv-soc:hover { background: var(--sv-sel); }
   .ih-phone .sv-page-t { flex: 1 1 100%; font-size: 20px; }
   .ih-phone .sv-page-head .sv-title > :not(.sv-page-t) { margin-top: 0; }
   .ih-phone .sv-lh, .ih-phone .sv-empty, .ih-phone .sv-card, .ih-phone .sv-row, .ih-phone .sv-strip, .ih-phone .sv .sv-page-col > .sv-more { padding-left: 16px; padding-right: 16px; }
+  .ih-phone .sv-side { display: block; }
+  .ih-phone .sv-side-main > .sv-blurb:last-child { margin-bottom: 9px; }
   /* Thumbs: the page's small buttons get a taller target. */
   .ih-phone .sv .sv-btn { height: 34px; padding: 0 16px; font-size: 12.5px; }
   .ih-phone .sv .sv-btn.sm { height: 32px; padding: 0 12px; font-size: 12px; }
@@ -722,3 +730,72 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-invite .sv-wellbar { flex-wrap: wrap; }
 .sv-invite .sv-btn { display: inline-flex; align-items: center; gap: 6px; }
 .sv-invite .sv-btn svg { width: 12px; height: 12px; }
+/* People you can help: one line per person, opening in place. */
+.sv-hp { border-bottom: 1px solid var(--sv-line); }
+.sv .sv-hp-line { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 20px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sv .sv-hp-line:hover { background: var(--sv-tint); }
+.sv-hp.on > .sv-hp-line { background: var(--sv-sel); }
+.sv-hp-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--sv-ink2); }
+.sv-hp-t b { font-weight: 700; font-size: 14px; color: var(--sv-ink); margin-right: 6px; }
+.sv-hp-n { flex: none; min-width: 14px; text-align: right; font: 500 11px var(--sv-mono); color: var(--sv-ink2); }
+.sv-hp-chev { flex: none; width: 10px; font: 400 11px var(--sv-mono); color: var(--sv-dim); transition: transform 0.12s; }
+.sv-hp.on .sv-hp-chev { transform: rotate(90deg); }
+.sv-hp-open { background: var(--sv-tint); padding: 2px 20px 12px 56px; }
+.sv-hp-want { margin: 8px 0 6px; max-width: 72ch; font-size: 13px; line-height: 1.45; color: var(--sv-ink2); overflow-wrap: anywhere; white-space: pre-line; }
+.sv-hp-want a { color: var(--sv-ink); text-decoration: underline; text-underline-offset: 3px; }
+.sv-hp-cand { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; }
+.sv-hp-cb { flex: 1; min-width: 0; }
+.sv-hp-cn { font-weight: 600; font-size: 13px; }
+.sv-hp-cl { font-size: 12.5px; color: var(--sv-ink2); overflow-wrap: anywhere; }
+.sv-hp-act { flex: none; align-self: center; }
+.sv-hp-cand > .sv-via { flex: none; align-self: center; max-width: 45%; text-align: right; }
+.sv-hp-write { margin-top: 8px; }
+.sv .sv-hp-write textarea { display: block; width: 100%; margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--sv-ink); border-radius: 2px; background: var(--sv-paper); box-shadow: var(--sv-sh-field); font: 400 13px/1.45 var(--sv-sans); color: var(--sv-ink); resize: vertical; }
+.sv-hp { position: relative; }
+.sv .sv-hp > button.sv-link.sv-hp-notnow { position: absolute; top: 34px; right: 20px; font-size: 10px; letter-spacing: 0; color: var(--sv-dim); }
+.sv-hp:has(> .sv-hp-notnow) .sv-hp-t { padding-right: 30px; }
+/* Introduce has the room: the name on its own line, then up to two lines of the intent. Opened, all of it. */
+.sv .sv-hp.roomy .sv-hp-line { align-items: flex-start; padding-top: 11px; padding-bottom: 11px; }
+.sv-hp.roomy .sv-hp-t { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; line-height: 1.45; }
+.sv-hp.roomy .sv-hp-t b { display: block; margin: 0 0 2px; }
+.sv-hp.roomy.on .sv-hp-t { display: block; -webkit-line-clamp: unset; line-clamp: unset; white-space: pre-line; }
+.sv-hp.roomy .sv-hp-n, .sv-hp.roomy .sv-hp-chev { margin-top: 3px; }
+.sv-hp.roomy .sv-hp-open { padding-top: 6px; }
+/* Shown beside the heading when the API is set not to make real introductions. */
+.sv-hp-test { margin-left: 10px; padding: 1px 6px; border: 1px solid var(--sv-ink); border-radius: 2px; background: #fff1dc; font: 500 10px var(--sv-mono); letter-spacing: 0; text-transform: none; color: var(--sv-ink); }
+/* A name or face that opens that person's profile. */
+.sv-hp-who { cursor: pointer; color: inherit; text-decoration: none; }
+.sv-hp-who:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sv-hp-face { flex: none; display: inline-flex; }
+span.sv-hp-who { flex: none; display: inline-flex; }
+/* The quiet way out beside a button: skip a contact, or cancel a draft. */
+.sv .sv-actions .sv-hp-skip { margin-left: 4px; }
+/* Someone you added by name, before pairs for them arrive: a line that says what is happening. */
+.sv .sv-hp-added .sv-hp-line { cursor: default; gap: 12px; }
+.sv .sv-hp-added .sv-hp-line:hover { background: none; }
+.sv-hp-added .sv-link { flex: none; margin-top: 3px; }
+/* "⋯" in a contact's actions: never suggest this person, or this contact, again. */
+.sv-never { position: relative; display: inline-flex; align-items: center; margin-left: 4px; }
+.sv .sv-never-dots { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 22px; padding: 0; border: 0; border-radius: 2px; background: transparent; box-shadow: none; color: var(--sv-dim); cursor: pointer; }
+.sv-never-dots svg { display: block; fill: currentColor; }
+.sv .sv-never-dots:hover, .sv .sv-never-dots[aria-expanded="true"] { color: var(--sv-ink); }
+.sv .sv-never-dots:disabled { opacity: 0.4; cursor: default; }
+.sv-never-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: flex; flex-direction: column; padding: 4px 0; background: #fff; border: 1px solid var(--sv-line); border-radius: 3px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
+.sv .sv-never-menu button { display: block; width: 100%; padding: 8px 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; text-align: left; white-space: nowrap; cursor: pointer; font: 500 12px var(--sv-mono); color: var(--sv-ink); }
+.sv .sv-never-menu button:hover { background: #f7f7f5; }
+/* "Someone else in mind": the type-in chip questions use, under the people who fit. */
+.sv-hp-add { margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--sv-line); }
+.sv .sv-chip.sv-hp-pick { display: inline-flex; align-items: center; gap: 6px; }
+.sv-hp-add .sv-via { align-self: center; }
+.sv-hp-add .sv-hp-err { margin-top: 6px; font-size: 12px; color: #b00020; }
+/* The starter, for someone with no contacts on Index yet. */
+.sv-hp-start { padding: 12px 20px 16px; border-bottom: 1px solid var(--sv-line); }
+.sv-hp-start p { margin: 0 0 10px; max-width: 62ch; font-size: 13px; line-height: 1.5; color: var(--sv-ink2); }
+.sv-hp-start p b { color: var(--sv-ink); font-weight: 600; }
+.sv-hp-start .sv-actions { display: flex; gap: 14px; align-items: center; }
+.sv-hp-start .sv-hp-err { margin: 10px 0 0; color: #b00020; }
+@media (max-width: 640px) {
+  .sv-hp-open { padding-left: 16px; }
+  .sv-hp-cand { flex-wrap: wrap; }
+  .sv-hp-act { margin-left: 38px; }
+}

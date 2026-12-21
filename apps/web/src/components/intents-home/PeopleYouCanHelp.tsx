@@ -1,0 +1,268 @@
+import { useCallback, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Ghost } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+
+import UserAvatar from "@/components/UserAvatar";
+import { ListHead } from "@/components/intents-home/SplitView";
+import { useUndo } from "@/components/intents-home/undo";
+import NeverMenu, { type NeverWho } from "@/components/intents-home/NeverMenu";
+import SuggestContact from "@/components/intents-home/SuggestContact";
+import { useShowMore } from "@/components/ui/ShowMore";
+import { useNotifications } from "@/contexts/NotificationContext";
+import { useContactsImport } from "@/hooks/useContactsImport";
+import type { HelpState } from "@/components/intents-home/useHelpRows";
+import type { HelpCandidate, HelpRow, PickablePerson } from "@/services/introducer";
+
+/** How many people show before "show all ›". */
+const SHOWN = 3;
+
+const first = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/**
+ * Home's "people you can help": one line per person (who and what they
+ * want). A line opens in place the way Introduce
+ * shows it: the name, the whole intent under it, then those people, each
+ * with "introduce" and "skip". One line is open at a time. With nobody to help it renders nothing, unless you have
+ * no contacts on Index yet: then it is the starter that connects them.
+ */
+export default function PeopleYouCanHelp({ rows, setRows, service, status }: HelpState) {
+  const later = useUndo();
+  const navigate = useNavigate();
+  const { error: showError, info: showInfo } = useNotifications();
+  const [openId, setOpenId] = useState<string | null>(null);
+  // The candidate whose intro is being written, and its words.
+  const [writing, setWriting] = useState<{ proposalId: string; text: string } | null>(null);
+  const [sending, setSending] = useState<string | null>(null);
+  const list = useShowMore(rows ?? [], (row) => row.intentId === openId, SHOWN);
+
+  // A face inside a row's line opens that profile, and so does the name once the row is open (folded, the name
+  // opens the row like the rest of the line). The line is itself a button, so these are spans that act as links.
+  const profileLink = (to: string, name: string) => ({
+    role: "link" as const,
+    tabIndex: 0,
+    className: "sv-hp-who",
+    title: `open ${name}`,
+    onClick: (event: MouseEvent) => { event.stopPropagation(); navigate(to); },
+    onKeyDown: (event: KeyboardEvent) => { if (event.key === "Enter") { event.stopPropagation(); event.preventDefault(); navigate(to); } },
+  });
+
+  const patch = useCallback((intentId: string, change: (row: HelpRow) => HelpRow | null) => {
+    setRows((current) => current && current.flatMap((row) => {
+      if (row.intentId !== intentId) return [row];
+      const next = change(row);
+      return next ? [next] : [];
+    }));
+  }, [setRows]);
+
+  if (!rows) return null;
+  // Nobody to help and no contacts yet: offer the way in instead of nothing.
+  if (rows.length === 0) return status && status.contacts.total === 0 ? <IntroduceStarter service={service} status={status} /> : null;
+
+  const introduce = async (row: HelpRow, candidate: HelpCandidate, text: string) => {
+    const context = text.trim();
+    if (!context) return;
+    setSending(candidate.proposalId);
+    try {
+      const sent = await service.open(candidate.proposalId, context);
+      if (sent.dryRun) showInfo("test mode: nothing was sent", "this API is set not to make real introductions.");
+      setWriting(null);
+      patch(row.intentId, (r) => ({ ...r, candidates: r.candidates.map((c) => c.proposalId === candidate.proposalId ? { ...c, status: "opening" } : c) }));
+    } catch {
+      showError(`couldn't introduce ${first(candidate.contact.name)}. try again.`);
+    } finally {
+      setSending(null);
+    }
+  };
+
+  // "Someone else in mind": your own pick joins the row at once, with an empty intro to write.
+  const suggest = async (row: HelpRow, contact: PickablePerson) => {
+    await service.suggest(row.intentId, contact.id);
+    setRows(await service.help());
+  };
+
+  // "Never suggest": the person leaves entirely, or that contact leaves every row.
+  const never = (row: HelpRow, candidate: HelpCandidate, side: NeverWho) => {
+    const before = rows;
+    const memberId = row.member.userId;
+    const contactId = candidate.contact.id;
+    setRows((current) => current && (side === "member"
+      ? current.filter((r) => r.member.userId !== memberId)
+      : current.flatMap((r) => {
+        const candidates = r.candidates.filter((c) => c.contact.id !== contactId);
+        return candidates.length ? [{ ...r, candidates }] : [];
+      })));
+    if (side === "member") setOpenId(null);
+    const back = () => setRows(before);
+    later(`won't suggest ${side === "member" ? row.member.name : candidate.contact.name} again`, () => {
+      (side === "member" ? service.setMemberExcluded(memberId, true) : service.setExcluded(contactId, true))
+        .catch(() => { showError("couldn't save that."); back(); });
+    }, back);
+  };
+
+  const notThem = (row: HelpRow, candidate: HelpCandidate) => {
+    const at = row.candidates.findIndex((c) => c.proposalId === candidate.proposalId);
+    patch(row.intentId, (r) => {
+      const candidates = r.candidates.filter((c) => c.proposalId !== candidate.proposalId);
+      return candidates.length ? { ...r, candidates } : null;
+    });
+    const back = () => setRows((current) => {
+      if (!current) return current;
+      if (!current.some((r) => r.intentId === row.intentId)) return [...current, { ...row, candidates: [candidate] }];
+      return current.map((r) => r.intentId === row.intentId
+        ? { ...r, candidates: [...r.candidates.slice(0, at), candidate, ...r.candidates.slice(at)] }
+        : r);
+    });
+    later(`won't suggest ${first(candidate.contact.name)} for ${first(row.member.name)}`, () => {
+      service.skip(candidate.proposalId).catch(() => { showError("couldn't save that."); back(); });
+    }, back);
+  };
+
+  const notNow = (row: HelpRow) => {
+    const at = rows.findIndex((r) => r.intentId === row.intentId);
+    patch(row.intentId, () => null);
+    setOpenId(null);
+    const back = () => setRows((current) => current && [...current.slice(0, at), row, ...current.slice(at)]);
+    later(`skipped ${first(row.member.name)}`, () => {
+      service.dismissHelp(row.intentId).catch(() => { showError("couldn't save that."); back(); });
+    }, back);
+  };
+
+  return (
+    <>
+      <ListHead id="help" fold={list.fold}>people you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>
+      {list.shown.map((row) => {
+        const open = row.intentId === openId;
+        return (
+          <div key={row.intentId} className={`sv-hp${open ? " on roomy" : ""}`}>
+            <button
+              type="button"
+              className="sv-hp-line"
+              aria-expanded={open}
+              onClick={() => { setOpenId(open ? null : row.intentId); setWriting(null); }}
+            >
+              <span {...profileLink(`/u/${row.member.userId}`, row.member.name)}>
+                <UserAvatar id={row.member.userId} name={row.member.name} avatar={row.member.avatar} size={26} />
+              </span>
+              <span className="sv-hp-t"><b {...(open ? profileLink(`/u/${row.member.userId}`, row.member.name) : {})}>{row.member.name}</b>{open ? row.intentFull || row.intentText : row.intentText}</span>
+              <span className="sv-hp-chev" aria-hidden="true">›</span>
+            </button>
+            {/* Under the count, top right: it can't sit inside the line, which is itself a button. */}
+            {open && <button type="button" className="sv-link sv-hp-notnow" aria-label={`skip ${row.member.name}`} onClick={() => notNow(row)}>skip</button>}
+            {open && (
+              <div className="sv-hp-open">
+                {row.candidates.map((candidate) => {
+                  const draft = writing?.proposalId === candidate.proposalId ? writing : null;
+                  const name = candidate.contact.name;
+                  return (
+                    <div key={candidate.proposalId} className="sv-hp-cand">
+                      {candidate.contact.ghostUserId
+                        ? <Link to={`/u/${candidate.contact.ghostUserId}`} className="sv-hp-face" title={`open ${name}`}><UserAvatar id={candidate.contact.ghostUserId} name={name} avatar={candidate.contact.avatar} size={26} /></Link>
+                        : <UserAvatar id={candidate.contact.id} name={name} avatar={candidate.contact.avatar} size={26} />}
+                      <div className="sv-hp-cb">
+                        <div className="sv-hp-cn">{candidate.contact.ghostUserId ? <Link to={`/u/${candidate.contact.ghostUserId}`} className="sv-hp-who" title={`open ${name}`}>{name}</Link> : name}<span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"> <Ghost size={12} strokeWidth={2} aria-hidden /></span></div>
+                        <div className="sv-hp-cl">{candidate.contact.line || candidate.contact.detail}</div>
+                        {draft && (
+                          <form
+                            className="sv-hp-write"
+                            onSubmit={(event) => { event.preventDefault(); void introduce(row, candidate, draft.text); }}
+                          >
+                            <textarea
+                              value={draft.text}
+                              onChange={(event) => setWriting({ proposalId: candidate.proposalId, text: event.target.value })}
+                              rows={3}
+                              maxLength={2000}
+                              autoFocus
+                              placeholder={`why ${first(row.member.name)} and ${first(name)} should talk`}
+                              aria-label={`your intro for ${first(row.member.name)} and ${first(name)}`}
+                            />
+                            <div className="sv-actions">
+                              <button type="submit" className="sv-btn go sm" disabled={!draft.text.trim() || sending === candidate.proposalId}>
+                                {sending === candidate.proposalId ? "sending…" : "send intro"}
+                              </button>
+                              <button type="button" className="sv-link sv-hp-skip" onClick={() => setWriting(null)}>cancel</button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                      {candidate.status === "opening" ? (
+                        <span className="sv-via">introduced. both agents are talking it over.</span>
+                      ) : !draft && (
+                        <span className="sv-actions sv-hp-act">
+                          <button type="button" className="sv-btn sm" onClick={() => setWriting({ proposalId: candidate.proposalId, text: candidate.draft })}>introduce</button>
+                          <button type="button" className="sv-link sv-hp-skip" onClick={() => notThem(row, candidate)}>skip</button>
+                          <NeverMenu memberName={row.member.name} contactName={name} onNever={(side) => never(row, candidate, side)} />
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+                <SuggestContact forName={first(row.member.name)} search={service.helpContacts} onPick={(contact) => suggest(row, contact)} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+const STARTER_DECLINED = "index:introduce-starter-declined";
+/** After "skip" the starter stays away this long, and after this many it stays away for good. */
+const STARTER_REST_MS = 7 * 24 * 60 * 60 * 1000;
+const STARTER_MAX_DECLINES = 3;
+
+type Declines = { count: number; at: number };
+
+function readDeclines(): Declines {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STARTER_DECLINED) ?? "null") as Partial<Declines> | null;
+    if (stored && Number.isFinite(stored.count) && Number.isFinite(stored.at)) return { count: stored.count!, at: stored.at! };
+  } catch { /* unreadable: as if never declined */ }
+  return { count: 0, at: 0 };
+}
+
+/** Whether the starter is put away: declined within the last week, or declined three times. */
+function starterResting({ count, at }: Declines, now: number): boolean {
+  return count >= STARTER_MAX_DECLINES || (count > 0 && now - at < STARTER_REST_MS);
+}
+
+/**
+ * The way into introducing, for someone with no contacts on Index: what it
+ * is in a sentence, and one button. Not connected, it opens Google, which
+ * sends them to /introduce to read the contacts. Already connected, it
+ * reads them here and then opens /introduce. "skip" puts it away on this
+ * browser for a week; the third "skip" puts it away for good.
+ */
+function IntroduceStarter({ service, status }: Pick<HelpState, "service"> & { status: NonNullable<HelpState["status"]> }) {
+  const navigate = useNavigate();
+  const [hidden, setHidden] = useState(() => starterResting(readDeclines(), Date.now()));
+  // `reload` runs only once the contacts are read: Introduce then shows the pairs being made.
+  const { importing, error, connect, doImport } = useContactsImport({ service, status, reload: async () => { navigate("/introduce"); }, here: "/introduce" });
+  if (hidden) return null;
+  const connected = status.google.linked && status.google.contactsScope;
+  const hide = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem(STARTER_DECLINED, JSON.stringify({ count: readDeclines().count + 1, at: Date.now() }));
+    } catch { /* it just comes back next visit */ }
+  };
+  return (
+    <>
+      <ListHead id="help">people you can help</ListHead>
+      <div className="sv-hp-start">
+        <p>
+          <b>introduce people you know to people on Index.</b><br />
+          connect your Google contacts. when someone here is looking
+          for a person you know, you&apos;ll see it and can introduce them. only you can see your contacts.
+        </p>
+        <span className="sv-actions">
+          <button type="button" className="sv-btn go sm" disabled={importing} onClick={() => void (connected ? doImport() : connect())}>
+            {importing ? "syncing…" : connected ? "sync contacts ▸" : "connect Google contacts ▸"}
+          </button>
+          <button type="button" className="sv-link" onClick={hide}>skip</button>
+        </span>
+        {error && <p className="sv-hp-err">{error}</p>}
+      </div>
+    </>
+  );
+}

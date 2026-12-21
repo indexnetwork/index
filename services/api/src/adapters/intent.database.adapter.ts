@@ -155,6 +155,8 @@ export class IntentDatabaseAdapter {
     try {
       const updateData: Record<string, unknown> = { updatedAt: new Date() };
       if (data.payload !== undefined) updateData.payload = data.payload;
+      // New words are a new ask: its introduction potential is judged again.
+      if (data.payload !== undefined) updateData.introPotential = null;
       if (data.summary !== undefined) updateData.summary = data.summary;
       if (data.embedding !== undefined) updateData.embedding = data.embedding;
       if (data.isPrivate !== undefined) updateData.isPrivate = data.isPrivate;

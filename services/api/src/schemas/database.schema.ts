@@ -647,6 +647,13 @@ export const intents = pgTable('intents', {
   felicitySincerity: integer('felicity_sincerity'),
   felicityClarity: integer('felicity_clarity'),
   status: intentStatusEnum('status').default('active'),
+  /**
+   * 0 to 100: how much a warm introduction would help this intent, judged
+   * from its text. Only intents at or above the introducer threshold are
+   * shown to people who might introduce someone. Null until scored, and
+   * again after the text changes.
+   */
+  introPotential: integer('intro_potential'),
 }, (table) => [
   index('embeddingIndex').using('hnsw', table.embedding.op('vector_cosine_ops')),
 ]);

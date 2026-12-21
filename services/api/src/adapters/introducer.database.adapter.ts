@@ -59,7 +59,8 @@ export interface ProposalRow {
   networkId: string;
   networkTitle: string;
   opportunityId: string | null;
-  member: { userId: string; name: string; avatar: string | null; intentId: string; intentText: string };
+  /** intentText: the intent's summary when it has one. intentFull: the intent as its owner wrote it. */
+  member: { userId: string; name: string; avatar: string | null; intentId: string; intentText: string; intentFull: string };
   /** avatar: the face Google shows you for them, else the one research found on the web. Only the desk reads it. */
   /** ghostUserId: the identity-only seat research found for the contact, so their name can open it. */
   contact: ContactCard & { avatar: string | null; ghostUserId: string | null };
@@ -160,7 +161,7 @@ function toProposalRow(r: Row): ProposalRow {
     createdAt: new Date(String(r.created_at)),
     member: {
       userId: String(r.member_id), name: String(r.member_name), avatar: (r.member_avatar as string | null) ?? null,
-      intentId: String(r.intent_id), intentText: String(r.intent_text),
+      intentId: String(r.intent_id), intentText: String(r.intent_text), intentFull: String(r.intent_full ?? r.intent_text),
     },
     contact: {
       id: String(r.contact_id), email: String(r.email), name: (r.name as string | null) ?? null,
@@ -205,7 +206,14 @@ export const PICKED = 'introducer-pick';
  * one of their closest contacts and an intent in their pool network, or one
  * they asked for by picking a person.
  */
-const IN_POOL = sql`(p.detection->>'createdBy' = ${PICKED}
+/**
+ * A pair made to fill out someone already on the introducer's desk, from
+ * further down their contacts than the pool reaches. Like a pick, it stays
+ * on the desk whatever the pool.
+ */
+export const TOPPED_UP = 'introducer-topup';
+
+const IN_POOL = sql`(p.detection->>'createdBy' in (${PICKED}, ${TOPPED_UP})
   or (c.rank <= ${TOP_CONTACTS} and ${inPoolNetwork(sql`p.network_id`, sql`p.introducer_user_id`)}))`;
 
 /**
@@ -238,6 +246,19 @@ const LIVE_PUBLIC_INTENT = sql`
   i.archived_at is null and (i.status is null or i.status = 'active') and i.is_private = false
   and i.embedding is not null and u.email_verified and u.deleted_at is null and u.shadowbanned_at is null`;
 
+/** The lowest introduction potential (0 to 100) an intent needs before introducers are shown it. */
+export const INTRO_POTENTIAL_MIN = 80;
+
+/** Intent `i` is one a warm introduction would help: scored, and at or above the threshold. */
+const NEEDS_INTRO = sql.raw(`i.intro_potential >= ${INTRO_POTENTIAL_MIN}`);
+
+/**
+ * The lower bar for a person the introducer searched for by name: they chose
+ * who to help, so an intent only has to be a plausible ask, not a strong one.
+ */
+export const INTRO_POTENTIAL_PICKED_MIN = 60;
+const NEEDS_INTRO_PICKED = sql.raw(`i.intro_potential >= ${INTRO_POTENTIAL_PICKED_MIN}`);
+
 /**
  * A pair the desk and the research step may still show or work on: its intent is
  * still public, live and in the pair's network, the member is in good standing, and the member and the
@@ -248,7 +269,7 @@ const LIVE_PUBLIC_INTENT = sql`
 const NOT_STOPPED = sql`not exists (select 1 from do_not_contact dnc where dnc.email = lower(c.email))`;
 
 const VISIBLE_MEMBER_SIDE = sql`
-  ${LIVE_PUBLIC_INTENT}
+  ${LIVE_PUBLIC_INTENT} and (${NEEDS_INTRO} or (${NEEDS_INTRO_PICKED} and p.detection->>'createdBy' in ('introducer-pick', 'introducer-topup')))
   and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.network_id = p.network_id and inw.visibility = 'networks_only')
   and exists (select 1 from network_members mm where mm.network_id = p.network_id and mm.user_id = u.id and mm.deleted_at is null)
   and exists (select 1 from network_members mi where mi.network_id = p.network_id and mi.user_id = p.introducer_user_id and mi.deleted_at is null)`;
@@ -445,7 +466,7 @@ export class IntroducerDatabaseAdapter {
       with it as (
         select i.id, i.user_id, i.embedding, coalesce(nullif(i.summary, ''), i.payload) as text, u.name as member_name
         from intents i join users u on u.id = i.user_id
-        where i.id = ${intentId} and ${LIVE_PUBLIC_INTENT}
+        where i.id = ${intentId} and ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO}
       ),
       introducers as (
         select distinct on (m.user_id) m.user_id, m.network_id
@@ -502,7 +523,7 @@ export class IntroducerDatabaseAdapter {
                  where inw.intent_id = i.id and inw.visibility = 'networks_only' limit 1) as network_id,
                1 - (i.embedding <=> c.embedding) as score
         from intents i join users u on u.id = i.user_id
-        where ${LIVE_PUBLIC_INTENT}
+        where ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO}
           and i.user_id <> ${ownerUserId}
           and not exists (select 1 from introducer_exclusions x
                           where x.introducer_user_id = ${ownerUserId} and x.excluded_user_id = i.user_id)
@@ -570,7 +591,7 @@ export class IntroducerDatabaseAdapter {
                where inw.intent_id = i.id and inw.visibility = 'networks_only' limit 1) as network_id,
              1 - (i.embedding <=> ${v}::vector) as score
       from intents i join users u on u.id = i.user_id
-      where ${LIVE_PUBLIC_INTENT}
+      where ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO}
         and i.user_id <> ${ownerUserId}
         and not exists (select 1 from introducer_exclusions x
                         where x.introducer_user_id = ${ownerUserId} and x.excluded_user_id = i.user_id)
@@ -623,7 +644,7 @@ export class IntroducerDatabaseAdapter {
       select * from (
         select distinct on (u.id) u.id as user_id, u.name, u.avatar, coalesce(nullif(i.summary, ''), i.payload) as text
         from intents i join users u on u.id = i.user_id
-        where ${LIVE_PUBLIC_INTENT}
+        where ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO_PICKED}
           and i.user_id <> ${ownerUserId}
           ${like ? sql`and u.name ilike ${like}` : sql``}
           and not exists (select 1 from introducer_exclusions x
@@ -683,7 +704,7 @@ export class IntroducerDatabaseAdapter {
                (select inw.network_id from intent_networks inw join nets on nets.network_id = inw.network_id
                  where inw.intent_id = i.id and inw.visibility = 'networks_only' limit 1) as network_id
         from intents i join users u on u.id = i.user_id
-        where i.user_id = ${memberUserId} and i.user_id <> ${ownerUserId} and ${LIVE_PUBLIC_INTENT}
+        where i.user_id = ${memberUserId} and i.user_id <> ${ownerUserId} and ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO_PICKED}
           and not exists (select 1 from introducer_exclusions x
                           where x.introducer_user_id = ${ownerUserId} and x.excluded_user_id = i.user_id)
       )
@@ -709,7 +730,7 @@ export class IntroducerDatabaseAdapter {
   async publicIntentsSince(since: Date, limit: number): Promise<{ id: string; createdAt: Date }[]> {
     const result = await db.execute(sql`
       select i.id, i.created_at from intents i join users u on u.id = i.user_id
-      where i.created_at > ${since.toISOString()}::timestamptz and ${LIVE_PUBLIC_INTENT}
+      where i.created_at > ${since.toISOString()}::timestamptz and ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO}
         and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.visibility = 'networks_only')
       order by i.created_at asc
       limit ${limit}
@@ -723,6 +744,8 @@ export class IntroducerDatabaseAdapter {
     score: number; intentLine: string; contactLine: string; draft: string;
     /** Set for a pair made for a person the introducer picked. */
     picked?: boolean;
+    /** Set for a pair made to fill out someone already on the desk. */
+    toppedUp?: boolean;
   }[]): Promise<void> {
     if (!rows.length) return;
     const now = new Date().toISOString();
@@ -731,7 +754,7 @@ export class IntroducerDatabaseAdapter {
       intentId: r.intentId,
       contactId: r.contactId,
       networkId: r.networkId,
-      detection: { source: 'introducer' as const, createdBy: r.picked ? PICKED : 'introducer-matcher', triggeredBy: r.intentId, timestamp: now },
+      detection: { source: 'introducer' as const, createdBy: r.picked ? PICKED : r.toppedUp ? TOPPED_UP : 'introducer-matcher', triggeredBy: r.intentId, timestamp: now },
       actors: [
         { role: 'party' as const, userId: r.memberUserId, networkId: r.networkId, intent: r.intentId },
         { role: 'party' as const, contactId: r.contactId, via: r.introducerUserId },
@@ -758,6 +781,7 @@ export class IntroducerDatabaseAdapter {
              p.network_id, n.title as network_title, p.opportunity_id, p.created_at,
              u.id as member_id, u.name as member_name, u.avatar as member_avatar,
              i.id as intent_id, case when i.is_private then '' else coalesce(nullif(i.summary, ''), i.payload) end as intent_text,
+             case when i.is_private then '' else i.payload end as intent_full,
              c.id as contact_id, c.email, c.name, c.organization, c.title,
              coalesce(c.photo, web.avatar) as contact_avatar, web.id as contact_ghost_id
       from opportunity_proposals p
@@ -966,10 +990,135 @@ export class IntroducerDatabaseAdapter {
       join users u on u.id = i.user_id
       join intent_networks inw on inw.intent_id = i.id and inw.network_id = ${networkId} and inw.visibility = 'networks_only'
       join network_members m on m.network_id = ${networkId} and m.user_id = ${introducerUserId} and m.deleted_at is null
-      where i.id = ${intentId} and ${LIVE_PUBLIC_INTENT} and i.user_id <> ${introducerUserId}
+      where i.id = ${intentId} and ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO_PICKED} and i.user_id <> ${introducerUserId}
       limit 1
     `);
     return rowsOf(result).length > 0;
+  }
+
+  // ─── introduction potential ────────────────────────────────────────────────
+
+  /**
+   * Live public intents nobody has scored yet (new, or reworded since),
+   * newest first: the ones introducers cannot be shown until they are.
+   */
+  async unscoredIntents(limit: number): Promise<{ id: string; text: string }[]> {
+    const result = await db.execute(sql`
+      select i.id, i.payload from intents i join users u on u.id = i.user_id
+      where ${LIVE_PUBLIC_INTENT} and i.intro_potential is null
+        and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.visibility = 'networks_only')
+      order by i.created_at desc
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({ id: String(r.id), text: String(r.payload ?? '') }));
+  }
+
+  /** Record an intent's introduction potential, unless its words changed while it was being judged. */
+  async setIntroPotential(intentId: string, text: string, score: number): Promise<void> {
+    await db.update(schema.intents)
+      .set({ introPotential: score })
+      .where(and(eq(schema.intents.id, intentId), eq(schema.intents.payload, text)));
+  }
+
+  /**
+   * An intent the introducer may be shown, with what a pair for it needs: its
+   * owner, its words, and a network the two share (the pool network first).
+   * Null when it is not one they can introduce for.
+   */
+  async intentForIntroducer(introducerUserId: string, intentId: string): Promise<{ memberUserId: string; networkId: string; text: string } | null> {
+    const [r] = rowsOf(await db.execute(sql`
+      select i.user_id, coalesce(nullif(i.summary, ''), i.payload) as text, inw.network_id
+      from intents i
+      join users u on u.id = i.user_id
+      join intent_networks inw on inw.intent_id = i.id and inw.visibility = 'networks_only'
+      join networks n on n.id = inw.network_id and n.deleted_at is null
+      join network_members m on m.network_id = inw.network_id and m.user_id = ${introducerUserId} and m.deleted_at is null
+      where i.id = ${intentId} and ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO_PICKED} and i.user_id <> ${introducerUserId}
+        and not exists (select 1 from introducer_exclusions x
+                        where x.introducer_user_id = ${introducerUserId} and x.excluded_user_id = i.user_id)
+      order by (inw.network_id = ${POOL_NETWORK_ID}) desc
+      limit 1
+    `));
+    return r ? { memberUserId: String(r.user_id), networkId: String(r.network_id), text: String(r.text ?? '') } : null;
+  }
+
+  /** How many pairs for an intent are still alive for this introducer: shown, being checked, or just introduced. */
+  async livePairs(introducerUserId: string, intentId: string): Promise<number> {
+    const [r] = rowsOf(await db.execute(sql`
+      select count(*)::int as n from opportunity_proposals p
+      where p.introducer_user_id = ${introducerUserId} and p.intent_id = ${intentId}
+        and p.status in ('proposed', 'checking', 'opening')
+    `));
+    return Number(r?.n ?? 0);
+  }
+
+  /**
+   * More of the introducer's contacts to try for one intent: the closest
+   * `maxRank` of them, never paired with it before, nearest to the intent
+   * first. Contacts already looked up come ahead of the rest, since trying
+   * them costs nothing; ones that could not be found online are left out.
+   */
+  async topUpContacts(introducerUserId: string, intentId: string, maxRank: number, limit: number): Promise<{ contact: ContactCard; score: number; researched: boolean }[]> {
+    const result = await db.execute(sql`
+      select c.id, c.email, c.name, c.organization, c.title, 1 - (i.embedding <=> c.embedding) as score,
+             coalesce(r.status = 'found', false) as researched
+      from contacts c
+      join intents i on i.id = ${intentId}
+      left join contact_research r on r.email = lower(c.email)
+      where c.owner_user_id = ${introducerUserId} and c.removed_at is null and c.excluded_at is null
+        and c.matched_user_id is null and ${NOT_STOPPED}
+        and c.embedding is not null and i.embedding is not null and c.rank <= ${maxRank}
+        and coalesce(r.status, 'found') <> 'not_found'
+        and not exists (select 1 from opportunity_proposals s
+                        where s.introducer_user_id = ${introducerUserId} and s.intent_id = i.id and s.contact_id = c.id)
+      order by coalesce(r.status = 'found', false) desc, i.embedding <=> c.embedding
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({
+      contact: {
+        id: String(r.id), email: String(r.email), name: (r.name as string | null) ?? null,
+        organization: (r.organization as string | null) ?? null, title: (r.title as string | null) ?? null,
+      },
+      score: Number(r.score), researched: Boolean(r.researched),
+    }));
+  }
+
+  /**
+   * Put a pair the introducer chose themselves straight on their desk: no
+   * lookup and no judge, since they know both people. A pair that was
+   * skipped, settled or still being checked comes back as theirs; one
+   * already opened is left alone.
+   */
+  async suggestPair(row: {
+    introducerUserId: string; intentId: string; contactId: string; networkId: string; memberUserId: string;
+    intentLine: string; contactLine: string;
+  }): Promise<void> {
+    await this.insertProposals([{ ...row, score: 1, draft: '', picked: true }]);
+    await db.execute(sql`
+      update opportunity_proposals
+      set status = 'proposed', failure = null, updated_at = now(), confidence = '1',
+          detection = jsonb_set(detection, '{createdBy}', to_jsonb(${PICKED}::text)),
+          -- The desk shows only judged pairs: here the introducer is the judge.
+          metadata = case when metadata ? 'judgment' then metadata
+                          else metadata || '{"judgment": {"by": "introducer"}}'::jsonb end
+      where introducer_user_id = ${row.introducerUserId} and intent_id = ${row.intentId} and contact_id = ${row.contactId}
+        and status in ('checking', 'skipped', 'unmatched', 'failed')
+    `);
+  }
+
+  /**
+   * "Skip" on someone you can help: every pair still proposed for that
+   * person is skipped, for the intent shown and for their other intents, so
+   * saying it once is enough.
+   */
+  async dismissHelp(introducerUserId: string, intentId: string): Promise<void> {
+    await db.execute(sql`
+      update opportunity_proposals p
+      set status = 'skipped', updated_at = now()
+      where p.introducer_user_id = ${introducerUserId} and p.status = 'proposed'
+        and p.intent_id in (select i.id from intents i
+                            where i.user_id = (select o.user_id from intents o where o.id = ${intentId}))
+    `);
   }
 
   // ─── seats ─────────────────────────────────────────────────────────────────
@@ -1194,6 +1343,7 @@ export class IntroducerDatabaseAdapter {
              p.network_id, n.title as network_title, p.opportunity_id, p.created_at,
              u.id as member_id, u.name as member_name, u.avatar as member_avatar,
              i.id as intent_id, case when i.is_private then '' else coalesce(nullif(i.summary, ''), i.payload) end as intent_text,
+             case when i.is_private then '' else i.payload end as intent_full,
              c.id as contact_id, c.email, c.name, c.organization, c.title
       from opportunity_proposals p
       join intents i on i.id = p.intent_id

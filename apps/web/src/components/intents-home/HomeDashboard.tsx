@@ -5,6 +5,8 @@ import "@/styles/intents-home.css";
 import "@/styles/plain.css";
 import { PageView, ListHead } from "@/components/intents-home/SplitView";
 import QuestionCard from "@/components/intents-home/QuestionCard";
+import PeopleYouCanHelp from "@/components/intents-home/PeopleYouCanHelp";
+import { useHelpRows } from "@/components/intents-home/useHelpRows";
 import { useUndo } from "@/components/intents-home/undo";
 import { RANK, countPeople, personKey, type Entry, type HomeIntent, type Stage } from "@/components/intents-home/stages";
 import { useAgentWindow, type Decision } from "@/components/intents-home/agentWindowContext";
@@ -323,10 +325,13 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
   }, [talking, lastMove]);
   // In progress starts folded to one line; it opens into one row per person.
   const [wireOpen, setWireOpen] = useState(false);
+  // People whose intents you could help with; personal Home only.
+  const help = useHelpRows(!embedded);
   usePublishHomeSections(embedded ? [] : [
         { id: "questions", label: "questions", count: questionsLoaded ? questions.length : undefined },
         { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waitingCount },
         ...(talking.length || working ? [{ id: "progress", label: "in progress", count: talking.length, loading: working }] : []),
+        ...(help.rows?.length ? [{ id: "help", label: "people you can help", count: help.rows.length }] : []),
   ]);
 
   // A card opens its match beside Home; links and buttons inside it keep their own jobs.
@@ -358,7 +363,7 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
     };
   };
 
-  if (!embedded && intentsLoaded && intents.length === 0 && questionsLoaded && questions.length === 0 && radar["opportunity:inbox"]?.length === 0 && !stillLooking.length) {
+  if (!embedded && intentsLoaded && intents.length === 0 && questionsLoaded && questions.length === 0 && radar["opportunity:inbox"]?.length === 0 && !stillLooking.length && !help.rows?.length) {
     return split(
       <div className="sv-empty">
         <p className="sv-p"><b>welcome to index.</b></p>
@@ -411,21 +416,23 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
               <div key={person.key} {...cardProps(person, lead.item.introducer ? "sv-card intro" : "sv-card")}>
                 {lead.item.introducer && <IntroducedLine introducer={lead.item.introducer} />}
                 <UserAvatar id={person.userId ?? person.key} name={person.name} avatar={person.avatar} size={36} />
-                <div className="sv-card-body">
-                  <div className="sv-mrow">
-                    <b>{person.name}</b>
-                    {person.notOnIndex && <span className="sv-via"> · not on index</span>}
-                    {canChat && <button type="button" className="sv-open" onClick={() => openChat(person)}>open chat ›</button>}
-                    {decision === "accepted" && invites(person) && <button type="button" className="sv-open" onClick={() => openChat(person)}>invite ›</button>}
+                {/* Name and reason on the left, the decision beside them (below, on a phone). */}
+                <div className="sv-card-body sv-side">
+                  <div className="sv-side-main">
+                    <div className="sv-mrow">
+                      <b>{person.name}</b>
+                      {person.notOnIndex && <span className="sv-via"> · not on index</span>}
+                      {canChat && <button type="button" className="sv-open" onClick={() => openChat(person)}>open chat ›</button>}
+                      {decision === "accepted" && invites(person) && <button type="button" className="sv-open" onClick={() => openChat(person)}>invite ›</button>}
+                    </div>
+                    {blurb && <div className="sv-blurb">{blurb}</div>}
+                    {decision === "accepted" && person.notOnIndex && lead.item.introducer && <IntroEmailed name={person.name} />}
                   </div>
-                  {blurb && <div className="sv-blurb">{blurb}</div>}
-                  {!decision ? (
+                  {!decision && (
                     <div className="sv-actions">
                       <button type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act(person, "accepted")}>{invites(person) ? "invite" : "accept"}</button>
                       <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act(person, "rejected")}>{invites(person) ? "skip" : "pass"}</button>
                     </div>
-                  ) : decision === "accepted" && person.notOnIndex && lead.item.introducer && (
-                    <IntroEmailed name={person.name} />
                   )}
                 </div>
               </div>
@@ -503,6 +510,8 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
           })}
         </>
       )}
+
+      {!embedded && <PeopleYouCanHelp {...help} />}
     </>,
   );
 }

@@ -9,6 +9,7 @@ import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
+import { introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
 import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
@@ -17,7 +18,7 @@ import { publishUserEvent, type UserEvent } from '../lib/user-events';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
-import { introducerDatabaseAdapter, TOP_CONTACTS, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, CANT_INTRODUCE } from '../adapters/introducer.database.adapter';
+import { introducerDatabaseAdapter, TOP_CONTACTS, type ContactCard, type ContactInput, type IntroducerDatabaseAdapter, type IntroductionRow, type ContactFilter, type ContactListRow, type MatchCandidate, type ProposalRow, type WaitingIntroduction, type AnsweredRow, CANT_INTRODUCE, INTRO_POTENTIAL_MIN } from '../adapters/introducer.database.adapter';
 
 const logger = log.service.from('IntroducerService');
 
@@ -53,6 +54,23 @@ const VALUE_FLOOR = 50;
 /** The desk: pairs shown, and how often one member or one contact may appear in them. */
 const DESK_SIZE = 50;
 const MAX_PER_PERSON = 2;
+/** On the desk a member may show with up to this many contacts; a contact still shows at most MAX_PER_PERSON times. */
+const MAX_PER_MEMBER = 3;
+/** People you can help: how many rows, and how many contacts each keeps. */
+const HELP_SIZE = 30;
+const HELP_CANDIDATES = 5;
+/** How many contacts each person on the desk should have, when that many fit. */
+const HELP_TARGET = 3;
+/** Topping a person up: how far down the introducer's contacts to look, and how many to try per person. */
+const TOP_UP_RANK = 100;
+const TOP_UP_TRIES = 6;
+/** Paid lookups one top-up run may start, and how long before the same introducer is topped up again. */
+const TOP_UP_LOOKUPS = 12;
+const TOP_UP_EVERY_MS = 6 * 60 * 60_000;
+/** Unscored intents judged per background pass, and how many at a time. */
+const SCORE_BATCH = 60;
+const SCORE_CONCURRENCY = 6;
+/** How many people the "ask someone" picker returns. */
 /** Pick a person: matches of each kind shown, contacts read per member intent, and pairs checked per run (each may be researched, a paid call). */
 const PICK_LIMIT = 6;
 const GENERATE_PER_INTENT = 3;
@@ -113,6 +131,8 @@ export interface IntroducerStatus {
    * meet them; without it they're just saved contacts first.
    */
   pool: { contacts: number; network: string | null; ranked: boolean };
+  /** Test mode: sending an intro is accepted and nothing happens. */
+  dryRun?: boolean;
 }
 
 /**
@@ -133,11 +153,27 @@ export interface OpportunityProposalView {
   confidence: number;
   opportunityId: string | null;
   networkTitle: string;
-  member: { userId: string; name: string; avatar: string | null; line: string; intentText: string };
+  member: { userId: string; name: string; avatar: string | null; line: string; intentId: string; intentText: string; intentFull: string };
   /** ghostUserId: the contact's identity-only ghost, so the card can open its page. */
   contact: { id: string; name: string; line: string; detail: string | null; avatar: string | null; ghostUserId: string | null };
   /** The draft intro, `metadata.introducer.context` once opened. */
   draft: string;
+}
+
+/** Someone you can help: one intent of theirs and the contacts of yours who fit it, best first. */
+export interface HelpRow {
+  intentId: string;
+  intentText: string;
+  /** The intent as its owner wrote it, for the opened row. */
+  intentFull: string;
+  member: { userId: string; name: string; avatar: string | null };
+  candidates: {
+    proposalId: string;
+    /** `opening`: you introduced them and both agents are being woken. */
+    status: 'proposed' | 'opening';
+    contact: OpportunityProposalView['contact'];
+    draft: string;
+  }[];
 }
 
 /** A contact in the owner's contacts list. Only the owner ever reads these. */
@@ -336,6 +372,7 @@ export class IntroducerService {
         lastImportAt: counts.lastImportAt?.toISOString() ?? null,
       },
       pool,
+      dryRun: process.env.INTRODUCER_DRY_RUN === 'true',
     };
   }
 
@@ -477,6 +514,31 @@ export class IntroducerService {
     return kept;
   }
 
+  /**
+   * Judge intents nobody has scored yet for how much a warm introduction
+   * would help. One that clears the threshold is matched to introducers at
+   * once, since it may be older than the sweep's cursor; the rest are never
+   * shown to them. A failed judgment leaves the intent for the next pass.
+   * @returns How many were scored.
+   */
+  async scoreIntents(limit: number): Promise<number> {
+    const pending = await this.adapter.unscoredIntents(limit);
+    let scored = 0;
+    for (let i = 0; i < pending.length; i += SCORE_CONCURRENCY) {
+      await Promise.all(pending.slice(i, i + SCORE_CONCURRENCY).map(async (intent) => {
+        const score = await introPotential(intent.text);
+        if (score === null) return;
+        await this.adapter.setIntroPotential(intent.id, intent.text, score);
+        scored += 1;
+        if (score >= INTRO_POTENTIAL_MIN) {
+          await this.matchIntent(intent.id).catch((error) => logger.warn('Matching a scored intent failed', { intentId: intent.id, error: String(error) }));
+        }
+      }));
+    }
+    if (scored) logger.info('Scored introduction potential', { scored });
+    return scored;
+  }
+
   /** A new public intent: find who, among the members who can see it, knows someone for it. */
   async matchIntent(intentId: string): Promise<number> {
     const candidates = await this.adapter.candidatesForIntent(intentId, PER_INTENT);
@@ -550,6 +612,7 @@ export class IntroducerService {
     this.sweeping = true;
     try {
       await this.embedContacts(500);
+      await this.scoreIntents(SCORE_BATCH);
       const fresh = await this.adapter.publicIntentsSince(this.sweepCursor, 100);
       for (const intent of fresh) {
         await this.matchIntent(intent.id).catch((error) => logger.warn('Matching an intent failed', { intentId: intent.id, error: String(error) }));
@@ -906,6 +969,7 @@ export class IntroducerService {
    * once others are woken or skipped.
    */
   async proposals(userId: string): Promise<OpportunityProposalView[]> {
+    this.topUpSoon(userId);
     const rows = await this.adapter.proposals(userId);
     const members = new Map<string, number>();
     const contacts = new Map<string, number>();
@@ -915,13 +979,141 @@ export class IntroducerService {
       const member = row.member.userId;
       const contact = row.contact.email.toLowerCase();
       const pair = `${member} ${contact}`;
-      if (pairs.has(pair) || (members.get(member) ?? 0) >= MAX_PER_PERSON || (contacts.get(contact) ?? 0) >= MAX_PER_PERSON) return false;
+      if (pairs.has(pair) || (members.get(member) ?? 0) >= MAX_PER_MEMBER || (contacts.get(contact) ?? 0) >= MAX_PER_PERSON) return false;
       pairs.add(pair);
       members.set(member, (members.get(member) ?? 0) + 1);
       contacts.set(contact, (contacts.get(contact) ?? 0) + 1);
       return true;
     });
     return kept.slice(0, DESK_SIZE).map(toProposalView);
+  }
+
+  // ─── people you can help ───────────────────────────────────────────────────
+
+  /**
+   * People you can help, for Home: one row per person, for the one intent of
+   * theirs your contacts fit best, with those contacts, best pair first. Only intents a warm introduction
+   * would help reach here (see `scoreIntents`). A row keeps its best few
+   * contacts.
+   */
+  async help(userId: string): Promise<HelpRow[]> {
+    this.topUpSoon(userId);
+    return this.helpRows(userId);
+  }
+
+  private async helpRows(userId: string): Promise<HelpRow[]> {
+    const rows = await this.adapter.proposals(userId);
+    const byIntent = new Map<string, HelpRow & { best: number }>();
+    // Rows arrive best desk score first, so each intent's candidates do too.
+    for (const row of rows) {
+      if (row.status === 'failed') continue;
+      const id = row.member.intentId;
+      const group = byIntent.get(id) ?? {
+        intentId: id,
+        intentText: row.member.intentText,
+        intentFull: row.member.intentFull,
+        member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar },
+        candidates: [],
+        best: 0,
+      };
+      byIntent.set(id, group);
+      if (row.status === 'proposed') group.best = Math.max(group.best, row.score);
+      if (group.candidates.length >= HELP_CANDIDATES) continue;
+      const view = toProposalView(row);
+      group.candidates.push({ proposalId: view.id, status: row.status === 'opening' ? 'opening' : 'proposed', contact: view.contact, draft: view.draft });
+    }
+    // One row per person: their intent with the best pair. Their other intents wait their turn.
+    const people = new Set<string>();
+    return [...byIntent.values()]
+      .sort((a, b) => b.best - a.best)
+      .filter((group) => !people.has(group.member.userId) && !!people.add(group.member.userId))
+      .slice(0, HELP_SIZE)
+      .map(({ best: _best, ...group }) => group);
+  }
+
+  /** Your contacts by name, to suggest one yourself for someone you can help. */
+  async helpContacts(userId: string, q: string): Promise<PickablePerson[]> {
+    const { contacts } = await this.adapter.pickablePeople(userId, q.trim(), PICK_LIMIT);
+    return contacts.map((c): PickablePerson => ({
+      kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar,
+      line: c.headline || [c.title, c.organization].filter(Boolean).join(', ') || null,
+    }));
+  }
+
+  /**
+   * "Someone else in mind": pair one of your own contacts with an intent you
+   * can help with. It goes straight on your desk with an empty intro for you
+   * to write: you chose them, so nothing is looked up and no judge reads it.
+   * @returns False when the intent is not one you can introduce for, or the contact is not yours to suggest.
+   */
+  async suggest(userId: string, intentId: string, contactId: string): Promise<boolean> {
+    const [intent, contact] = await Promise.all([
+      this.adapter.intentForIntroducer(userId, intentId),
+      this.adapter.pickedContact(userId, contactId),
+    ]);
+    if (!intent || !contact) return false;
+    await this.adapter.suggestPair({
+      introducerUserId: userId, intentId, contactId, networkId: intent.networkId, memberUserId: intent.memberUserId,
+      intentLine: clip(intent.text, 80),
+      contactLine: clip(contact.headline.trim() || [contact.title, contact.organization].filter(Boolean).join(', '), 80),
+    });
+    logger.info('Suggested a contact', { userId, intentId });
+    return true;
+  }
+
+  private readonly toppedUpAt = new Map<string, number>();
+
+  /** Top the introducer's desk up in the background, at most once every few hours. */
+  private topUpSoon(userId: string): void {
+    const last = this.toppedUpAt.get(userId) ?? 0;
+    if (Date.now() - last < TOP_UP_EVERY_MS) return;
+    this.toppedUpAt.set(userId, Date.now());
+    void this.topUp(userId).catch((error) => logger.warn('Top-up failed', { userId, error: String(error) }));
+  }
+
+  /**
+   * Fill out the people on an introducer's desk: anyone showing with fewer
+   * than three contacts gets the next closest contacts tried for that
+   * intent, from further down the introducer's contacts than the pool
+   * reaches. Each new pair is checked like any other (looked up once, then
+   * judged), so a person only gains contacts who pass. Contacts already
+   * looked up are tried first; new lookups are capped per run.
+   * @returns How many new pairs went to check.
+   */
+  async topUp(userId: string): Promise<number> {
+    const rows = await this.helpRows(userId);
+    const cards = new Map<string, ContactCard>();
+    let lookups = 0;
+    let made = 0;
+    for (const row of rows) {
+      const missing = HELP_TARGET - await this.adapter.livePairs(userId, row.intentId);
+      if (missing <= 0) continue;
+      const intent = await this.adapter.intentForIntroducer(userId, row.intentId);
+      if (!intent) continue;
+      const tries = (await this.adapter.topUpContacts(userId, row.intentId, TOP_UP_RANK, TOP_UP_TRIES))
+        .filter((c) => c.score >= MATCH_FLOOR)
+        .filter((c) => c.researched || lookups++ < TOP_UP_LOOKUPS);
+      if (!tries.length) continue;
+      await this.adapter.insertProposals(tries.map((c) => ({
+        introducerUserId: userId, intentId: row.intentId, contactId: c.contact.id,
+        networkId: intent.networkId, memberUserId: intent.memberUserId, score: c.score,
+        intentLine: clip(intent.text, 80),
+        contactLine: clip([c.contact.title, c.contact.organization].filter(Boolean).join(', '), 80),
+        draft: '', toppedUp: true,
+      })));
+      for (const c of tries) cards.set(c.contact.email.toLowerCase(), c.contact);
+      made += tries.length;
+    }
+    if (!made) return 0;
+    for (const email of cards.keys()) await this.adapter.touchResearch(email);
+    logger.info('Top-up started', { userId, pairs: made, lookups: Math.min(lookups, TOP_UP_LOOKUPS) });
+    void this.researchEmails([...cards.entries()]).catch((error) => logger.warn('Top-up checking failed', { userId, error: String(error) }));
+    return made;
+  }
+
+  /** "Skip" on someone you can help: every pair for them leaves, whichever intent it was for. */
+  async dismissHelp(userId: string, intentId: string): Promise<void> {
+    await this.adapter.dismissHelp(userId, intentId);
   }
 
   async skip(userId: string, id: string): Promise<boolean> {
@@ -1238,7 +1430,7 @@ function toProposalView(row: ProposalRow): OpportunityProposalView {
     confidence: row.confidence,
     opportunityId: row.opportunityId,
     networkTitle: row.networkTitle,
-    member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar, line: row.card.member, intentText: row.member.intentText },
+    member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar, line: row.card.member, intentId: row.member.intentId, intentText: row.member.intentText, intentFull: row.member.intentFull },
     contact: { id: row.contact.id, name: contactName(row.contact), line: row.card.contact, detail: detail || null, avatar: row.contact.avatar, ghostUserId: row.contact.ghostUserId },
     draft: row.draft,
   };
