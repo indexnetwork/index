@@ -829,7 +829,7 @@ export default function IntroducePage() {
           <div className="sv-intro-cols">
             <section className="sv-intro-pairs">
               <div className="sv-lh sv-lh-fold" id="pairs">
-                <span>people you can help · {new Set(shown.map((p) => p.member.userId)).size}{status.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</span>
+                <span>you can help · {new Set(shown.map((p) => p.member.userId)).size}{status.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</span>
                 {regenerateButton("sv-open")}
               </div>
               <div className="sv-pick-row">
