@@ -144,9 +144,27 @@ describe("you can help", () => {
     const help = vi.fn().mockResolvedValue(withNora);
     render(<Section service={{ helpContacts, suggest, help }} />);
     fireEvent.click(screen.getByText("Seren Sandikci"));
-    fireEvent.change(screen.getByLabelText("suggest one of your contacts for Seren"), { target: { value: "nora" } });
+    fireEvent.change(screen.getByLabelText("suggest someone for Seren"), { target: { value: "nora" } });
     fireEvent.click(await screen.findByText("Nora Vale"));
     await waitFor(() => expect(suggest).toHaveBeenCalledWith("a", "c-nora"));
     expect(await screen.findByText("Nora Vale invests at seed")).toBeTruthy();
+    expect(helpContacts).toHaveBeenCalledWith("nora", "a");
+  });
+
+  it("introduces someone already on Index with your own note", async () => {
+    const helpContacts = vi.fn().mockResolvedValue([{ kind: "member", id: "u-anna", name: "Anna Kerner", avatar: null, line: "Immigration lawyer" }]);
+    const introduceMember = vi.fn().mockResolvedValue({ ok: true, outcome: "joined" });
+    const suggest = vi.fn();
+    render(<Section service={{ helpContacts, introduceMember, suggest }} />);
+    fireEvent.click(screen.getByText("Seren Sandikci"));
+    fireEvent.change(screen.getByLabelText("suggest someone for Seren"), { target: { value: "anna" } });
+    fireEvent.click(await screen.findByText("Anna Kerner"));
+    // Nothing is sent until the intro is written.
+    expect(introduceMember).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("your intro for Seren and Anna"), { target: { value: " Anna does O-1 visas. " } });
+    fireEvent.click(screen.getByText("send intro"));
+    await waitFor(() => expect(introduceMember).toHaveBeenCalledWith("a", "u-anna", "Anna does O-1 visas."));
+    expect(await screen.findByText("introduced. Anna and Seren were already matched; they now see it came from you.")).toBeTruthy();
+    expect(suggest).not.toHaveBeenCalled();
   });
 });

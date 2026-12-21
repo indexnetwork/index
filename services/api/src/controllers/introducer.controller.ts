@@ -19,6 +19,14 @@ const CONTACTS_QUERY = z.object({
 });
 
 const PEOPLE_QUERY = z.object({ q: z.string().max(100).default('') });
+const HELP_PEOPLE_QUERY = PEOPLE_QUERY.extend({ intentId: z.string().min(1).max(200).optional() });
+const INTRODUCE_BODY = z.object({ userId: z.string().min(1).max(200), context: z.string().trim().min(1).max(2000) });
+
+const MEMBER_INTRO_REFUSALS = {
+  not_found: { status: 404, error: "Can't introduce them for this" },
+  not_opened: { status: 409, error: "They can't be introduced for this right now" },
+  ended: { status: 409, error: 'You introduced them before, and it ended' },
+} as const;
 
 const INTENT_ID = z.string().min(1).max(200);
 const SUGGEST_BODY = z.object({ contactId: z.string().min(1).max(200) });
@@ -163,13 +171,42 @@ export class IntroducerController {
     return Response.json({ people: await introducerService.help(user.id) });
   }
 
-  /** GET /introducer/help/contacts?q= — your contacts by name, to suggest one yourself. */
+  /**
+   * GET /introducer/help/contacts?q=&intentId= — who you can suggest yourself,
+   * by name: your contacts, and with `intentId`, people on Index who share a
+   * network with that intent.
+   */
   @Get('/help/contacts')
   @UseGuards(AuthGuard)
   async helpContacts(req: Request, user: AuthenticatedUser) {
-    const query = PEOPLE_QUERY.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+    const query = HELP_PEOPLE_QUERY.safeParse(Object.fromEntries(new URL(req.url).searchParams));
     if (!query.success) return Response.json({ error: 'Invalid query' }, { status: 400 });
-    return Response.json({ people: await introducerService.helpContacts(user.id, query.data.q) });
+    return Response.json({ people: await introducerService.helpContacts(user.id, query.data.q, query.data.intentId) });
+  }
+
+  /**
+   * POST /introducer/help/:intentId/introduce — `{ userId, context }`:
+   * introduce someone already on Index to this intent's owner, with your note.
+   * `outcome` says what happened: `opened`, `joined` (they already had an
+   * opportunity, now shown as introduced by you), `connected` or `taken`.
+   */
+  @Post('/help/:intentId/introduce')
+  @UseGuards(AuthGuard)
+  async introduceMember(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const intentId = INTENT_ID.safeParse(params?.intentId);
+    const body = INTRODUCE_BODY.safeParse(await req.json().catch(() => null));
+    if (!intentId.success || !body.success) return Response.json({ error: 'Write an intro of up to 2000 characters' }, { status: 400 });
+    // Test mode: the intro is accepted and nothing happens, as for a contact.
+    if (process.env.INTRODUCER_DRY_RUN === 'true') {
+      logger.info('Dry run: member introduction not sent', { userId: user.id, intentId: intentId.data });
+      return Response.json({ ok: true, outcome: 'opened', dryRun: true });
+    }
+    const outcome = await introducerService.introduceMember(user.id, intentId.data, body.data.userId, body.data.context);
+    if (outcome.kind === 'not_found' || outcome.kind === 'not_opened' || outcome.kind === 'ended') {
+      const refusal = MEMBER_INTRO_REFUSALS[outcome.kind];
+      return Response.json({ error: refusal.error }, { status: refusal.status });
+    }
+    return Response.json({ ok: true, outcome: outcome.kind });
   }
 
   /** POST /introducer/help/:intentId/suggest — `{ contactId }`: pair one of your contacts with this intent yourself. */

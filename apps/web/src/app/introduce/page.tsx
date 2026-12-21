@@ -24,7 +24,7 @@ import { calendarClosenessOn } from "@/services/introducer";
 import { useAuthenticatedAPI } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { since } from "@/lib/since";
-import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type OpportunityProposal, type PickablePerson } from "@/services/introducer";
+import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type MemberIntroOutcome, type OpportunityProposal, type PickablePerson } from "@/services/introducer";
 import "@/styles/plain.css";
 import "@/styles/introduce.css";
 
@@ -335,7 +335,7 @@ const samePerson = (a: PickablePerson, b: PickablePerson) => a.kind === b.kind &
 const pairsOf = (who: PickablePerson, pairs: OpportunityProposal[]) =>
   who.kind === "member" ? pairs[0].member.userId === who.id : pairs.some((p) => p.contact.id === who.id);
 
-function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContacts, onSuggest, added, addedState, onLook, onRemove }: {
+function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContacts, onSuggest, onIntroduceMember, added, addedState, onLook, onRemove }: {
   /** People you added by name, newest first: they head the list, with a line of their own until pairs for them arrive. */
   added: PickablePerson[];
   addedState: (who: PickablePerson) => AddedState;
@@ -343,8 +343,10 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContac
   onRemove: (who: PickablePerson) => void;
   proposals: OpportunityProposal[];
   /** "Someone else in mind": your contacts by name, and adding the one you pick to that person. */
-  searchContacts: (q: string) => Promise<PickablePerson[]>;
+  searchContacts: (q: string, intentId?: string) => Promise<PickablePerson[]>;
   onSuggest: (intentId: string, contact: PickablePerson) => Promise<void>;
+  /** Introduce someone already on Index to this intent's owner, with your note. */
+  onIntroduceMember: (intentId: string, member: PickablePerson, context: string) => Promise<MemberIntroOutcome | "test">;
   onPerson: (who: SidePerson) => void;
   onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
   onSkip: (p: OpportunityProposal) => void;
@@ -421,7 +423,14 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContac
             {open && (
               <div className="sv-hp-open">
                 {pairs.map((p) => <PairRow key={p.id} proposal={p} onOpen={onOpen} onSkip={onSkip} onNever={onNever} onPerson={onPerson} />)}
-                {member.intentId && <SuggestContact forName={first(member.name)} search={searchContacts} onPick={(contact) => onSuggest(member.intentId!, contact)} />}
+                {member.intentId && (
+                  <SuggestContact
+                    forName={first(member.name)}
+                    search={(q) => searchContacts(q, member.intentId!)}
+                    onPick={(contact) => onSuggest(member.intentId!, contact)}
+                    onIntroduce={(person, context) => onIntroduceMember(member.intentId!, person, context)}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -862,6 +871,10 @@ export default function IntroducePage() {
                 }}
                 searchContacts={service.helpContacts}
                 onSuggest={async (intentId, contact) => { await service.suggest(intentId, contact.id); await refreshProposals(); }}
+                onIntroduceMember={async (intentId, member, context) => {
+                  const sent = await service.introduceMember(intentId, member.id, context);
+                  return sent.dryRun ? "test" : sent.outcome;
+                }}
               />}
             </section>
           </div>

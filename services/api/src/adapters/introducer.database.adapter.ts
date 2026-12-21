@@ -154,8 +154,26 @@ export interface OutreachRow {
   memberSaidYes: boolean;
 }
 
+/** A member introduced to another member from "someone else…", still to be told by email. */
+export interface MemberIntroRow {
+  opportunityId: string;
+  /** Who this email goes to. */
+  userId: string;
+  email: string;
+  name: string;
+  /** The person they were introduced to; the email's link opens them. */
+  otherId: string;
+  otherName: string;
+  introducerName: string;
+  context: string;
+  /** The other person already said yes when the email went out. */
+  otherSaidYes: boolean;
+  /** False when they turned off "an opportunity surfaces" emails. */
+  wantsEmail: boolean;
+}
+
 type Row = Record<string, unknown>;
-const rowsOf = (result: unknown): Row[] => (result as { rows?: Row[] }).rows ?? (result as Row[]);
+const rowsOf =(result: unknown): Row[] => (result as { rows?: Row[] }).rows ?? (result as Row[]);
 
 function toProposalRow(r: Row): ProposalRow {
   const metadata = r.metadata as { introducer: { context: string }; card: { member: string; contact: string } };
@@ -1173,6 +1191,166 @@ export class IntroducerDatabaseAdapter {
     `);
   }
 
+  // ─── introducing a member ──────────────────────────────────────────────────
+
+  /**
+   * Members you could introduce to an intent's owner yourself, by name:
+   * verified people in a network where you can see that intent and its owner
+   * is a member too. Never you, never the owner.
+   */
+  async pickableMembersFor(introducerUserId: string, intentId: string, q: string, limit: number): Promise<{ userId: string; name: string; avatar: string | null; headline: string | null }[]> {
+    const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    const result = await db.execute(sql`
+      select pm.id, pm.name, pm.avatar, pm.intro
+      from users pm
+      where pm.email_verified and pm.deleted_at is null and pm.shadowbanned_at is null
+        and pm.id <> ${introducerUserId} and pm.name ilike ${like}
+        and exists (${this.sharedIntentNetwork(introducerUserId, intentId, sql`pm.id`)})
+      order by pm.name asc
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({
+      userId: String(r.id), name: String(r.name), avatar: (r.avatar as string | null) || null, headline: (r.intro as string | null) || null,
+    }));
+  }
+
+  /**
+   * The networks where an introduction of `memberUserId` to this intent's
+   * owner can sit: the intent is shared there, and the introducer, the owner
+   * and the member all belong. One row per network, with the owner.
+   */
+  private sharedIntentNetwork(introducerUserId: string, intentId: string, memberUserId: ReturnType<typeof sql>) {
+    return sql`
+      select i.user_id as owner_id, inw.network_id
+      from intents i
+      join users u on u.id = i.user_id
+      join intent_networks inw on inw.intent_id = i.id and inw.visibility = 'networks_only'
+      join networks n on n.id = inw.network_id and n.deleted_at is null
+      join network_members mi on mi.network_id = inw.network_id and mi.user_id = ${introducerUserId} and mi.deleted_at is null
+      join network_members mo on mo.network_id = inw.network_id and mo.user_id = i.user_id and mo.deleted_at is null
+      join network_members mp on mp.network_id = inw.network_id and mp.user_id = ${memberUserId} and mp.deleted_at is null
+        and mp.permissions && ARRAY['owner', 'member', 'admin']::text[]
+      where i.id = ${intentId} and ${LIVE_PUBLIC_INTENT} and ${NEEDS_INTRO_PICKED}
+        and i.user_id <> ${introducerUserId} and i.user_id <> ${memberUserId}
+        and not exists (select 1 from introducer_exclusions x
+                        where x.introducer_user_id = ${introducerUserId} and x.excluded_user_id = i.user_id)
+    `;
+  }
+
+  /** Where you can introduce this member to this intent's owner (the pool network first), or null when you can't. */
+  async memberIntroTarget(introducerUserId: string, intentId: string, memberUserId: string): Promise<{ ownerUserId: string; networkId: string } | null> {
+    const [r] = rowsOf(await db.execute(sql`
+      select t.owner_id, t.network_id
+      from (${this.sharedIntentNetwork(introducerUserId, intentId, sql`${memberUserId}`)}) t
+      join users pm on pm.id = ${memberUserId} and pm.id <> ${introducerUserId}
+        and pm.email_verified and pm.deleted_at is null and pm.shadowbanned_at is null
+      order by (t.network_id = ${POOL_NETWORK_ID}) desc
+      limit 1
+    `));
+    return r ? { ownerUserId: String(r.owner_id), networkId: String(r.network_id) } : null;
+  }
+
+  /**
+   * An opportunity these two people already have that is still alive (the
+   * agents are talking, it waits on them, or they are connected), the one for
+   * this intent first.
+   */
+  async liveOpportunityBetween(userA: string, userB: string, intentId: string): Promise<{ id: string; status: string; introducerUserId: string | null } | null> {
+    const [r] = rowsOf(await db.execute(sql`
+      select o.id, o.status, o.metadata->'introducer'->>'userId' as introducer
+      from opportunities o
+      where o.status in ('negotiating', 'pending', 'accepted')
+        and jsonb_array_length(o.actors) = 2
+        and o.actors @> ${JSON.stringify([{ userId: userA }])}::jsonb
+        and o.actors @> ${JSON.stringify([{ userId: userB }])}::jsonb
+      order by (o.actors @> ${JSON.stringify([{ intent: intentId }])}::jsonb) desc, o.updated_at desc
+      limit 1
+    `));
+    return r ? { id: String(r.id), status: String(r.status), introducerUserId: (r.introducer as string | null) ?? null } : null;
+  }
+
+  /**
+   * Put the introducer and their note on an opportunity two members already
+   * have, so both see it as introduced. Only one nobody introduced yet, and
+   * only before they are connected.
+   * @returns False when it was introduced or settled meanwhile.
+   */
+  async joinAsIntroducer(opportunityId: string, introducerUserId: string, context: string): Promise<boolean> {
+    const result = await db.execute(sql`
+      update opportunities
+      set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('introducer',
+            jsonb_build_object('userId', ${introducerUserId}::text, 'context', ${context}::text, 'notify', true)),
+          updated_at = now()
+      where id = ${opportunityId} and status in ('negotiating', 'pending') and metadata->'introducer' is null
+      returning id
+    `);
+    return rowsOf(result).length > 0;
+  }
+
+  /** Mark an opportunity this introducer just opened between two members: both are emailed once the agents agree. */
+  async flagMemberIntro(opportunityId: string, introducerUserId: string): Promise<void> {
+    await db.execute(sql`
+      update opportunities
+      set metadata = jsonb_set(metadata, '{introducer,notify}', 'true'::jsonb)
+      where id = ${opportunityId} and metadata->'introducer'->>'userId' = ${introducerUserId}
+    `);
+  }
+
+  /**
+   * Members introduced to each other from "someone else…" whose agents agreed
+   * and who have not been emailed: one row per person still to tell. Someone
+   * who already answered is not emailed.
+   */
+  async memberIntrosDue(limit: number): Promise<MemberIntroRow[]> {
+    const result = await db.execute(sql`
+      select o.id as opportunity_id, me.id as user_id, me.email, me.name,
+             other.id as other_id, other.name as other_name, iu.name as introducer_name,
+             coalesce(o.metadata->'introducer'->>'context', '') as context,
+             exists (
+               select 1 from opportunity_events e
+               where e.opportunity_id = o.id and e.type = 'committed' and e.actor_user_id = other.id
+             ) as other_said_yes,
+             coalesce((select ns.preferences->>'opportunity' from user_notification_settings ns where ns.user_id = me.id), 'true') <> 'false' as wants_email
+      from opportunities o
+      cross join lateral jsonb_array_elements(o.actors) a
+      cross join lateral jsonb_array_elements(o.actors) b
+      join users me on me.id = a->>'userId' and me.email_verified and me.deleted_at is null
+      join users other on other.id = b->>'userId' and other.id <> me.id and other.deleted_at is null
+      join users iu on iu.id = o.metadata->'introducer'->>'userId' and iu.deleted_at is null
+      where o.metadata->'introducer'->>'notify' = 'true'
+        and o.status = 'pending'
+        and jsonb_array_length(o.actors) = 2
+        and not (coalesce(o.metadata->'introEmailedTo', '{}'::jsonb) ? me.id)
+        and not exists (
+          select 1 from opportunity_events e
+          where e.opportunity_id = o.id and e.actor_user_id = me.id and e.type in ('committed', 'declined')
+        )
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({
+      opportunityId: String(r.opportunity_id),
+      userId: String(r.user_id),
+      email: String(r.email),
+      name: String(r.name ?? ''),
+      otherId: String(r.other_id),
+      otherName: String(r.other_name ?? ''),
+      introducerName: String(r.introducer_name ?? ''),
+      context: String(r.context),
+      otherSaidYes: r.other_said_yes === true,
+      wantsEmail: r.wants_email !== false,
+    }));
+  }
+
+  /** This person was told about the introduction (or keeps these emails off): never picked up again. */
+  async markMemberIntroEmailed(opportunityId: string, userId: string): Promise<void> {
+    await db.execute(sql`
+      update opportunities
+      set metadata = jsonb_set(coalesce(metadata, '{}'::jsonb), '{introEmailedTo}',
+            coalesce(metadata->'introEmailedTo', '{}'::jsonb) || jsonb_build_object(${userId}::text, now()::text))
+      where id = ${opportunityId}
+    `);
+  }
+
   /**
    * "Skip" on someone you can help: every pair still proposed for that
    * person is skipped, for the intent shown and for their other intents, so
@@ -1729,8 +1907,10 @@ export class IntroducerDatabaseAdapter {
       left join intents ib on ib.id = n.responder_intent_id
       where o.metadata->'introducer'->>'userId' = ${viewerId}
         -- A contact introduced through Introduce sits as a person, with no intent.
-        -- Identity introductions between members are left out, as before.
-        and (ib.id is not null or (n.responder_intent_id is null and o.actors->1->>'via' is not null))
+        -- Identity introductions between members are left out, as before,
+        -- except a member the introducer picked under "someone else…".
+        and (ib.id is not null or (n.responder_intent_id is null and o.actors->1->>'via' is not null)
+             or o.metadata->'introducer'->>'notify' = 'true')
         ${opportunityId ? sql`and o.id = ${opportunityId}` : sql``}
       order by o.created_at desc
       limit ${limit}
