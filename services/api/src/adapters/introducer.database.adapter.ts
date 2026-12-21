@@ -161,7 +161,7 @@ function toProposalRow(r: Row): ProposalRow {
     createdAt: new Date(String(r.created_at)),
     member: {
       userId: String(r.member_id), name: String(r.member_name), avatar: (r.member_avatar as string | null) ?? null,
-      intentId: String(r.intent_id), intentText: String(r.intent_text), intentFull: String(r.intent_full ?? r.intent_text),
+      intentId: String(r.intent_id), intentText: oneStatement(String(r.intent_text)), intentFull: oneStatement(String(r.intent_full ?? r.intent_text)),
     },
     contact: {
       id: String(r.contact_id), email: String(r.email), name: (r.name as string | null) ?? null,
@@ -241,6 +241,16 @@ const JUDGED = sql`(p.metadata ? 'judgment' and p.confidence::float8 >= 0.5)`;
 /** Public, live intents whose owners verified their email: the only side the matcher reads. */
 /** A contact's researched seat (aliases `r` contact_research, `g` users): still unclaimed and not opted out. */
 const RESEARCHED_SEAT = sql`g.id = r.seat_user_id and g.deleted_at is null and g.email_verified = false`;
+
+/**
+ * One intent, as one plain sentence. Some intents were saved as several
+ * quoted statements on their own lines; an introducer is shown the first,
+ * without the quotes around it.
+ */
+export function oneStatement(text: string): string {
+  const first = text.split(/\n+/).map((line) => line.trim()).find(Boolean) ?? '';
+  return first.replace(/^["“”'‘’]+|["“”'‘’]+$/g, '').trim();
+}
 
 const LIVE_PUBLIC_INTENT = sql`
   i.archived_at is null and (i.status is null or i.status = 'active') and i.is_private = false
