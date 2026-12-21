@@ -20,6 +20,7 @@ import IntentAgentPanel from "@/components/intents-home/IntentAgentPanel";
 import { HomeSectionsProvider } from "@/components/intents-home/homeSections";
 import { DEFAULT_HOME_SECTIONS, jumpTo, useHomeSections, usePublishHomeSections } from "@/components/intents-home/homeSectionsContext";
 import { usePersonalQuestions } from "@/components/intents-home/usePersonalQuestions";
+import { useHelpRows } from "@/components/intents-home/useHelpRows";
 import { countPeople } from "@/components/intents-home/stages";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { KeyboardProvider, useZone } from "@/components/intents-home/keyboard";
@@ -53,10 +54,12 @@ function RailCounts() {
   const { questions, loaded } = usePersonalQuestions();
   const { waiting, talking } = countPeople(entriesByIntent, decisions);
   const loadingPeople = intents.some((intent) => !radar[intent.id] && !radarFailed[intent.id]);
+  const help = useHelpRows(true);
   usePublishHomeSections(loaded ? [
     { id: "questions", label: "questions", count: questions.length },
     { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waiting },
     ...(talking ? [{ id: "progress", label: "in progress", count: talking }] : []),
+    ...(help.rows?.length ? [{ id: "help", label: "you can help", count: help.rows.length }] : []),
   ] : []);
   return null;
 }
