@@ -43,7 +43,7 @@ function Section(props: { service: Partial<HelpState["service"]>; rows?: HelpRow
   return <MemoryRouter><SectionBody {...props} /></MemoryRouter>;
 }
 
-describe("people you can help", () => {
+describe("you can help", () => {
   it("shows nothing when there is nobody to help", () => {
     const { container } = render(<Section service={{}} rows={[]} />);
     expect(container.textContent).toBe("");
@@ -52,7 +52,7 @@ describe("people you can help", () => {
   it("offers to connect Google when you have no contacts yet, until you say skip", () => {
     localStorage.clear();
     render(<Section service={{}} rows={[]} status={statusWith(0)} />);
-    expect(screen.getByText("people you can help")).toBeTruthy();
+    expect(screen.getByText("you can help")).toBeTruthy();
     fireEvent.click(screen.getByText("connect Google contacts ▸"));
     expect(connect).toHaveBeenCalled();
     fireEvent.click(screen.getByText("skip"));
@@ -93,7 +93,7 @@ describe("people you can help", () => {
 
   it("shows three people folded, one line each", () => {
     render(<Section service={{}} />);
-    expect(screen.getByText("people you can help · 4")).toBeTruthy();
+    expect(screen.getByText("you can help · 4")).toBeTruthy();
     expect(screen.getAllByRole("button", { expanded: false }).filter((b) => b.className === "sv-hp-line")).toHaveLength(3);
     expect(screen.queryByText("Jun Park")).toBeNull();
     expect(screen.queryByText("Maya Chen")).toBeNull();

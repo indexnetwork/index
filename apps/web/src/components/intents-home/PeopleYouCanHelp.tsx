@@ -18,7 +18,7 @@ const SHOWN = 3;
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
- * Home's "people you can help": one line per person (who and what they
+ * Home's "you can help": one line per person (who and what they
  * want). A line opens in place the way Introduce
  * shows it: the name, the whole intent under it, then those people, each
  * with "introduce" and "skip". One line is open at a time. With nobody to help it renders nothing, unless you have
@@ -117,7 +117,7 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
 
   return (
     <>
-      <ListHead id="help" fold={rows.length > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>people you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>
+      <ListHead id="help" fold={rows.length > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>
       {rows.slice(0, SHOWN).map((row) => {
         const open = row.intentId === openId;
         return (
@@ -234,7 +234,7 @@ function IntroduceStarter({ service, status }: Pick<HelpState, "service"> & { st
   };
   return (
     <>
-      <ListHead id="help">people you can help</ListHead>
+      <ListHead id="help">you can help</ListHead>
       <div className="sv-hp-start">
         <p>
           <b>introduce people you know to people on Index.</b><br />

@@ -331,7 +331,7 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
         { id: "questions", label: "questions", count: questionsLoaded ? questions.length : undefined },
         { id: "waiting", label: "waiting on you", count: loadingPeople ? undefined : waitingCount },
         ...(talking.length || working ? [{ id: "progress", label: "in progress", count: talking.length, loading: working }] : []),
-        ...(help.rows?.length ? [{ id: "help", label: "people you can help", count: help.rows.length }] : []),
+        ...(help.rows?.length ? [{ id: "help", label: "you can help", count: help.rows.length }] : []),
   ]);
 
   // A card opens its match beside Home; links and buttons inside it keep their own jobs.
