@@ -999,18 +999,42 @@ export class IntroducerDatabaseAdapter {
   // ─── introduction potential ────────────────────────────────────────────────
 
   /**
-   * Live public intents nobody has scored yet (new, or reworded since),
-   * newest first: the ones introducers cannot be shown until they are.
+   * Live public intents nobody has decided on yet (new, or reworded since),
+   * newest first: the ones introducers cannot be shown until someone does.
+   * `hosted` is false when the owner runs their own external agent, which
+   * Index cannot ask.
    */
-  async unscoredIntents(limit: number): Promise<{ id: string; text: string }[]> {
+  async unscoredIntents(limit: number): Promise<{ id: string; text: string; userId: string; ownerName: string | null; ownerIntro: string | null; hosted: boolean }[]> {
     const result = await db.execute(sql`
-      select i.id, i.payload from intents i join users u on u.id = i.user_id
+      select i.id, i.payload, u.id as user_id, u.name as owner_name, u.intro as owner_intro,
+             not exists (select 1 from agents a
+                         where a.owner_id = u.id and a.type = 'external' and a.handle_negotiations and a.deleted_at is null) as hosted
+      from intents i join users u on u.id = i.user_id
       where ${LIVE_PUBLIC_INTENT} and i.intro_potential is null
         and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.visibility = 'networks_only')
       order by i.created_at desc
       limit ${limit}
     `);
-    return rowsOf(result).map((r) => ({ id: String(r.id), text: String(r.payload ?? '') }));
+    return rowsOf(result).map((r) => ({
+      id: String(r.id), text: String(r.payload ?? ''), userId: String(r.user_id),
+      ownerName: (r.owner_name as string | null) ?? null, ownerIntro: (r.owner_intro as string | null) ?? null,
+      hosted: Boolean(r.hosted),
+    }));
+  }
+
+  /**
+   * An owner's other live intents, private ones included, newest first. Only
+   * their own agent reads these, to judge what they keep quiet.
+   */
+  async otherIntents(userId: string, exceptIntentId: string, limit: number): Promise<{ statement: string; private: boolean }[]> {
+    const result = await db.execute(sql`
+      select i.payload, i.is_private from intents i
+      where i.user_id = ${userId} and i.id <> ${exceptIntentId}
+        and i.archived_at is null and (i.status is null or i.status = 'active')
+      order by i.created_at desc
+      limit ${limit}
+    `);
+    return rowsOf(result).map((r) => ({ statement: String(r.payload ?? ''), private: Boolean(r.is_private) }));
   }
 
   /** Record an intent's introduction potential, unless its words changed while it was being judged. */

@@ -9,7 +9,7 @@ import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
-import { introPotential } from '../lib/introducer/potential';
+import { agentIntroPotential, introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
 import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
@@ -70,6 +70,8 @@ const TOP_UP_EVERY_MS = 6 * 60 * 60_000;
 /** Unscored intents judged per background pass, and how many at a time. */
 const SCORE_BATCH = 60;
 const SCORE_CONCURRENCY = 6;
+/** How many of the owner's other intents their agent reads when it decides. */
+const OTHER_INTENTS = 12;
 /** How many people the "ask someone" picker returns. */
 /** Pick a person: matches of each kind shown, contacts read per member intent, and pairs checked per run (each may be researched, a paid call). */
 const PICK_LIMIT = 6;
@@ -515,27 +517,38 @@ export class IntroducerService {
   }
 
   /**
-   * Judge intents nobody has scored yet for how much a warm introduction
-   * would help. One that clears the threshold is matched to introducers at
-   * once, since it may be older than the sweep's cursor; the rest are never
-   * shown to them. A failed judgment leaves the intent for the next pass.
-   * @returns How many were scored.
+   * Decide, for intents nobody has decided on yet, whether introducers may
+   * be shown them. The intent's own agent decides, reading its owner's other
+   * intents. An owner who runs their own external agent cannot be asked, so
+   * theirs are scored from the text alone. One that clears the threshold is
+   * matched to introducers at once, since it may be older than the sweep's
+   * cursor; the rest are never shown to them. A failed decision leaves the
+   * intent for the next pass.
+   * @returns How many were decided.
    */
   async scoreIntents(limit: number): Promise<number> {
     const pending = await this.adapter.unscoredIntents(limit);
     let scored = 0;
+    let byAgent = 0;
     for (let i = 0; i < pending.length; i += SCORE_CONCURRENCY) {
       await Promise.all(pending.slice(i, i + SCORE_CONCURRENCY).map(async (intent) => {
-        const score = await introPotential(intent.text);
+        const score = intent.hosted
+          ? await agentIntroPotential({
+            owner: { id: intent.userId, name: intent.ownerName, intro: intent.ownerIntro },
+            intent: { id: intent.id, text: intent.text },
+            others: await this.adapter.otherIntents(intent.userId, intent.id, OTHER_INTENTS),
+          })
+          : await introPotential(intent.text);
         if (score === null) return;
         await this.adapter.setIntroPotential(intent.id, intent.text, score);
         scored += 1;
+        if (intent.hosted) byAgent += 1;
         if (score >= INTRO_POTENTIAL_MIN) {
           await this.matchIntent(intent.id).catch((error) => logger.warn('Matching a scored intent failed', { intentId: intent.id, error: String(error) }));
         }
       }));
     }
-    if (scored) logger.info('Scored introduction potential', { scored });
+    if (scored) logger.info('Decided which intents introducers may see', { scored, byAgent });
     return scored;
   }
 
@@ -1489,7 +1502,7 @@ function profileLinks(urls: string[]): { label: string; value: string }[] {
 }
 
 /** The ghost agent's own name on its email, the way the personal agent signs as "Your agent". */
-const GHOST_AGENT_FROM = 'Your ghost agent on Index <updates@agent.index.network>';
+const GHOST_AGENT_FROM = 'Your agent on Index <updates@agent.index.network>';
 
 /**
  * The first email the contact gets, once the agents agreed. Their ghost agent
@@ -1508,7 +1521,7 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
   const link = `${WEB_APP_URL}/login?next=${encodeURIComponent(`/u/${row.memberId}`)}`;
   const url = escapeHtml(link);
   const work = row.memberIntent.trim() ? clip(row.memberIntent, 300) : '';
-  const who = `I'm your ghost agent on index.network. ${intro} introduced you to ${member}, so Index set me up to speak for you until you're here yourself.`;
+  const who = `I'm your agent on index.network. ${intro} introduced you to ${member}, so Index set me up to speak for you until you're here yourself.`;
   // "said yes" only when it is true at send time.
   const agreed = `I talked it over with ${memberFirst}'s agent and we both think it's worth your time${row.memberSaidYes ? `. ${memberFirst} already said yes` : ''}. Nothing happens unless you say yes too.`;
   const cta = 'Sign in with this email to see it and decide';
@@ -1526,7 +1539,7 @@ function introEmail(row: { introducerName: string; memberId: string; memberName:
   ${work ? `<p>${escapeHtml(memberFirst)} is working on: ${escapeHtml(work)}</p>` : ''}
   <p>${escapeHtml(agreed)}</p>
   <p><a href="${url}" style="color: #111;">${cta}</a></p>
-  <p>Your ghost agent</p>
+  <p>Your agent</p>
   <p style="color: #999; font-size: 11px; margin-top: 28px;">${escapeHtml(why)} <a href="${escapeHtml(offLink)}" style="color: #999;">Remove me</a>. ${gone}</p>
 </div>`,
     text: `${hello}
@@ -1537,7 +1550,7 @@ ${agreed}
 
 ${cta}: ${link}
 
-Your ghost agent
+Your agent
 
 ${why} Remove me: ${offLink}
 ${gone}`,

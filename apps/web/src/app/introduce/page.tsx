@@ -289,6 +289,7 @@ function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
               aria-label={`your intro for ${first(proposal.member.name)} and ${first(who.name)}`}
               onChange={(e) => setText(e.target.value)}
             />
+            <div className="sv-hp-hint">{first(who.name)}&apos;s agent emails them your message if both agents agree it&apos;s a fit.</div>
             <div className="sv-actions">
               <button
                 type="button"
