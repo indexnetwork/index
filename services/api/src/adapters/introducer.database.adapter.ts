@@ -294,6 +294,23 @@ const PERSON_CONTACT = sql`c.name is not null and position('@' in c.name) = 0
 const JUDGED = sql`(p.metadata ? 'judgment' and p.confidence::float8 >= 0.5)`;
 
 /** Public, live intents whose owners verified their email: the only side the matcher reads. */
+/** Profiles that name one person, so a shared handle means a shared account. */
+const SAME_PERSON_LABELS = ['linkedin', 'twitter', 'github'];
+
+/** A profile link or handle reduced to its handle (`linkedin.com/in/jane/` → `jane`); null for anything but a profile. */
+export function socialHandle(value: string): string | null {
+  const handle = value.trim().toLowerCase()
+    .replace(/^https?:\/\//, '').replace(/^(www|m|mobile)\./, '')
+    .replace(/[?#].*$/, '').replace(/\/+$/, '')
+    .replace(/^(linkedin\.com\/in\/|x\.com\/|twitter\.com\/|github\.com\/|@)/, '');
+  return handle.length >= 3 && !handle.includes('/') && !handle.includes('.') ? handle : null;
+}
+
+/** `socialHandle` in SQL, over `s.value` (alias `s` user_socials). */
+const SOCIAL_HANDLE = sql`regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+  lower(trim(s.value)), '^https?://', ''), '^(www|m|mobile)\\.', ''), '[?#].*$', ''), '/+$', ''),
+  '^(linkedin\\.com/in/|x\\.com/|twitter\\.com/|github\\.com/|@)', '')`;
+
 /** A contact's researched seat (aliases `r` contact_research, `g` users): still unclaimed and not opted out. */
 const RESEARCHED_SEAT = sql`g.id = r.seat_user_id and g.deleted_at is null and g.email_verified = false`;
 
@@ -1386,6 +1403,36 @@ export class IntroducerDatabaseAdapter {
     return row?.photo ?? null;
   }
 
+  /**
+   * The account that already holds one of these profiles (LinkedIn, X or
+   * GitHub), whatever its email: the same person under another address.
+   * Live claimed accounts first, then unclaimed seats, then deleted ones.
+   */
+  async accountBySocials(links: { label: string; value: string }[]): Promise<{ id: string; emailVerified: boolean; deleted: boolean; avatar: string | null } | null> {
+    const wanted = links
+      .filter((l) => SAME_PERSON_LABELS.includes(l.label))
+      .map((l) => ({ label: l.label, handle: socialHandle(l.value) }))
+      .filter((l): l is { label: string; handle: string } => !!l.handle);
+    if (!wanted.length) return null;
+    const matches = sql.join(wanted.map((w) => sql`(s.label = ${w.label} and ${SOCIAL_HANDLE} = ${w.handle})`), sql` or `);
+    const [row] = rowsOf(await db.execute(sql`
+      select u.id, u.email_verified, u.deleted_at, u.avatar
+      from user_socials s join users u on u.id = s.user_id
+      where ${matches}
+      order by (u.deleted_at is null) desc, u.email_verified desc, u.created_at asc
+      limit 1
+    `));
+    return row ? { id: String(row.id), emailVerified: !!row.email_verified, deleted: row.deleted_at !== null, avatar: (row.avatar as string | null) ?? null } : null;
+  }
+
+  /** This address belongs to a member under another email: their contacts with it count as on Index. */
+  async markContactsOnIndex(email: string, userId: string): Promise<void> {
+    await db.execute(sql`
+      update contacts set matched_user_id = ${userId}
+      where email = ${email.toLowerCase()} and matched_user_id is null and owner_user_id <> ${userId}
+    `);
+  }
+
   /** A seat's profile links, as research stored them. */
   async seatSocials(seatUserId: string): Promise<string[]> {
     const rows = await db.select({ value: schema.userSocials.value }).from(schema.userSocials).where(eq(schema.userSocials.userId, seatUserId));
@@ -1564,11 +1611,16 @@ export class IntroducerDatabaseAdapter {
     await db.update(schema.contactResearch).set({ lastAttemptAt: new Date() }).where(eq(schema.contactResearch.email, email.toLowerCase()));
   }
 
-  /** The ghost found for an email, if any. */
+  /**
+   * The ghost found for an email, if it is still one. A seat can hold another
+   * address of the same person, so one claimed under that address is no seat.
+   */
   async foundSeatId(email: string): Promise<string | null> {
-    const [row] = await db.select({ id: schema.contactResearch.seatUserId }).from(schema.contactResearch)
-      .where(eq(schema.contactResearch.email, email.toLowerCase()));
-    return row?.id ?? null;
+    const [row] = rowsOf(await db.execute(sql`
+      select g.id from contact_research r join users g on ${RESEARCHED_SEAT}
+      where r.email = ${email.toLowerCase()}
+    `));
+    return row ? String(row.id) : null;
   }
 
   /** A found row lost its ghost: forget the result so the email is researched again after the backoff. */
@@ -1728,10 +1780,21 @@ export class IntroducerDatabaseAdapter {
       const [account] = await tx.select({ id: users.id, emailVerified: users.emailVerified, deletedAt: users.deletedAt })
         .from(users).where(sql`lower(${users.email}) = ${address}`).limit(1);
       if (account?.emailVerified && !account.deletedAt) return 'member';
-      await tx.insert(schema.doNotContact).values({ email: address, source }).onConflictDoNothing();
+      // Their ghost: the account under this address, or the seat research matched to it under another of their addresses.
+      let seat = account && !account.emailVerified ? { id: account.id, email: address, deletedAt: account.deletedAt } : null;
+      if (!seat && !account?.emailVerified) {
+        const [found] = rowsOf(await tx.execute(sql`
+          select g.id, g.email, g.deleted_at from contact_research r join users g on ${RESEARCHED_SEAT}
+          where r.email = ${address}
+        `));
+        if (found) seat = { id: String(found.id), email: String(found.email).toLowerCase(), deletedAt: found.deleted_at as Date | null };
+      }
+      // Both addresses: the person asked to stop, not one of their inboxes.
+      const addresses = seat && seat.email !== address ? [address, seat.email] : [address];
+      for (const a of addresses) await tx.insert(schema.doNotContact).values({ email: a, source }).onConflictDoNothing();
       // Only a ghost is stripped; a deleted member's own account is left as their deletion left it.
-      if (account && !account.emailVerified) {
-        const ghost = account.id;
+      if (seat) {
+        const ghost = seat.id;
         // End open introductions through the event log, as a decline does, so no later event revives them.
         const open = rowsOf(await tx.execute(sql`
           select id from opportunities
@@ -1754,14 +1817,15 @@ export class IntroducerDatabaseAdapter {
         await tx.update(users).set({
           // Neutral, so nobody who sees the ended introduction learns they asked to stop.
           name: 'Someone', intro: null, avatar: null, location: null,
-          email: `removed-${ghost}@removed.invalid`, deletedAt: account.deletedAt ?? new Date(), updatedAt: new Date(),
+          email: `removed-${ghost}@removed.invalid`, deletedAt: seat.deletedAt ?? new Date(), updatedAt: new Date(),
         }).where(eq(users.id, ghost));
+        await tx.delete(schema.contactResearch).where(eq(schema.contactResearch.seatUserId, ghost));
       }
-      await tx.delete(schema.contactResearch).where(eq(schema.contactResearch.email, address));
+      await tx.delete(schema.contactResearch).where(inArray(schema.contactResearch.email, addresses));
       await tx.execute(sql`
         update opportunity_proposals p set status = 'unmatched', failure = ${CANT_INTRODUCE}
         from contacts c
-        where c.id = p.contact_id and lower(c.email) = ${address} and p.status in ('proposed', 'checking')
+        where c.id = p.contact_id and lower(c.email) in (${sql.join(addresses.map((a) => sql`${a}`), sql`, `)}) and p.status in ('proposed', 'checking')
       `);
       // The line research wrote about them, on every desk's pairs with them.
       await tx.execute(sql`
@@ -1769,7 +1833,7 @@ export class IntroducerDatabaseAdapter {
         set metadata = (coalesce(p.metadata, '{}'::jsonb) #- '{card,contact}') #- '{judgment}',
             interpretation = jsonb_set(p.interpretation, '{reasoning}', '""'::jsonb)
         from contacts c
-        where c.id = p.contact_id and lower(c.email) = ${address}
+        where c.id = p.contact_id and lower(c.email) in (${sql.join(addresses.map((a) => sql`${a}`), sql`, `)})
       `);
       return 'stopped';
     });

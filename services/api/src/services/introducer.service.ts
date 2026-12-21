@@ -744,11 +744,15 @@ export class IntroducerService {
       return { kind: 'not_found' };
     }
     try {
+      const socials = profileLinks(research.socials);
+      // The same person under another address: their account, never a second one.
+      const same = await this.adapter.accountBySocials(socials);
+      if (same) return await this.adoptSamePerson(email, same);
       const created = await this.adapter.createSeat({
         email,
         name: publicName(research.name) ?? nameFromEmail(email),
         intro: research.headline.trim() || null,
-        socials: profileLinks(research.socials),
+        socials,
       });
       if (created) {
         await this.adapter.recordResearch(email, 'found', created.userId);
@@ -781,6 +785,24 @@ export class IntroducerService {
     if (!account.avatar) await this.storeSeatAvatar(account.id, { email, socials: await this.adapter.seatSocials(account.id) });
     logger.info('Contact research', { outcome: 'existing' });
     return { kind: 'seated', userId: account.id };
+  }
+
+  /**
+   * Research found a profile an account already holds under another address.
+   * A member is on Index (their contacts with this address now say so); a
+   * deleted account left; an unclaimed seat is the seat for this address too.
+   */
+  private async adoptSamePerson(email: string, account: EmailAccount): Promise<SeatOutcome> {
+    logger.info('Contact research', { outcome: 'same_person', claimed: account.emailVerified, deleted: account.deleted });
+    if (account.deleted) {
+      await this.adapter.recordResearch(email, 'not_found');
+      return { kind: 'opted_out' };
+    }
+    if (account.emailVerified) {
+      await this.adapter.markContactsOnIndex(email, account.id);
+      return { kind: 'on_index' };
+    }
+    return this.adoptAccount(email, account);
   }
 
   /** A photo for a seat, when one can be found; a seat without one is fine. */
