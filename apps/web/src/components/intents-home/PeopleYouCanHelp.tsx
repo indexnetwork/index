@@ -7,13 +7,12 @@ import { ListHead } from "@/components/intents-home/SplitView";
 import { useUndo } from "@/components/intents-home/undo";
 import NeverMenu, { type NeverWho } from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
-import { useShowMore } from "@/components/ui/ShowMore";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useContactsImport } from "@/hooks/useContactsImport";
 import type { HelpState } from "@/components/intents-home/useHelpRows";
 import type { HelpCandidate, HelpRow, PickablePerson } from "@/services/introducer";
 
-/** How many people show before "show all ›". */
+/** How many people Home shows; "show all ›" opens the rest on Introduce. */
 const SHOWN = 3;
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -33,7 +32,6 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
   // The candidate whose intro is being written, and its words.
   const [writing, setWriting] = useState<{ proposalId: string; text: string } | null>(null);
   const [sending, setSending] = useState<string | null>(null);
-  const list = useShowMore(rows ?? [], (row) => row.intentId === openId, SHOWN);
 
   // A face inside a row's line opens that profile, and so does the name once the row is open (folded, the name
   // opens the row like the rest of the line). The line is itself a button, so these are spans that act as links.
@@ -119,8 +117,8 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
 
   return (
     <>
-      <ListHead id="help" fold={list.fold}>people you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>
-      {list.shown.map((row) => {
+      <ListHead id="help" fold={rows.length > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>people you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>
+      {rows.slice(0, SHOWN).map((row) => {
         const open = row.intentId === openId;
         return (
           <div key={row.intentId} className={`sv-hp${open ? " on roomy" : ""}`}>

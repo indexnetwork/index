@@ -246,6 +246,9 @@ const LIVE_PUBLIC_INTENT = sql`
   i.archived_at is null and (i.status is null or i.status = 'active') and i.is_private = false
   and i.embedding is not null and u.email_verified and u.deleted_at is null and u.shadowbanned_at is null`;
 
+/** How far back an unscored intent may have been written or last changed and still be scored for introducers. */
+export const SCORE_WINDOW_DAYS = 7;
+
 /** The lowest introduction potential (0 to 100) an intent needs before introducers are shown it. */
 export const INTRO_POTENTIAL_MIN = 80;
 
@@ -998,6 +1001,7 @@ export class IntroducerDatabaseAdapter {
 
   // ─── introduction potential ────────────────────────────────────────────────
 
+  // Kept short so turning this on does not judge, match and look up contacts for every intent ever written.
   /**
    * Live public intents nobody has decided on yet (new, or reworded since),
    * newest first: the ones introducers cannot be shown until someone does.
@@ -1011,6 +1015,8 @@ export class IntroducerDatabaseAdapter {
                          where a.owner_id = u.id and a.type = 'external' and a.handle_negotiations and a.deleted_at is null) as hosted
       from intents i join users u on u.id = i.user_id
       where ${LIVE_PUBLIC_INTENT} and i.intro_potential is null
+        -- Only intents written or changed lately: an older one waits until its owner touches it.
+        and greatest(i.created_at, i.updated_at) > now() - ${sql.raw(`interval '${SCORE_WINDOW_DAYS} days'`)}
         and exists (select 1 from intent_networks inw where inw.intent_id = i.id and inw.visibility = 'networks_only')
       order by i.created_at desc
       limit ${limit}

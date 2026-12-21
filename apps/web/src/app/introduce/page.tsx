@@ -328,7 +328,8 @@ function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
  * into the whole intent and those people. One line is open at a time; a lone line starts open.
  */
 /** Where a person you added by name stands when they have no pairs to show. */
-type AddedState = "looking" | "none" | "idle";
+/** queued: another look is running, and this one starts when it ends. */
+type AddedState = "looking" | "queued" | "none" | "idle";
 
 const samePerson = (a: PickablePerson, b: PickablePerson) => a.kind === b.kind && a.id === b.id;
 /** Whether these pairs are for a person you added: their own, or ones with that contact in them. */
@@ -392,13 +393,15 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onPerson, searchContac
               <UserAvatar id={who.id} name={who.name} avatar={who.avatar} size={26} />
               <span className="sv-hp-t">
                 <b>{who.name}</b>
-                {state === "looking"
+                {state === "queued"
+                  ? `next in line. looking for ${name} starts when the current search finishes.`
+                  : state === "looking"
                   ? (who.kind === "member" ? `looking through your contacts for people ${name} should meet. each is checked first, so this takes a few minutes.` : `looking for people ${name} could help. each is checked first, so this takes a few minutes.`)
                   : state === "none"
                     ? `nobody worth introducing ${name} to right now.`
                     : (who.line ?? `no introductions for ${name} yet.`)}
               </span>
-              {state !== "looking" && <button type="button" className="sv-link" onClick={() => onLook(who)}>{state === "none" ? "look again" : "look"}</button>}
+              {state !== "looking" && state !== "queued" && <button type="button" className="sv-link" onClick={() => onLook(who)}>{state === "none" ? "look again" : "look"}</button>}
               <button type="button" className="sv-link" aria-label={`remove ${who.name}`} onClick={() => onRemove(who)}>remove</button>
             </div>
           </div>
@@ -524,8 +527,8 @@ function NeedsContacts({ status, importing, error, onConnect, onImport }: {
 }) {
   return (
     <ContactsSetup status={status} importing={importing} error={error} onConnect={onConnect} onImport={onImport}>
-      <p><b>Introduce people you know to people on Index.</b> When someone in your networks wants something one of your contacts could help with, you see the pair here. You write why they should meet and wake both agents. They meet only if both say yes.</p>
-      <p className="idk-dim">Pairs come from your contacts, so read them first. A contact hears from Index only after you wake the pair and the other person says yes, and then the email comes from you.</p>
+      <p><b>Introduce people you know to people on Index.</b> When someone in your networks wants something one of your contacts could help with, you see them here. You write why they should meet and send the intro. Their agents talk it over first, and they meet only if both people say yes.</p>
+      <p className="idk-dim">Suggestions come from your contacts, so connect them first. A contact hears from Index only after you send an intro and both agents agree it&apos;s a fit. Then their agent emails them your message.</p>
     </ContactsSetup>
   );
 }
@@ -613,17 +616,57 @@ export default function IntroducePage() {
 
   // Regenerate: new pairs from your closest contacts, each looked up and judged. Polls the desk until that is done.
   const [regenerating, setRegenerating] = useState(false);
+  // Who the look now running is for, so an empty desk after it reads as "nothing found".
+  const [lookedFor, setLookedFor] = useState<string | null>(null);
+  // One look runs at a time: people added meanwhile wait here, in order, and start as each one ends.
+  const lookQueue = useRef<PickablePerson[]>([]);
+  const [queued, setQueued] = useState<string[]>([]);
+  // Looks that ran to the end, so a person with nothing found keeps saying so after the next look starts.
+  const [looked, setLooked] = useState<Set<string>>(() => new Set());
+  const keyOf = (who: PickablePerson) => `${who.kind}:${who.id}`;
+  const enqueue = useCallback((who: PickablePerson, first = false) => {
+    const rest = lookQueue.current.filter((other) => keyOf(other) !== keyOf(who));
+    lookQueue.current = first ? [who, ...rest] : [...rest, who];
+    setQueued(lookQueue.current.map(keyOf));
+  }, []);
+
+  const startLook = useCallback(async (who: PickablePerson) => {
+    setError(null);
+    setLookedFor(keyOf(who));
+    setRegenerating(true);
+    try {
+      await service.generate(who);
+    } catch (err) {
+      setLookedFor(null);
+      if ((err as { status?: number }).status === 409) {
+        // A run is already going: wait for it, then this look goes first.
+        enqueue(who, true);
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Couldn't look for pairs");
+      if (!lookQueue.current.length) setRegenerating(false);
+    }
+  }, [service, enqueue]);
+
   useEffect(() => {
     if (!regenerating) return;
     const t = setInterval(() => {
       void (async () => {
         const running = await service.regenerating().catch(() => false);
         await refreshProposals();
-        if (!running) setRegenerating(false);
+        if (running) return;
+        setLookedFor((done) => {
+          if (done) setLooked((all) => new Set(all).add(done));
+          return done;
+        });
+        const next = lookQueue.current.shift();
+        setQueued(lookQueue.current.map(keyOf));
+        if (next) void startLook(next);
+        else setRegenerating(false);
       })();
     }, POLL_MS);
     return () => clearInterval(t);
-  }, [regenerating, service, refreshProposals]);
+  }, [regenerating, service, refreshProposals, startLook]);
 
   const regenerate = async () => {
     setError(null);
@@ -647,44 +690,36 @@ export default function IntroducePage() {
 
   // Pick a person: only their pairs show, and with none you can look for some just for them.
   const [person, setPerson] = useState<PickablePerson | null>(null);
-  // Who the last look was for, so an empty desk after it reads as "nothing found".
-  const [lookedFor, setLookedFor] = useState<string | null>(null);
   const personKey = person ? `${person.kind}:${person.id}` : null;
   const isTheirs = (p: OpportunityProposal) =>
     !person || (person.kind === "member" ? p.member.userId === person.id : p.contact.id === person.id);
 
+  // Look for pairs for one person. With a look already running, this one waits its turn.
   const generate = async (who: PickablePerson) => {
-    setError(null);
-    setLookedFor(`${who.kind}:${who.id}`);
-    setRegenerating(true);
-    try {
-      await service.generate(who);
-    } catch (err) {
-      // 409: a run is already going; keep polling it, but this look didn't start.
-      setLookedFor(null);
-      if ((err as { status?: number }).status !== 409) {
-        setRegenerating(false);
-        setError(err instanceof Error ? err.message : "Couldn't look for pairs");
-      }
-    }
+    if (regenerating) { enqueue(who); return; }
+    await startLook(who);
   };
 
   const picker = <IntroducePersonPicker search={service.people} value={person} onChange={setPerson} />;
 
   // On the desktop page a picked person is added to the list instead of filtering it.
   const [added, setAdded] = useState<PickablePerson[]>([]);
-  const addedState = (who: PickablePerson): AddedState =>
-    lookedFor !== `${who.kind}:${who.id}` ? "idle" : regenerating ? "looking" : "none";
+  const addedState = (who: PickablePerson): AddedState => {
+    const key = keyOf(who);
+    if (queued.includes(key)) return "queued";
+    if (lookedFor === key && regenerating) return "looking";
+    return looked.has(key) || lookedFor === key ? "none" : "idle";
+  };
 
   const noPairsFor = (who: PickablePerson, buttonClass: string) => {
     const name = first(who.name);
     if (regenerating) return <>Looking for pairs for {name}. Index checks each one on the web before it shows here, so this can take a few minutes.</>;
-    const looked = lookedFor === personKey;
+    const lookedHere = lookedFor === personKey || (!!personKey && looked.has(personKey));
     return (
       <>
-        {looked ? `Nothing worth introducing for ${name} right now.` : `No pairs with ${name} yet.`}
+        {lookedHere ? `Nothing worth introducing for ${name} right now.` : `No pairs with ${name} yet.`}
         <div className="ipk-go">
-          <button type="button" className={buttonClass} onClick={() => void generate(who)}>{looked ? "Look again" : `Find pairs for ${name}`}</button>
+          <button type="button" className={buttonClass} onClick={() => void generate(who)}>{lookedHere ? "Look again" : `Find pairs for ${name}`}</button>
         </div>
       </>
     );
@@ -821,7 +856,11 @@ export default function IntroducePage() {
                 added={added}
                 addedState={addedState}
                 onLook={(who) => void generate(who)}
-                onRemove={(who) => setAdded((all) => all.filter((other) => !samePerson(other, who)))}
+                onRemove={(who) => {
+                  setAdded((all) => all.filter((other) => !samePerson(other, who)));
+                  lookQueue.current = lookQueue.current.filter((other) => !samePerson(other, who));
+                  setQueued(lookQueue.current.map(keyOf));
+                }}
                 searchContacts={service.helpContacts}
                 onSuggest={async (intentId, contact) => { await service.suggest(intentId, contact.id); await refreshProposals(); }}
               />}

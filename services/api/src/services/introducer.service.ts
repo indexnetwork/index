@@ -51,12 +51,7 @@ const REGENERATE_MAX = TOP_CONTACTS * REGENERATE_PER_CONTACT;
 const REGENERATE_CONCURRENCY = 4;
 /** The judge's value (0 to 100) a pair needs to reach the desk: below it, one side gains too little. */
 const VALUE_FLOOR = 50;
-/** The desk: pairs shown, and how often one member or one contact may appear in them. */
-const DESK_SIZE = 50;
-const MAX_PER_PERSON = 2;
-/** On the desk a member may show with up to this many contacts; a contact still shows at most MAX_PER_PERSON times. */
-const MAX_PER_MEMBER = 3;
-/** People you can help: how many rows, and how many contacts each keeps. */
+/** The desk, on Home and on Introduce alike: how many people, and how many contacts each keeps. */
 const HELP_SIZE = 30;
 const HELP_CANDIDATES = 5;
 /** How many contacts each person on the desk should have, when that many fit. */
@@ -976,29 +971,14 @@ export class IntroducerService {
   // ─── the desk ──────────────────────────────────────────────────────────────
 
   /**
-   * The desk, best first. Going down the ranked pairs, one is kept only while
-   * its member and its contact have each shown fewer than twice, and the two
-   * of them not at all, so no one person fills it. A pair held back shows
-   * once others are woken or skipped.
+   * The desk, best first, the same pairs Home shows under "people you can
+   * help": each person appears for one intent, the one their best pair is
+   * for, with up to HELP_CANDIDATES contacts, for up to HELP_SIZE people.
+   * Their other intents wait until that one is introduced or skipped.
    */
   async proposals(userId: string): Promise<OpportunityProposalView[]> {
     this.topUpSoon(userId);
-    const rows = await this.adapter.proposals(userId);
-    const members = new Map<string, number>();
-    const contacts = new Map<string, number>();
-    const pairs = new Set<string>();
-    const kept = rows.filter((row) => {
-      if (row.status !== 'proposed') return true;
-      const member = row.member.userId;
-      const contact = row.contact.email.toLowerCase();
-      const pair = `${member} ${contact}`;
-      if (pairs.has(pair) || (members.get(member) ?? 0) >= MAX_PER_MEMBER || (contacts.get(contact) ?? 0) >= MAX_PER_PERSON) return false;
-      pairs.add(pair);
-      members.set(member, (members.get(member) ?? 0) + 1);
-      contacts.set(contact, (contacts.get(contact) ?? 0) + 1);
-      return true;
-    });
-    return kept.slice(0, DESK_SIZE).map(toProposalView);
+    return deskPairs(await this.adapter.proposals(userId)).map(toProposalView);
   }
 
   // ─── people you can help ───────────────────────────────────────────────────
@@ -1015,7 +995,7 @@ export class IntroducerService {
   }
 
   private async helpRows(userId: string): Promise<HelpRow[]> {
-    const rows = await this.adapter.proposals(userId);
+    const rows = deskPairs(await this.adapter.proposals(userId));
     const byIntent = new Map<string, HelpRow & { best: number }>();
     // Rows arrive best desk score first, so each intent's candidates do too.
     for (const row of rows) {
@@ -1031,7 +1011,6 @@ export class IntroducerService {
       };
       byIntent.set(id, group);
       if (row.status === 'proposed') group.best = Math.max(group.best, row.score);
-      if (group.candidates.length >= HELP_CANDIDATES) continue;
       const view = toProposalView(row);
       group.candidates.push({ proposalId: view.id, status: row.status === 'opening' ? 'opening' : 'proposed', contact: view.contact, draft: view.draft });
     }
@@ -1040,7 +1019,6 @@ export class IntroducerService {
     return [...byIntent.values()]
       .sort((a, b) => b.best - a.best)
       .filter((group) => !people.has(group.member.userId) && !!people.add(group.member.userId))
-      .slice(0, HELP_SIZE)
       .map(({ best: _best, ...group }) => group);
   }
 
@@ -1428,6 +1406,32 @@ export class IntroducerService {
     };
     await publishUserEvent(introducerId, event);
   }
+}
+
+/**
+ * Which ranked pairs the desk shows, for Home and Introduce alike. Going down
+ * the proposed pairs, best first: a person is shown for the intent of their
+ * best pair only, with up to HELP_CANDIDATES contacts, and only the first
+ * HELP_SIZE people are shown. Pairs already introduced or failed always stay.
+ */
+function deskPairs(rows: ProposalRow[]): ProposalRow[] {
+  const intentOf = new Map<string, string>();
+  const shown = new Map<string, number>();
+  const pairs = new Set<string>();
+  return rows.filter((row) => {
+    if (row.status !== 'proposed') return true;
+    const member = row.member.userId;
+    const intent = row.member.intentId;
+    if (!intentOf.has(member)) {
+      if (intentOf.size >= HELP_SIZE) return false;
+      intentOf.set(member, intent);
+    }
+    const pair = `${intent} ${row.contact.email.toLowerCase()}`;
+    if (intentOf.get(member) !== intent || pairs.has(pair) || (shown.get(intent) ?? 0) >= HELP_CANDIDATES) return false;
+    pairs.add(pair);
+    shown.set(intent, (shown.get(intent) ?? 0) + 1);
+    return true;
+  });
 }
 
 function toProposalView(row: ProposalRow): OpportunityProposalView {
