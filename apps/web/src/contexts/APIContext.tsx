@@ -12,6 +12,7 @@ import { createOpportunitiesService } from '@/services/opportunities';
 import { createConversationService } from '@/services/conversation';
 import { createAgentsService } from '@/services/agents';
 import { createNegotiationService } from '@/services/negotiations';
+import { createAvailabilityService } from '@/services/availability';
 
 export interface APIContextType {
   networksService: ReturnType<typeof createNetworksService>;
@@ -26,6 +27,7 @@ export interface APIContextType {
   conversationService: ReturnType<typeof createConversationService>;
   agentsService: ReturnType<typeof createAgentsService>;
   negotiationService: ReturnType<typeof createNegotiationService>;
+  availabilityService: ReturnType<typeof createAvailabilityService>;
 }
 
 const APIContext = createContext<APIContextType | undefined>(undefined);
@@ -46,6 +48,7 @@ export function APIProvider({ children }: { children: ReactNode }) {
     conversationService: createConversationService(api),
     agentsService: createAgentsService(api),
     negotiationService: createNegotiationService(api),
+    availabilityService: createAvailabilityService(api),
   }), [api]);
 
   return (
@@ -121,4 +124,9 @@ export function useAgents() {
 export function useNegotiations() {
   const { negotiationService } = useAPI();
   return negotiationService;
+}
+
+export function useAvailability() {
+  const { availabilityService } = useAPI();
+  return availabilityService;
 }

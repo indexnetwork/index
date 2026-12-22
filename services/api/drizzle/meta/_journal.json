@@ -281,6 +281,13 @@
       "when": 1797824988928,
       "tag": "0039_intent_allowed_seats",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0040_create_user_plugins",
+      "breakpoints": true
     }
   ]
 }

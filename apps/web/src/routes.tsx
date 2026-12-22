@@ -185,6 +185,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/agents", () => import("@/app/agents/page")),
       },
       {
+        path: "/availability",
+        lazy: lazyRoute("/availability", () => import("@/app/availability/page")),
+      },
+      {
         path: "/agents/:id",
         lazy: lazyRoute("/agents/:id", () => import("@/app/agents/[id]/page")),
       },
@@ -220,6 +224,14 @@ export const router = createBrowserRouter([
       {
         path: "/settings",
         lazy: lazyRoute("/settings", () => import("@/app/settings/page")),
+      },
+      {
+        path: "/settings/integrations",
+        lazy: lazyRoute("/settings/integrations", () => import("@/app/settings/integrations/page")),
+      },
+      {
+        path: "/integrations/callback",
+        lazy: lazyRoute("/integrations/callback", () => import("@/app/integrations/callback/page")),
       },
       {
         path: "/settings/:tab",
