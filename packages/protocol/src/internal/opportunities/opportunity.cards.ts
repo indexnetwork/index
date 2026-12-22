@@ -118,14 +118,17 @@ function viewerHasCommitted(opportunity: Opportunity, viewerId: string): boolean
 
 /**
  * Which row keeps a person's single radar slot.
- * Accepted first, then a pending row this viewer already committed to,
- * then other live rows. Rejected and expired never take the slot from those.
+ * Accepted first, then a pending row this viewer already committed to, then
+ * a pending row waiting on the viewer, then negotiating rows. A newer
+ * negotiation with the same person never hides an agreement waiting on the
+ * viewer, and pending rows sort ahead of negotiations so the list limit never
+ * drops them. Rejected and expired never take the slot from those.
  */
 function counterpartSlotRank(opportunity: Opportunity, viewerId: string): number {
-  if (opportunity.status === 'rejected' || opportunity.status === 'expired') return 3;
+  if (opportunity.status === 'rejected' || opportunity.status === 'expired') return 4;
   if (opportunity.status === 'accepted') return 0;
-  if (opportunity.status === 'pending' && viewerHasCommitted(opportunity, viewerId)) return 1;
-  return 2;
+  if (opportunity.status === 'pending') return viewerHasCommitted(opportunity, viewerId) ? 1 : 2;
+  return 3;
 }
 
 function stampViewerCommitted(card: OpportunityCard, viewerCommitted: boolean): OpportunityCard {
