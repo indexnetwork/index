@@ -64,11 +64,21 @@ interface CallUsage {
  * tokens and OpenRouter's cost. Railway keeps stdout, so spend can be traced
  * to the feature behind it without a dashboard.
  */
+/** Which owner, intent and operation a call ran for, as the run told OpenRouter (see loop.ts). */
+type Who = { user?: string; intent?: string; op?: string };
+
+function whoOf(providerOptions: unknown): Who {
+  const openrouter = (providerOptions as { openrouter?: { user?: unknown; session_id?: unknown; trace?: { generation_name?: unknown } } } | undefined)?.openrouter;
+  const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+  return { user: text(openrouter?.user), intent: text(openrouter?.session_id), op: text(openrouter?.trace?.generation_name) };
+}
+
 function usageLog(caller: string): Parameters<typeof wrapLanguageModel>[0]["middleware"] {
-  const write = (started: number, modelId: string | undefined, usage: CallUsage | undefined, metadata: unknown, error?: unknown) => {
+  const write = (started: number, who: Who, modelId: string | undefined, usage: CallUsage | undefined, metadata: unknown, error?: unknown) => {
     const openrouter = (metadata as { openrouter?: { provider?: string; usage?: { cost?: number } } } | undefined)?.openrouter;
     console.info(`[llm] ${JSON.stringify({
       caller,
+      ...who,
       model: modelId,
       provider: openrouter?.provider,
       in: usage?.inputTokens?.total,
@@ -81,26 +91,28 @@ function usageLog(caller: string): Parameters<typeof wrapLanguageModel>[0]["midd
   };
   return {
     specificationVersion: "v4",
-    wrapGenerate: async ({ doGenerate }) => {
+    wrapGenerate: async ({ doGenerate, params }) => {
       const started = Date.now();
+      const who = whoOf(params.providerOptions);
       try {
         const result = await doGenerate();
-        write(started, result.response?.modelId, result.usage, result.providerMetadata);
+        write(started, who, result.response?.modelId, result.usage, result.providerMetadata);
         return result;
       } catch (error) {
-        write(started, undefined, undefined, undefined, error);
+        write(started, who, undefined, undefined, undefined, error);
         throw error;
       }
     },
-    wrapStream: async ({ doStream }) => {
+    wrapStream: async ({ doStream, params }) => {
       const started = Date.now();
+      const who = whoOf(params.providerOptions);
       const result = await doStream();
       let modelId: string | undefined;
       const stream = result.stream.pipeThrough(new TransformStream({
         transform(part, controller) {
           if (part.type === "response-metadata") modelId = part.modelId ?? modelId;
-          if (part.type === "finish") write(started, modelId, part.usage, part.providerMetadata);
-          if (part.type === "error") write(started, modelId, undefined, undefined, part.error);
+          if (part.type === "finish") write(started, who, modelId, part.usage, part.providerMetadata);
+          if (part.type === "error") write(started, who, modelId, undefined, undefined, part.error);
           controller.enqueue(part);
         },
       }));
