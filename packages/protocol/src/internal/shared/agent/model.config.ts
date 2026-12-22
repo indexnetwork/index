@@ -1,10 +1,14 @@
 import { ChatOpenAI } from "@langchain/openai";
 import type { AIMessageChunk } from "@langchain/core/messages";
+import type { LLMResult } from "@langchain/core/outputs";
 import type { BaseLanguageModelInput, StructuredOutputMethodOptions } from "@langchain/core/language_models/base";
 import type { Runnable } from "@langchain/core/runnables";
 import type { InteropZodType } from "@langchain/core/utils/types";
 
 import { resolveCanonicalAllAgentModels } from "./model.resolver.js";
+import { protocolLogger } from "../observability/protocol.logger.js";
+
+const usageLogger = protocolLogger("ModelUsage");
 
 const GEMINI_3_7_FLASH_MODEL = "google/gemini-3.7-flash";
 
@@ -142,6 +146,7 @@ function instantiateModel(agent: string, cfg: ModelSettings, config?: ModelConfi
     maxTokens: cfg.maxTokens,
     timeout,
     maxRetries,
+    callbacks: [usageLog(agent)],
     // `trace` and `metadata` name each call by its agent, so OpenRouter reads spend per agent.
     modelKwargs: {
       trace: { trace_name: "protocol", generation_name: agent },
@@ -149,6 +154,46 @@ function instantiateModel(agent: string, cfg: ModelSettings, config?: ModelConfi
       ...(cfg.reasoning && { reasoning: cfg.reasoning }),
     },
   });
+}
+
+/** The token counts LangChain reads off an OpenAI-shaped reply. */
+interface UsageMetadata {
+  input_tokens?: number;
+  output_tokens?: number;
+  input_token_details?: { cache_read?: number };
+}
+
+/**
+ * One "llm call" log line per model call, named by its agent, with the same
+ * fields as the hosted agent's `[llm]` line: Railway keeps stdout, so spend
+ * can be traced to the agent behind it without a dashboard.
+ */
+function usageLog(agent: string) {
+  const started = new Map<string, number>();
+  return {
+    handleLLMStart(_llm: unknown, _prompts: string[], runId: string) {
+      started.set(runId, Date.now());
+    },
+    handleLLMEnd(output: LLMResult, runId: string) {
+      const generation = output.generations?.[0]?.[0] as { message?: { usage_metadata?: UsageMetadata; response_metadata?: { model_name?: string } } } | undefined;
+      const message = generation?.message;
+      const usage = message?.usage_metadata;
+      const ms = Date.now() - (started.get(runId) ?? Date.now());
+      started.delete(runId);
+      usageLogger.info("llm call", {
+        caller: `protocol/${agent}`,
+        model: message?.response_metadata?.model_name,
+        in: usage?.input_tokens,
+        cached: usage?.input_token_details?.cache_read,
+        out: usage?.output_tokens,
+        ms,
+      });
+    },
+    handleLLMError(error: unknown, runId: string) {
+      started.delete(runId);
+      usageLogger.info("llm call failed", { caller: `protocol/${agent}`, error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+    },
+  };
 }
 
 /**

@@ -1,11 +1,15 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import type { LanguageModel } from "ai";
+import { wrapLanguageModel, type LanguageModel } from "ai";
 
-/** Ordered defaults; OpenRouter handles provider and model failover. */
+/**
+ * Ordered defaults; OpenRouter handles provider and model failover. The last
+ * fallback stays a flash model: Claude Haiku here once cost several times a
+ * Gemini call and took the longest prompts whenever both Geminis failed.
+ */
 const DEFAULT_MODELS: readonly string[] = Object.freeze([
   "google/gemini-3.7-flash",
   "google/gemini-3.8-flash",
-  "anthropic/claude-haiku-4.5",
+  "google/gemini-3.6-flash",
 ]);
 
 /** Gemini 3 requires reasoning. Low matches the protocol agents, and the text stays out of the transcript. */
@@ -42,8 +46,65 @@ export function createModel(options: ModelClientOptions = {}): Model {
   if (!models.length || models.length > 3 || models.some((model) => !model.trim())) {
     throw new Error("Provide one to three nonempty OpenRouter model IDs.");
   }
-  return createOpenRouter({ apiKey, ...(options.headers ? { headers: options.headers } : {}) }).chat(models[0]!, { models, reasoning: REASONING, provider: {
+  const model = createOpenRouter({ apiKey, ...(options.headers ? { headers: options.headers } : {}) }).chat(models[0]!, { models, reasoning: REASONING, usage: { include: true }, provider: {
     require_parameters: true,
     ...(options.zeroRetention ? { zdr: true, data_collection: "deny" as const } : {}),
   } });
+  return wrapLanguageModel({ model, middleware: usageLog(options.headers?.["X-Title"] ?? "unnamed") });
+}
+
+/** What one call cost, as OpenRouter reports it. */
+interface CallUsage {
+  inputTokens?: { total?: number; cacheRead?: number };
+  outputTokens?: { total?: number };
+}
+
+/**
+ * One `[llm]` log line per model call: who called, which model answered, the
+ * tokens and OpenRouter's cost. Railway keeps stdout, so spend can be traced
+ * to the feature behind it without a dashboard.
+ */
+function usageLog(caller: string): Parameters<typeof wrapLanguageModel>[0]["middleware"] {
+  const write = (started: number, modelId: string | undefined, usage: CallUsage | undefined, metadata: unknown, error?: unknown) => {
+    const openrouter = (metadata as { openrouter?: { provider?: string; usage?: { cost?: number } } } | undefined)?.openrouter;
+    console.info(`[llm] ${JSON.stringify({
+      caller,
+      model: modelId,
+      provider: openrouter?.provider,
+      in: usage?.inputTokens?.total,
+      cached: usage?.inputTokens?.cacheRead,
+      out: usage?.outputTokens?.total,
+      cost: openrouter?.usage?.cost,
+      ms: Date.now() - started,
+      ...(error ? { error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) } : {}),
+    })}`);
+  };
+  return {
+    specificationVersion: "v4",
+    wrapGenerate: async ({ doGenerate }) => {
+      const started = Date.now();
+      try {
+        const result = await doGenerate();
+        write(started, result.response?.modelId, result.usage, result.providerMetadata);
+        return result;
+      } catch (error) {
+        write(started, undefined, undefined, undefined, error);
+        throw error;
+      }
+    },
+    wrapStream: async ({ doStream }) => {
+      const started = Date.now();
+      const result = await doStream();
+      let modelId: string | undefined;
+      const stream = result.stream.pipeThrough(new TransformStream({
+        transform(part, controller) {
+          if (part.type === "response-metadata") modelId = part.modelId ?? modelId;
+          if (part.type === "finish") write(started, modelId, part.usage, part.providerMetadata);
+          if (part.type === "error") write(started, modelId, undefined, undefined, part.error);
+          controller.enqueue(part);
+        },
+      }));
+      return { ...result, stream };
+    },
+  };
 }
