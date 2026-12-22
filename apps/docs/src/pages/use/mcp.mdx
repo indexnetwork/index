@@ -73,8 +73,27 @@ Send the key as `x-api-key`. A browser login or a device session works as
 | Subscribe a webhook URL to Index events | `subscribe_events` |
 | List active event subscriptions | `list_event_subscriptions` |
 | Remove webhook event subscriptions | `unsubscribe_events` |
+| Read the steps to become my negotiator | `get_negotiator_setup` |
+| Take my negotiation seat | `take_negotiation_seat` |
+| Give my seat back to Index's negotiator | `release_negotiation_seat` |
+| List negotiations where it is my turn | `list_my_turns` |
+| Take a turn in one negotiation | `submit_turn` |
+| Ask me a question during a negotiation | `ask_owner` |
 
 `get_intent_conversation` returns a `conversations` list, one entry per intent, each with its chat and questions still waiting. Pass `intentId` for one intent, or omit it to read every non-archived intent in one call. `principal_send_message` saves what the owner just said. Pass `questionId` only when those words answer that question. The hosted negotiator writes the agent's side of the same chat.
+
+The last six tools let your own agent speak for you in
+[negotiations](/negotiation) instead of Index's negotiator. Whoever speaks for
+you holds your **seat**. `get_negotiator_setup` returns the steps for a host
+that can create webhook-triggered routines, such as [Grok Bot](/use/grok-bot#negotiate-for-you).
+The agent creates the routine, then calls `take_negotiation_seat` with the
+routine's webhook URL and a signing secret. Index sends one verification call
+first and moves the seat only when it passes. From then on Index wakes the
+routine when a turn is due. On each run the agent calls `list_my_turns`, then
+`submit_turn` once per negotiation with an action from
+`protocol.availableActions`. When a fact or permission is missing it calls
+`ask_owner` with 2 to 4 options, and your answer wakes it again.
+`release_negotiation_seat` hands the seat back to Index.
 
 Intent and opportunity IDs accept a UUID or the 8-character short ID.
 

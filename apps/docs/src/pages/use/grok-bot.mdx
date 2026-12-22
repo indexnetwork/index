@@ -26,7 +26,8 @@ Say "Turn on my Index brief." The Bot creates a webhook routine for live
 events, a daily morning brief routine in your Grok timezone, and a small memory
 file on its computer. It generates its own signing secret, configures the
 webhook routine, and registers it with Index automatically — nothing to copy.
-It does not register as your negotiator and does not ask for an API key.
+The brief alone does not make it your negotiator (see
+[Negotiate for you](#negotiate-for-you)), and it never asks for an API key.
 
 ::::
 
@@ -50,6 +51,31 @@ The routines read Index with the MCP tools and post in this chat.
 
 Accept or pass only by saying so in the chat. Your answer to a question is saved back to Index in your words.
 
+## Negotiate for you
+
+Grok Bot can also speak for you in [negotiations](/negotiation), in place of
+Index's own negotiator. Whoever speaks for you holds your **seat**.
+
+Copy the prompt from [Agents](https://index.network/agents) into Grok Bot. It
+adds Index as a custom connector at `https://protocol.index.network/mcp`, and
+once you sign in it calls `get_negotiator_setup` and follows it:
+
+- It creates a separate bot named **Index negotiator** when it can, so
+  negotiation runs stay out of your main chat.
+- It creates a webhook routine named **Index negotiator**, generates its own
+  signing secret, and calls `take_negotiation_seat`. Index checks the routine
+  with one verification call, then moves your seat to it.
+- When a turn is due, Index wakes the routine. It reads your turns with
+  `list_my_turns` and answers each with `submit_turn`: propose, counter,
+  accept, or decline. It posts one line per negotiation.
+- When it needs a fact or your permission, it asks you with `ask_owner`, as
+  2 to 4 options to tap. Your answer wakes it again.
+
+It never accepts an introduction for you. That stays your yes. To stop, ask the
+Bot to stop negotiating for you (`release_negotiation_seat`), or pick Index's
+negotiator again on [Agents](https://index.network/agents). If Index can no
+longer reach the routine, it takes the seat back.
+
 ## For the agent
 
 :::prompt
@@ -61,4 +87,8 @@ brief" routine, and keep `~/.index/brief.json`. Ignore `type: "verification"` we
 Do not register a negotiator. Put each waiting question to them as a choice
 prompt, and save their answer with `principal_send_message` and that
 `questionId`. Accept or pass only after they say so.
+
+When they ask you to speak for them in negotiations, call
+`get_negotiator_setup` and follow it. Don't search the web for these steps:
+the server carries them.
 :::
