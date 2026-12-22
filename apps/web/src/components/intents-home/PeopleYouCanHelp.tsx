@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router";
 import UserAvatar from "@/components/UserAvatar";
 import { ListHead } from "@/components/intents-home/SplitView";
 import { useUndo } from "@/components/intents-home/undo";
+import NeverMenu, { type NeverWho } from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useContactsImport } from "@/hooks/useContactsImport";
@@ -109,6 +110,25 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
     });
   };
 
+  // "Never suggest", from the "⋯" beside a contact: the person leaves for good, or that contact leaves every row.
+  const never = (row: HelpRow, candidate: HelpCandidate, side: NeverWho) => {
+    const before = rows;
+    const memberId = row.member.userId;
+    const contactId = candidate.contact.id;
+    setRows((current) => current && (side === "member"
+      ? current.filter((r) => r.member.userId !== memberId)
+      : current.flatMap((r) => {
+        const candidates = r.candidates.filter((c) => c.contact.id !== contactId);
+        return candidates.length ? [{ ...r, candidates }] : [];
+      })));
+    if (side === "member" && openId === row.intentId) setOpenId(null);
+    const back = () => setRows(before);
+    later(`won't suggest ${side === "member" ? row.member.name : candidate.contact.name} again`, () => {
+      (side === "member" ? service.setMemberExcluded(memberId, true) : service.setExcluded(contactId, true))
+        .catch(() => { showError("couldn't save that."); back(); });
+    }, back);
+  };
+
   const notThem = (row: HelpRow, candidate: HelpCandidate) => {
     const at = row.candidates.findIndex((c) => c.proposalId === candidate.proposalId);
     patch(row.intentId, (r) => {
@@ -205,6 +225,7 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
                         <span className="sv-actions sv-hp-act">
                           <button type="button" className="sv-btn sm" onClick={() => setWriting({ proposalId: candidate.proposalId, text: candidate.draft })}>introduce</button>
                           <button type="button" className="sv-link sv-hp-skip" onClick={() => notThem(row, candidate)}>skip</button>
+                          <NeverMenu memberName={row.member.name} contactName={name} onNever={(side) => never(row, candidate, side)} />
                         </span>
                       )}
                     </div>

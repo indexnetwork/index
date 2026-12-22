@@ -158,6 +158,8 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   importContacts: () => api.post<{ total: number; onIndex: number }>('/introducer/contacts/import'),
   proposals: () => api.get<{ proposals: OpportunityProposal[] }>('/introducer/proposals').then((r) => r.proposals),
   introductions: () => api.get<{ introductions: IntroductionProgress[] }>('/introducer/introductions').then((r) => r.introductions),
+  /** "Clear" on Introduce: every introduction of yours that has ended leaves the list. */
+  clearIntroductions: () => api.post<{ cleared: number }>('/introducer/introductions/clear'),
   skip: (id: string) => api.post<{ ok: true }>(`/introducer/proposals/${id}/skip`),
   /** New pairs from contacts research already found; judging runs in the background. */
   regenerate: () => api.post<{ contacts: number; pairs: number }>('/introducer/regenerate'),

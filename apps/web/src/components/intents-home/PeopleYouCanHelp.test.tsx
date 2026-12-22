@@ -6,7 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { HelpRow } from "@/services/introducer";
 
 // "undo" sends at once here.
-vi.mock("@/components/intents-home/undo", () => ({ useUndo: () => (_text: string, commit: () => unknown) => commit() }));
+// The toast's second button ("never suggest …") is kept here, to press.
+const toast: { text?: string; link?: { label: string; go: () => void } } = {};
+vi.mock("@/components/intents-home/undo", () => ({
+  useUndo: () => (text: string, commit: () => unknown, _undo?: () => void, link?: { label: string; go: () => void }) => { toast.text = text; toast.link = link; return commit(); },
+}));
 vi.mock("@/contexts/NotificationContext", () => ({ useNotifications: () => ({ error: vi.fn() }) }));
 const connect = vi.fn();
 const doImport = vi.fn();
@@ -137,6 +141,16 @@ describe("you can help", () => {
     expect(screen.queryByText("Lena Ortiz")).toBeNull();
   });
 
+  it("never suggests a person again from the \"⋯\" beside a contact", async () => {
+    const setMemberExcluded = vi.fn().mockResolvedValue({ ok: true });
+    render(<Section service={{ setMemberExcluded }} />);
+    fireEvent.click(screen.getByText("Ashish Rao"));
+    fireEvent.click(screen.getAllByLabelText("More")[0]);
+    fireEvent.click(screen.getByText("never suggest Ashish"));
+    expect(screen.queryByText("Ashish Rao")).toBeNull();
+    await waitFor(() => expect(setMemberExcluded).toHaveBeenCalledWith(expect.any(String), true));
+  });
+
   it("adds a contact you type in yourself, with an empty intro to write", async () => {
     const helpContacts = vi.fn().mockResolvedValue([{ kind: "contact", id: "c-nora", name: "Nora Vale", avatar: null, line: "Partner at a seed fund" }]);
     const suggest = vi.fn().mockResolvedValue({ ok: true });
@@ -163,6 +177,11 @@ describe("you can help", () => {
     expect(screen.queryByText("Ashish Rao")).toBeNull();
     expect(screen.queryByText("Priya Nair")).toBeNull();
     expect(setMemberExcluded).not.toHaveBeenCalled();
+    // The message that follows offers to make it for good.
+    expect(toast.text).toBe("skipped Ashish Rao");
+    expect(toast.link?.label).toBe("never suggest Ashish");
+    toast.link!.go();
+    expect(setMemberExcluded).toHaveBeenCalledWith("u-b", true);
   });
 
   it("introduces someone already on Index with your own note", async () => {

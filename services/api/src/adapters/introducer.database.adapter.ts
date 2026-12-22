@@ -1949,8 +1949,11 @@ export class IntroducerDatabaseAdapter {
 
   // ─── progress ──────────────────────────────────────────────────────────────
 
-  /** Introductions the viewer opened, newest first: who, and the opportunity's status. Never the turns. */
-  async introductions(viewerId: string, opportunityId?: string, limit = 20): Promise<IntroductionRow[]> {
+  /**
+   * Introductions the viewer opened, newest first: who, and the opportunity's status. Never the turns.
+   * `hideCleared` leaves out ended ones the viewer cleared from their list.
+   */
+  async introductions(viewerId: string, opportunityId?: string, limit = 20, hideCleared = false): Promise<IntroductionRow[]> {
     const result = await db.execute(sql`
       select o.id as opportunity_id, o.status, o.created_at, o.updated_at,
              o.metadata->'introducer'->>'context' as context,
@@ -1976,6 +1979,7 @@ export class IntroducerDatabaseAdapter {
         and (ib.id is not null or (n.responder_intent_id is null and o.actors->1->>'via' is not null)
              or o.metadata->'introducer'->>'notify' = 'true')
         ${opportunityId ? sql`and o.id = ${opportunityId}` : sql``}
+        ${hideCleared ? sql`and not (o.metadata->>'introClearedAt' is not null and o.status in ('accepted', 'rejected', 'expired'))` : sql``}
       order by o.created_at desc
       limit ${limit}
     `);
@@ -1988,6 +1992,24 @@ export class IntroducerDatabaseAdapter {
       a: { userId: String(r.a_user), name: String(r.a_name), avatar: (r.a_avatar as string | null) ?? null, intentText: String(r.a_text) },
       b: { userId: String(r.b_user), name: String(r.b_name), avatar: (r.b_avatar as string | null) ?? null, intentText: String(r.b_text) },
     }));
+  }
+
+  /**
+   * "Clear" on the introducer's list: every introduction they opened that has
+   * ended leaves it. The introductions themselves are untouched.
+   *
+   * @returns How many were cleared.
+   */
+  async clearEndedIntroductions(viewerId: string): Promise<number> {
+    const result = await db.execute(sql`
+      update opportunities
+      set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('introClearedAt', now()::text)
+      where metadata->'introducer'->>'userId' = ${viewerId}
+        and status in ('accepted', 'rejected', 'expired')
+        and metadata->>'introClearedAt' is null
+      returning id
+    `);
+    return rowsOf(result).length;
   }
 
   /**
