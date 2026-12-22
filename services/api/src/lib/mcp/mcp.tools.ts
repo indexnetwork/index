@@ -6,6 +6,7 @@ import { z } from 'zod-v4';
 import { AGENT_DM_ID, AgentConversationError, ConversationService } from '../../services/conversation.service';
 import { IntentCreateRejectedError, IntentNetworkMembershipError, IntentPreparationFailedError, intentService } from '../../services/intent.service';
 import { enrichmentService } from '../../services/enrichment.service';
+import { isProfileHeld } from '../../adapters/profile-hold.database.adapter';
 import { REPORT_NOTE_MAX, introducerService } from '../../services/introducer.service';
 import { negotiationService } from '../../services/negotiation.service';
 import { networkService } from '../../services/network.service';
@@ -472,8 +473,10 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       }
 
       try {
+        // With no intro, Index searches for no one yet (see profile-hold), so there is nothing to watch.
+        const held = await isProfileHeld(principal.userId);
         // Without progress notifications resetting the host's timeout, a long quiet wait looks stalled.
-        const watchFor = Math.min(watchSeconds ?? 60, clientRequestedProgress(ctx) ? 300 : 20);
+        const watchFor = held ? 0 : Math.min(watchSeconds ?? 60, clientRequestedProgress(ctx) ? 300 : 20);
         // Snapshot the stream tail before creating: discovery frames can land before create() returns.
         const sinceId = watchFor > 0 ? await userEventTail(principal.userId) : null;
         await step('Creating your intent...');
@@ -485,6 +488,23 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           { sourceType, sourceId },
           { visibility, isPrivate, allowedSeats },
         );
+        if (held) {
+          const url = appLink('i', created.id);
+          const owner = await userService.findWithGraph(principal.userId);
+          const missing = owner ? missingProfileFields({ ...owner, socialCount: owner.socials.length }) : ['intro' as const];
+          const draft = await pendingProfileDraft(principal.userId, owner?.onboarding);
+          return mcpSuccess(
+            {
+              intentId: created.id, url, networkIds: created.networkIds, sourceType, sourceId,
+              matching: 'waiting_for_intro', profileMissing: missing,
+              ...(draft && { draft: { intro: draft.intro, location: draft.location, socials: draft.socials } }),
+            },
+            [
+              `${mdLink(intentLabel(prepared.payload), url)} — saved`,
+              'Index starts looking for people once they have an intro: other people\'s agents read it to decide whether meeting them makes sense. Show them a short draft of their intro, location, and links now (start from draft when present), save it with update_my_profile once they confirm, and the search starts on its own.',
+            ].join('\n'),
+          );
+        }
         await step('Discovering counterparties...');
         // The intent exists now, so a watch failure must degrade to the plain created result.
         let watch: IntentWatchOutcome | null = null;

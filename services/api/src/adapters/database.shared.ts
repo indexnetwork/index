@@ -212,10 +212,16 @@ export async function persistProfileIdentityToUser(userId: string, profile: User
   if (identity.bio?.trim()) update.intro = identity.bio.trim();
   if (identity.location?.trim()) update.location = identity.location.trim();
   if (Object.keys(update).length === 0) return;
+  const [before] = update.intro ? await db.select({ intro: users.intro }).from(users).where(eq(users.id, userId)).limit(1) : [];
   await db.update(users)
     .set({ ...update, updatedAt: new Date() })
     .where(eq(users.id, userId));
   await publishUserInvalidation(userId, 'agent.configuration');
+  if (update.intro) {
+    // Imported late: the profile hold reads this module.
+    const { noteIntroWritten } = await import('./profile-hold.database.adapter');
+    await noteIntroWritten(userId, before?.intro, update.intro);
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

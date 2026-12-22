@@ -17,6 +17,7 @@ import { AgentDatabaseAdapter } from '../../adapters/agent.database.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
 import { listOwnersWithHeldOpenings } from '../../adapters/negotiation.database.adapter';
 import { isDormant } from '../../adapters/dormancy.database.adapter';
+import { isProfileHeld } from '../../adapters/profile-hold.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../../adapters/question-groups.database.adapter';
 import { createRedisClient, getRedisClient } from '../../adapters/cache.adapter';
 import { budgetEnabled } from '../../services/agent-budget.service';
@@ -371,10 +372,12 @@ export class IntentAgent {
   /**
    * @param userId - The owner in question.
    * @returns Whether Index still holds their seat and should work it: no
-   * external negotiator is selected, and the owner is not quiet (dormancy).
+   * external negotiator is selected, the owner is not quiet (dormancy), and
+   * they have written an intro (profile-hold).
    */
   private async holdsSeat(userId: string): Promise<boolean> {
-    return this.running && await this.registry.getSelectedNegotiator(userId) === null && !await isDormant(userId);
+    return this.running && await this.registry.getSelectedNegotiator(userId) === null
+      && !await isDormant(userId) && !await isProfileHeld(userId);
   }
 
   /**

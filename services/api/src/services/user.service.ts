@@ -3,6 +3,7 @@ import { publishUserDeletedToStewards } from '../lib/steward/steward-events';
 import { handleDatabaseAdapter, isUniqueViolation } from '../adapters/handle.database.adapter';
 import { detectSocialLabel } from '../adapters/database.shared';
 import { userDatabaseAdapter, chatDatabaseAdapter } from '../adapters/database.adapter';
+import { noteIntroWritten } from '../adapters/profile-hold.database.adapter';
 import type { User } from '../schemas/database.schema';
 
 const logger = log.service.from("UserService");
@@ -55,7 +56,11 @@ export class UserService {
 
     async update(userId: string, data: Partial<User>) {
         logger.verbose('Updating user', { userId, fields: Object.keys(data) });
-        return this.db.update(userId, data);
+        if (!('intro' in data)) return this.db.update(userId, data);
+        const before = await this.db.getProfileCompleteness(userId);
+        const updated = await this.db.update(userId, data);
+        if (updated) await noteIntroWritten(userId, before?.intro, updated.intro);
+        return updated;
     }
 
     /** Update an owned intent through the normal material-update chokepoint. */

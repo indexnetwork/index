@@ -10,6 +10,7 @@ import { embeddingConfigurationFingerprint } from '../lib/embedding/embedding.id
 import { traceAppOperation } from '../lib/sentry-performance';
 import { canonicalEmailSql } from '../lib/canonical-email';
 import { notDormantSql } from './dormancy.database.adapter';
+import { notProfileHeldSql } from './profile-hold.database.adapter';
 import * as schema from '../schemas/database.schema';
 import { allowsSeatSql } from '../lib/intent/allowed-seats';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -243,6 +244,8 @@ export class EmbedderAdapter {
       isNull(schema.users.deletedAt),
       // A quiet member is matched with nobody until they act again.
       notDormantSql(),
+      // Nor is a member with no intro, until they write one (see profile-hold).
+      notProfileHeldSql(),
       isNull(schema.networkMembers.deletedAt),
       isNull(schema.networks.deletedAt),
       isNotNull(intents.embedding),

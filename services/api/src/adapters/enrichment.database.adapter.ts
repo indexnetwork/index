@@ -2,6 +2,7 @@ import type { DrizzleDB } from '../lib/drizzle/drizzle';
 import { publishUserInvalidation } from '../lib/user-events';
 
 import { schema, OnboardingState, UserIdentity, asc, buildProfileFromUser, buildProfileWithIdFromUser, db, detectSocialLabel, eq, normalizeTelegramSocialValue, persistProfileIdentityToUser } from './database.shared';
+import { noteIntroWritten } from './profile-hold.database.adapter';
 
 export class EnrichmentDatabaseAdapter {
   constructor(private readonly database: DrizzleDB = db) {}
@@ -55,6 +56,7 @@ export class EnrichmentDatabaseAdapter {
     const updated = result[0];
     if (!updated) return null;
     await publishUserInvalidation(userId, 'agent.configuration');
+    await noteIntroWritten(userId, current.intro, updated.intro);
     const socials = await this.getUserSocials(userId);
     return {
       id: updated.id,

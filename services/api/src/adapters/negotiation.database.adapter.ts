@@ -11,6 +11,7 @@ import { activeIntentLifecycleWhere, and, asc, count, db, desc, eq, inArray, int
 
 import { AgentBudgetDatabaseAdapter, budgetEnabled, HOSTED_AGENT_ID } from './agent-budget.database.adapter';
 import { isDormant } from './dormancy.database.adapter';
+import { isProfileHeld } from './profile-hold.database.adapter';
 import { AgentSessionDatabaseAdapter, type AgentExecution } from './agent-session.database.adapter';
 
 import { applyOpportunityEvent, seedOpportunityLog } from '../lib/opportunity/opportunity.command';
@@ -652,6 +653,9 @@ export class NegotiationDatabaseAdapter {
         // negotiator calling is its owner acting, so it is never held here.
         const hostedSeat = !(execution && 'agentId' in execution);
         if (hostedSeat && await isDormant(callerUserId, tx)) return { ok: false, rejection: 'owner_dormant' };
+        // Nor for a member with no intro yet (see profile-hold). Index's own agent
+        // already stops on its own; this is the backstop, so it shares the rejection.
+        if (hostedSeat && await isProfileHeld(callerUserId, tx)) return { ok: false, rejection: 'owner_dormant' };
         // An agreement costs each side $0.50, from each side's own agent's
         // budget. A proposal is the commitment to pay if it is accepted, so it
         // is reserved against the proposer's cap when made; the accept then
