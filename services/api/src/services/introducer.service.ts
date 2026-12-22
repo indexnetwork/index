@@ -1407,8 +1407,11 @@ export class IntroducerService {
 
   // ─── progress ──────────────────────────────────────────────────────────────
 
-  async introductions(userId: string, opportunityId?: string): Promise<IntroductionProgress[]> {
-    const rows = await this.adapter.introductions(userId, opportunityId);
+  /**
+   * @param options.hideCleared - Leave out ended introductions the member cleared from their list on Introduce.
+   */
+  async introductions(userId: string, opportunityId?: string, options: { hideCleared?: boolean } = {}): Promise<IntroductionProgress[]> {
+    const rows = await this.adapter.introductions(userId, opportunityId, undefined, options.hideCleared);
     const [settings, reports] = await Promise.all([
       this.adapter.reportSettings([...new Set(rows.flatMap((row) => [row.a.userId, row.b.userId]))]),
       this.adapter.reports(rows.map((row) => row.opportunityId)),
@@ -1429,6 +1432,11 @@ export class IntroducerService {
         reports: hidden ? [] : (reports.get(row.opportunityId) ?? []).map((r) => ({ note: r.note, at: r.at.toISOString() })),
       };
     });
+  }
+
+  /** "Clear" on Introduce: the member's ended introductions leave their list. Returns how many. */
+  async clearEndedIntroductions(userId: string): Promise<number> {
+    return this.adapter.clearEndedIntroductions(userId);
   }
 
   // ─── reporting back ────────────────────────────────────────────────────────

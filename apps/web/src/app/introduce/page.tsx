@@ -13,6 +13,7 @@ import ChatView from "@/components/chat/ChatView";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import UserAvatar from "@/components/UserAvatar";
 import IntroducePersonPicker from "@/components/IntroducePersonPicker";
+import SharedNeverMenu from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
 import { ContactsSetup } from "@/components/ContactsImport";
 import { useAuthContext } from "@/contexts/AuthContext";
@@ -252,11 +253,12 @@ const lc = (text: string) => {
 };
 
 /** One contact inside an opened person: who they are, then "introduce" (which opens the intro to edit and send) or "skip". */
-function PairRow({ proposal, onOpen, onSkip, onPerson }: {
+function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
   proposal: OpportunityProposal;
   onPerson: (who: SidePerson) => void;
   onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
   onSkip: (p: OpportunityProposal) => void;
+  onNever: (p: OpportunityProposal, who: NeverWho) => void;
 }) {
   const [text, setText] = useState(proposal.draft);
   // A pair that failed comes back with its intro open, to try again.
@@ -312,6 +314,7 @@ function PairRow({ proposal, onOpen, onSkip, onPerson }: {
         <span className="sv-actions sv-hp-act">
           <button type="button" className="sv-btn sm" onClick={() => setWriting(true)}>introduce</button>
           <button type="button" className="sv-link sv-hp-skip" onClick={() => onSkip(proposal)}>skip</button>
+          <SharedNeverMenu memberName={proposal.member.name} contactName={proposal.contact.name} disabled={busy} onNever={(side) => onNever(proposal, side)} />
         </span>
       )}
     </div>
@@ -332,7 +335,7 @@ const samePerson = (a: PickablePerson, b: PickablePerson) => a.kind === b.kind &
 const pairsOf = (who: PickablePerson, pairs: OpportunityProposal[]) =>
   who.kind === "member" ? pairs[0].member.userId === who.id : pairs.some((p) => p.contact.id === who.id);
 
-function PairGroups({ proposals, onOpen, onSkip, onSkipPerson, onPerson, searchContacts, onSuggest, onIntroduceMember, added, addedState, onLook, onRemove }: {
+function PairGroups({ proposals, onOpen, onSkip, onNever, onSkipPerson, onPerson, searchContacts, onSuggest, onIntroduceMember, added, addedState, onLook, onRemove }: {
   /** People you added by name, newest first: they head the list, with a line of their own until pairs for them arrive. */
   added: PickablePerson[];
   addedState: (who: PickablePerson) => AddedState;
@@ -347,6 +350,7 @@ function PairGroups({ proposals, onOpen, onSkip, onSkipPerson, onPerson, searchC
   onPerson: (who: SidePerson) => void;
   onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
   onSkip: (p: OpportunityProposal) => void;
+  onNever: (p: OpportunityProposal, who: NeverWho) => void;
   /** "Skip" on the person a pair is for: every pair waiting for them leaves. */
   onSkipPerson: (p: OpportunityProposal) => void;
 }) {
@@ -432,7 +436,7 @@ function PairGroups({ proposals, onOpen, onSkip, onSkipPerson, onPerson, searchC
             </button>
             {open && (
               <div className="sv-hp-open">
-                {pairs.map((p) => <PairRow key={p.id} proposal={p} onOpen={onOpen} onSkip={onSkip} onPerson={onPerson} />)}
+                {pairs.map((p) => <PairRow key={p.id} proposal={p} onOpen={onOpen} onSkip={onSkip} onNever={onNever} onPerson={onPerson} />)}
                 {member.intentId && (
                   <SuggestContact
                     forName={first(member.name)}
@@ -454,14 +458,25 @@ function PairGroups({ proposals, onOpen, onSkip, onSkipPerson, onPerson, searchC
  * The introductions you woke, one row each, in the window on the right. Each
  * name opens that person there, in this list's place, until it's closed.
  */
-function RunWindow({ runs, opening, freshId, onPerson }: {
+function RunWindow({ runs, opening, freshId, onPerson, onClear }: {
+  /** "Clear" beside "ended": every ended introduction leaves the list. */
+  onClear: () => void;
   runs: IntroductionProgress[];
   opening: OpportunityProposal[];
   freshId: string | null;
   onPerson: (who: SidePerson) => void;
 }) {
-  const ordered = [...runs.filter((r) => !isFinal(r)), ...runs.filter(isFinal)];
-  const live = opening.length + runs.filter((r) => !isFinal(r)).length;
+  const talking = runs.filter((r) => !isFinal(r));
+  const ended = runs.filter(isFinal);
+  const live = opening.length + talking.length;
+  const row = (r: IntroductionProgress) => (
+    <div key={r.opportunityId} className={`sv-runrow${isFinal(r) ? " done" : ""}${r.opportunityId === freshId ? " fresh" : ""}`} title={phaseLine(r)}>
+      <span className="p"><Opens who={runSide(r, r.a)} onPerson={onPerson}>{first(r.a.name)}</Opens> ⇄ <Opens who={runSide(r, r.b)} onPerson={onPerson}>{first(r.b.name)}</Opens></span>
+      <span className={`pl-status ${PHASE[r.phase].cls}`}>{PHASE[r.phase].label}</span>
+      <span className="t">{since(r.createdAt)}</span>
+      {r.reports.map((n) => <span key={n.at} className="note">{n.note}</span>)}
+    </div>
+  );
   const runSide = (r: IntroductionProgress, who: IntroductionProgress["a"]): SidePerson => ({
     key: `u:${who.userId}`, userId: who.userId, name: who.name, avatar: who.avatar, avatarId: who.userId,
     about: { label: `your intro · ${PHASE[r.phase].label}`, text: r.context || phaseLine(r) },
@@ -470,7 +485,7 @@ function RunWindow({ runs, opening, freshId, onPerson }: {
     <div className="sv-runwin" aria-live="polite">
       <ListHead id="running">running · {live}</ListHead>
       <div className="sv-runwin-list">
-        {ordered.length + opening.length === 0 ? (
+        {runs.length + opening.length === 0 ? (
           <div className="sv-empty">Nothing running. Wake a pair and it shows up here.</div>
         ) : (
           <>
@@ -481,14 +496,16 @@ function RunWindow({ runs, opening, freshId, onPerson }: {
                 <span className="t">now</span>
               </div>
             ))}
-            {ordered.map((r) => (
-              <div key={r.opportunityId} className={`sv-runrow${isFinal(r) ? " done" : ""}${r.opportunityId === freshId ? " fresh" : ""}`} title={phaseLine(r)}>
-                <span className="p"><Opens who={runSide(r, r.a)} onPerson={onPerson}>{first(r.a.name)}</Opens> ⇄ <Opens who={runSide(r, r.b)} onPerson={onPerson}>{first(r.b.name)}</Opens></span>
-                <span className={`pl-status ${PHASE[r.phase].cls}`}>{PHASE[r.phase].label}</span>
-                <span className="t">{since(r.createdAt)}</span>
-                {r.reports.map((n) => <span key={n.at} className="note">{n.note}</span>)}
-              </div>
-            ))}
+            {talking.map(row)}
+            {ended.length > 0 && (
+              <>
+                <div className="sv-lh sv-lh-fold" id="ended">
+                  <span>ended · {ended.length}</span>
+                  <button type="button" className="sv-open" onClick={onClear}>clear</button>
+                </div>
+                {ended.map(row)}
+              </>
+            )}
           </>
         )}
       </div>
@@ -595,6 +612,9 @@ export default function IntroducePage() {
   // Contacts are keyed by contact id, members of your networks by their user id.
   const [hiding, setHiding] = useState<Set<string>>(() => new Set());
   const [hidingMembers, setHidingMembers] = useState<Set<string>>(() => new Set());
+
+  // "Clear" hides the ended introductions at once; the change waits behind "undo".
+  const [clearing, setClearing] = useState(false);
 
   const refreshRuns = useCallback(async () => {
     try {
@@ -819,6 +839,17 @@ export default function IntroducePage() {
     });
   };
 
+  // "Clear" beside "ended": your ended introductions leave the list. Nothing changes for the two people.
+  const clearEnded = () => {
+    const count = runs.filter(isFinal).length;
+    if (!count) return;
+    setClearing(true);
+    later(`cleared ${count} ended`, () => service.clearIntroductions()
+      .then(refreshRuns)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't save"))
+      .finally(() => setClearing(false)), () => setClearing(false));
+  };
+
   // Signed out: sign in first, then come back here.
   if (!authLoading && !isAuthenticated) return <Navigate to="/login?next=/introduce" replace />;
 
@@ -898,7 +929,7 @@ export default function IntroducePage() {
               ) : shown.length === 0 && added.length === 0 ? (
                 <div className="sv-empty">No pairs yet. Index matches your contacts in the background, against what people in your networks post. New pairs show up here as they come in.</div>
               ) : <PairGroups
-                proposals={shown} onOpen={wake} onSkip={skipLater} onSkipPerson={skipPerson} onPerson={setSide}
+                proposals={shown} onOpen={wake} onSkip={skipLater} onNever={neverSuggest} onSkipPerson={skipPerson} onPerson={setSide}
                 added={added}
                 addedState={addedState}
                 onLook={(who) => void generate(who)}
@@ -924,7 +955,7 @@ export default function IntroducePage() {
             <section className="sv-pane" data-zone="pane">
               {side
                 ? <PersonSide key={side.key} who={side} onClose={() => setSide(null)} />
-                : <RunWindow runs={runs} opening={opening} freshId={freshId} onPerson={setSide} />}
+                : <RunWindow runs={clearing ? runs.filter((r) => !isFinal(r)) : runs} opening={opening} freshId={freshId} onPerson={setSide} onClear={clearEnded} />}
             </section>
           </div>
         </section>,

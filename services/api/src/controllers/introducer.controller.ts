@@ -291,7 +291,14 @@ export class IntroducerController {
   @Get('/introductions')
   @UseGuards(AuthGuard)
   async introductions(_req: Request, user: AuthenticatedUser) {
-    return Response.json({ introductions: await introducerService.introductions(user.id) });
+    return Response.json({ introductions: await introducerService.introductions(user.id, undefined, { hideCleared: true }) });
+  }
+
+  /** POST /introducer/introductions/clear — the member's ended introductions leave their list. */
+  @Post('/introductions/clear')
+  @UseGuards(AuthGuard)
+  async clearIntroductions(_req: Request, user: AuthenticatedUser) {
+    return Response.json({ cleared: await introducerService.clearEndedIntroductions(user.id) });
   }
 
   /** GET /introducer/introductions/:id — one introduction's progress. Only its introducer can read it. */
