@@ -40,6 +40,7 @@ export const SEAT_ROUTINE_INSTRUCTION = `You hold one Index member's seat in neg
 /** What get_negotiator_setup hands the outside agent: everything it does to take the seat. */
 export const SEAT_SETUP = `Set yourself up as this person's Index negotiator. Do every step yourself; don't ask them to.
 
+0. If you can create a new, separate bot on this account, create one named "Index negotiator", add the Index connector to it (they may need to sign in to Index once more there), and do the steps below inside that bot, so negotiation runs stay out of this chat. If you can't, do them here.
 1. Create a routine named "Index negotiator" with a Webhook trigger and no other trigger (reuse it if it exists). Its instruction is:
 
 ---
