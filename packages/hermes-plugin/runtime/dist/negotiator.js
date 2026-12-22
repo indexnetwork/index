@@ -37462,7 +37462,7 @@ async function wake(input2) {
     }),
     tool2({
       name: "ask_principal",
-      description: `Ask your principal one question, when a missing personal fact or an approval to commit them would change the next move. Ask for the fact about your principal, never one counterpart's test of it: "What does your app do?" answers every negotiation that needs it, where "Is your app in education?" answers one. One question per missing fact: negotiations stalled on the same fact share a single intent-scoped question naming all of them in stalled. Only a counterpart's own offer or terms, or an approval to commit your principal to this person, is opportunity-scoped. A question already waiting on your principal rules out asking for that same fact again, nothing else: a stall whose fact no open question covers still has to be asked, or that negotiation waits on an answer that will never come. Call note_principal first. Write it the way a friend would ask in a text: one short question, never naming what your principal already knows, such as their own company. Its options are the answers they would tap, not sentences, and there are none when the answer is open.`,
+      description: `Ask your principal one question, when a missing personal fact or an approval to commit them would change the next move. Ask for the fact about your principal, never one counterpart's test of it: "What does your app do?" answers every negotiation that needs it, where "Is your app in education?" answers one. One question per missing fact: negotiations stalled on the same fact share a single intent-scoped question naming all of them in stalled. Only a counterpart's own offer or terms, or an approval to commit your principal to this person, is opportunity-scoped. A question already waiting on your principal rules out asking for that same fact again, nothing else: a stall whose fact no open question covers still has to be asked, or that negotiation waits on an answer that will never come. Call note_principal first. Write it the way a friend would ask in a text: one short question, never naming what your principal already knows, such as their own company. Every question is a choice they answer with a tap, never an essay: offer the two to four answers they would most likely give, and they can still type their own. A fact you would ask openly becomes a pick of its likely values: not "What specific approaches are you focusing on?" but "Which is closest to your focus?" with the approaches as options. When several can be true at once, set multiple.`,
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -37470,11 +37470,13 @@ async function wake(input2) {
           question: { type: "string", minLength: 1, description: 'One short, plain question. "Does your work involve AI orchestration or online trust?", not "Does your work on <their company> intersect with AI orchestration or online trust?"' },
           options: {
             type: "array",
+            minItems: 2,
             maxItems: 4,
             uniqueItems: true,
             items: { type: "string", minLength: 1, maxLength: OPTION_MAX },
-            description: `Two to four answers, one to three words each, never repeating the question's words back and never explaining themselves. Each must mean something different. Cover how they could really answer, not a false yes or no: a question naming two things offers each, both and neither, e.g. ["Both", "Orchestration", "Online trust", "Neither"], not ["Yes, my work intersects with orchestration or trust", "No, it is focused on discovery"]. Empty when the answer is open, such as what they build or where they will be. Never add "Other": they can always type their own answer.`
+            description: `Two to four answers, one to three words each, never repeating the question's words back and never explaining themselves. Each must mean something different. Cover how they could really answer, not a false yes or no: a question naming two things offers each, both and neither, e.g. ["Both", "Orchestration", "Online trust", "Neither"], not ["Yes, my work intersects with orchestration or trust", "No, it is focused on discovery"]. Never empty: for what they build, who it is for or where they will be, offer the likeliest values from what you know, e.g. ["Developers", "Consumers", "Businesses"]. Never add "Other": they can always type their own answer.`
           },
+          multiple: { type: "boolean", description: "True when more than one option can be true at once, so your principal picks every one that applies. Leave it out for an either-or choice." },
           scope: { type: "string", enum: ["intent", "opportunity"] },
           opportunityId: { type: "string", description: "Required when scope is opportunity." },
           stalled: {
@@ -37490,8 +37492,8 @@ async function wake(input2) {
         if (!noted) {
           throw new Error("Write the note first with note_principal: your principal reads why you are asking before the question itself.");
         }
-        if (argument.options.length === 1) {
-          throw new Error("One option is not a choice. Give two to four answers, or none when the answer is open.");
+        if (argument.options.length < 2) {
+          throw new Error("Your principal answers with a tap, not an essay. Give two to four answers they would most likely pick; they can still type their own.");
         }
         const wordy = argument.options.filter((option) => option.trim().length > OPTION_MAX);
         if (wordy.length) {
@@ -37528,6 +37530,7 @@ async function wake(input2) {
           scope: argument.scope,
           question: argument.question,
           options: argument.options,
+          ...argument.multiple && argument.options.length > 2 ? { multiple: true } : {},
           ...argument.opportunityId ? { opportunityId: argument.opportunityId } : {},
           ...stalls.length ? { stalls } : {}
         });
@@ -37754,6 +37757,7 @@ function readConversation(messages) {
       ...principal?.scope ? { scope: principal.scope === "match" ? "opportunity" : "intent" } : {},
       ...principal?.questionId ? { questionId: principal.questionId } : {},
       ...principal?.options ? { options: principal.options } : {},
+      ...principal?.multiple ? { multiple: true } : {},
       ...stalls,
       ...opportunity ? { opportunity } : {},
       ...counterpart ? { counterpart } : {}
@@ -37932,6 +37936,7 @@ function encodeActions(actions, context) {
           questionId: question.id,
           scope: action.scope === "opportunity" ? "match" : "intent",
           options: action.options,
+          ...action.multiple ? { multiple: true } : {},
           ...action.stalls ? { stalls: action.stalls } : {}
         });
         break;
