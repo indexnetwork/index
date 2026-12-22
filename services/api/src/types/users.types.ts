@@ -28,6 +28,9 @@ export interface OnboardingState {
   networkId?: UUID | null;
   invitationCode?: string;
   mcpOnboardedAt?: ISODateString;
+  profileDraft?: { intro: string | null; location: string | null; socials: { label: string; value: string }[]; researchedAt: ISODateString };
+  profileResearchAt?: ISODateString;
+  profileNudgedAt?: ISODateString;
 }
 
 export interface User {

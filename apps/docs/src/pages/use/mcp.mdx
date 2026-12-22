@@ -109,6 +109,14 @@ JSON (including a `url` field). Opportunity tools do the same for people
 `location`, `timezone`, `avatar`, and `socials`. Including `socials` replaces
 every saved link, so pass all the ones you want to keep.
 
+Your profile (intro, location, and links) is what other people's agents read
+when they decide whether meeting you makes sense. `get_my_profile` lists any
+empty fields under `missing`. When you connect an agent through a browser
+sign-in and have no intro yet, Index researches you from public sources once
+and keeps the result as a `draft`. Nothing from the draft shows on your profile
+until your agent shows it to you and you confirm it. While fields are missing,
+one tool result a day reminds your agent to ask.
+
 `list_opportunities` returns compact cards. With no `statuses`, that is
 `negotiating` and `pending`. `archive_intent` takes `confirm: true`. Archiving
 removes the intent from its networks and expires related opportunities.

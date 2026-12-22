@@ -28,6 +28,19 @@ export interface OnboardingState {
   invitationCode?: string;
   /** When the owner's first MCP agent made its first tool call, ending MCP onboarding. */
   mcpOnboardedAt?: string;
+  /** Unconfirmed profile fields from public research. Shown to the owner; saved only once they confirm. */
+  profileDraft?: ProfileDraft;
+  /** When public research started for an owner who connected an agent with no intro. It runs once. */
+  profileResearchAt?: string;
+  /** When a tool result last told the owner's agent which profile fields are missing. */
+  profileNudgedAt?: string;
+}
+
+export interface ProfileDraft {
+  intro: string | null;
+  location: string | null;
+  socials: { label: string; value: string }[];
+  researchedAt: string;
 }
 
 export interface NetworkPermissionsState {
