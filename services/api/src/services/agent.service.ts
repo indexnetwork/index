@@ -110,6 +110,10 @@ export class AgentService {
    */
   async revokeMcpClient(userId: string, clientId: string): Promise<void> {
     if (!await this.db.revokeMcpClient(userId, clientId)) throw new Error('Connection not found');
+    // An agent that held the seat over this connection goes with it, handing the seat back to Index.
+    const linked = (await this.db.listAgentsForUser(userId)).filter((agent) => agent.metadata?.mcpClientId === clientId);
+    for (const agent of linked) await this.db.deleteAgent(agent.id);
+    if (linked.length) logger.info('Removed agents linked to a revoked MCP client', { userId, clientId, agents: linked.length });
   }
 
   async update(

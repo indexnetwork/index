@@ -1,15 +1,20 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { negotiationScope } from '@indexnetwork/client';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 
-import { createRedisClient } from '../../adapters/cache.adapter';
+import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
+import { agentDatabaseAdapter } from '../../adapters/agent.database.adapter';
+import { createRedisClient, getRedisClient } from '../../adapters/cache.adapter';
 import { apikeys, oauthAccessTokens, oauthApplications, sessions } from '../../schemas/database.schema';
+import { negotiationService } from '../../services/negotiation.service';
 import db from '../drizzle/drizzle';
 import { log } from '../log';
 import { ackUserEvent, ensureUserEventGroup, readUserEventGroup, type UserEventRecord } from '../user-events';
 import { WebhookUrlError, postWebhook } from '../webhook';
 
 import { EventCoalescer, MCP_EVENTS_GROUP, deleteSubscription, deleteSubscriptionsForUrl, listSubscribedUsers, listSubscriptions, matchesSubscription, signingSecrets, toMcpEvent, type EventFrame, type McpEvent, type McpEventDelivery, type McpEventSubscription } from './mcp.events';
+import { isSeatFrame, questionsFor, seatSubscriptions, sweepWake, toSeatWake } from './mcp.seat-store';
 
 const logger = log.server.from('McpEventDispatcher');
 
@@ -94,6 +99,10 @@ export async function dispatchRecord(record: UserEventRecord, coalescer?: EventC
   } catch {
     return;
   }
+  if (isSeatFrame(frame)) {
+    await dispatchSeatWake(record, frame, coalescer);
+    return;
+  }
   const event = toMcpEvent(frame, record.id);
   if (!event) return;
   const subscriptions = (await listSubscriptions(record.userId)).filter((subscription) => matchesSubscription(subscription, event));
@@ -105,6 +114,70 @@ export async function dispatchRecord(record: UserEventRecord, coalescer?: EventC
     }
     return deliver(subscription, envelope);
   }));
+}
+
+/** Seat work woke the owner's selected negotiator less than this long ago, so a sweep leaves it be. */
+const SEAT_REWAKE_S = 30 * 60;
+/** A turn has to wait this long on an outside negotiator before a sweep wakes it again. */
+const SEAT_STALE_MS = 15 * 60 * 1000;
+const SEAT_SWEEP_MS = 10 * 60 * 1000;
+const seatWokeKey = (userId: string) => `mcp:seat:woke:${userId}`;
+
+/**
+ * Wake the agent holding the owner's seat: a turn is due, or the owner answered
+ * its question. Only the currently selected negotiator's callback hears it.
+ */
+async function dispatchSeatWake(record: UserEventRecord, frame: EventFrame, coalescer?: EventCoalescer): Promise<void> {
+  const selected = await agentDatabaseAdapter.getSelectedNegotiator(record.userId);
+  if (!selected) return;
+  const wake = toSeatWake(frame, record.id, selected.id);
+  if (!wake) return;
+  const subscriptions = seatSubscriptions(await listSubscriptions(record.userId), selected.id);
+  if (!subscriptions.length) return;
+  await getRedisClient().set(seatWokeKey(record.userId), '1', 'EX', SEAT_REWAKE_S);
+  await Promise.all(subscriptions.map((subscription) => {
+    const envelope: McpEvent = { eventId: `evt_${subscription.id.slice(4, 16)}_${record.id}`, ...wake };
+    if (coalescer && subscription.coalesceMs && subscription.coalesceMs > 0) {
+      coalescer.enqueue(subscription, envelope);
+      return Promise.resolve();
+    }
+    return deliver(subscription, envelope);
+  }));
+}
+
+/**
+ * Outside negotiators (Grok Bot routines) drop a run they can't take — an
+ * hourly limit, spent usage — and never retry it. Every few minutes, wake any
+ * whose turns have waited too long, at most once per half hour per owner.
+ */
+export async function sweepSeats(now = Date.now()): Promise<number> {
+  const redis = getRedisClient();
+  if (await redis.set('mcp:seat:sweep', '1', 'EX', Math.floor(SEAT_SWEEP_MS / 1000) - 60, 'NX') !== 'OK') return 0;
+  let woken = 0;
+  for (const userId of await agentDatabaseAdapter.listSelectedNegotiatorOwners()) {
+    try {
+      const selected = await agentDatabaseAdapter.getSelectedNegotiator(userId);
+      if (!selected) continue;
+      const subscriptions = seatSubscriptions(await listSubscriptions(userId), selected.id);
+      if (!subscriptions.length || await redis.exists(seatWokeKey(userId))) continue;
+      const due = (await negotiationService.list(userId, { open: true }))
+        .filter((view) => view.awaitingUserId === userId && !view.outcome && now - view.updatedAt.getTime() > SEAT_STALE_MS);
+      let waiting = 0;
+      for (const view of due) {
+        const { messages } = await AgentSessionDatabaseAdapter.readTranscript(userId, negotiationScope(view.intentId, view.opportunityId));
+        if (!questionsFor(messages, view.opportunityId).waitingQuestionId) waiting++;
+      }
+      if (!waiting) continue;
+      await redis.set(seatWokeKey(userId), '1', 'EX', SEAT_REWAKE_S);
+      const wake = sweepWake(selected.id, waiting);
+      await Promise.all(subscriptions.map((subscription) => deliver(subscription, { eventId: `evt_${subscription.id.slice(4, 16)}_sweep_${now}`, ...wake })));
+      woken++;
+    } catch (error) {
+      logger.warn('Seat sweep failed for owner', { userId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  if (woken) logger.info('Seat sweep woke negotiators', { woken });
+  return woken;
 }
 
 /**
@@ -123,15 +196,22 @@ export class McpEventDispatcher {
   });
   private reader?: ReturnType<typeof createRedisClient>;
   private running = false;
+  private sweeper?: ReturnType<typeof setInterval>;
 
   start(): void {
     this.running = true;
     this.reader = createRedisClient();
     void this.follow(this.reader);
+    this.sweeper = setInterval(() => {
+      void sweepSeats().catch((error: unknown) => {
+        logger.error('Seat sweep failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, SEAT_SWEEP_MS);
   }
 
   async stop(): Promise<void> {
     this.running = false;
+    clearInterval(this.sweeper);
     this.reader?.disconnect();
     this.reader = undefined;
     await this.coalescer.flushAll();

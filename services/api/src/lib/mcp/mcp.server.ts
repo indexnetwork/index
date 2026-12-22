@@ -7,6 +7,7 @@ import { userService } from '../../services/user.service';
 import { log } from '../log';
 
 import { registerEventTools, registerMcpEvents } from './mcp.events';
+import { registerSeatTools } from './mcp.seat';
 import { mcpInstructions } from './mcp.instructions';
 import { checkProfile } from './mcp.profile';
 import { instrumentMcpServer, logMcpInitialize, type RpcMessage } from './mcp.telemetry';
@@ -144,6 +145,7 @@ function createIndexMcpServer(
   });
   registerMcpEvents(server, principal);
   registerEventTools(server, principal);
+  registerSeatTools(server, principal);
   return server;
 }
 

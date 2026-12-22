@@ -23,6 +23,11 @@ export interface AgentConnection {
   lastActiveAt: string;
 }
 
+/** An agent that took the seat itself over MCP (Grok Bot and the like), rather than one registered by hand. */
+export function isMcpSeatAgent(agent: Agent): boolean {
+  return typeof agent.metadata?.mcpClientId === "string";
+}
+
 export const createAgentsService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
   list: async (): Promise<Agent[]> => {
     const response = await api.get<{ agents?: Agent[] } | Agent[]>('/agents');
