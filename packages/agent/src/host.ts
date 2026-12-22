@@ -114,6 +114,7 @@ export function readConversation(messages: ConversationMessage[]): ConversationE
       ...(principal?.scope ? { scope: principal.scope === "match" ? "opportunity" as const : "intent" as const } : {}),
       ...(principal?.questionId ? { questionId: principal.questionId } : {}),
       ...(principal?.options ? { options: principal.options } : {}),
+      ...(principal?.multiple ? { multiple: true } : {}),
       ...stalls,
       ...(opportunity ? { opportunity } : {}),
       ...(counterpart ? { counterpart } : {}),
@@ -355,6 +356,7 @@ export function encodeActions(actions: WakeAction[], context: Omit<PublishContex
           questionId: question.id,
           scope: action.scope === "opportunity" ? "match" : "intent",
           options: action.options,
+          ...(action.multiple ? { multiple: true } : {}),
           ...(action.stalls ? { stalls: action.stalls } : {}),
         });
         break;

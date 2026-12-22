@@ -53,6 +53,8 @@ export interface ConversationEntry {
   opportunity?: string;
   questionId?: string;
   options?: string[];
+  /** The principal may pick several of `options`. */
+  multiple?: boolean;
 }
 
 /** One opportunity as the host assembled it: Index's record plus the latest brief and decision. */
@@ -162,7 +164,7 @@ export interface WakeInput {
 export type WakeAction =
   | { type: "brief"; opportunityId: string; brief: string }
   | { type: "decision"; opportunityId: string; decision: Decision }
-  | { type: "ask"; scope: "intent" | "opportunity"; opportunityId?: string; question: string; options: string[]; stalls?: string[] }
+  | { type: "ask"; scope: "intent" | "opportunity"; opportunityId?: string; question: string; options: string[]; multiple?: boolean; stalls?: string[] }
   | { type: "resolve"; opportunityId: string; stallId: string; reason: string }
   | { type: "note"; text: string }
   | { type: "reply"; text: string }
