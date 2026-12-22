@@ -158,7 +158,7 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
       }
       let agent: AgentRow;
       try {
-        agent = await ensureSeatAgent(userId, credential, 'Grok Bot');
+        agent = await ensureSeatAgent(userId, credential, format === 'stripe' ? 'Grok' : null, 'Your agent');
         await saveSeatSubscription({ userId, credential, agentId: agent.id, url, secret, format });
         if (!agent.handleNegotiations) {
           await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: agent.id });

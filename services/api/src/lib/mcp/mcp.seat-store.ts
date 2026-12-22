@@ -48,14 +48,18 @@ async function clientName(credential: McpCredential): Promise<string | null> {
   return row?.name?.trim() || null;
 }
 
-/** Reuse the credential's agent, or register one named after its client. */
-export async function ensureSeatAgent(userId: string, credential: McpCredential, fallbackName: string): Promise<AgentRow> {
+/**
+ * Reuse the credential's agent, or register one. `knownName` wins over the
+ * client's registered name: Grok Bot signs in through Cursor's OAuth client,
+ * so its client calls itself "Cursor" and only its webhook says it is Grok.
+ */
+export async function ensureSeatAgent(userId: string, credential: McpCredential, knownName: string | null, fallbackName: string): Promise<AgentRow> {
   const existing = await seatAgentFor(userId, credential);
   if (existing) return existing;
   const link: SeatLink = { mcpClientId: credential.id, credentialKind: credential.kind, source: 'mcp' };
   return agentDatabaseAdapter.createAgent({
     ownerId: userId,
-    name: (await clientName(credential)) ?? fallbackName,
+    name: knownName ?? (await clientName(credential)) ?? fallbackName,
     type: 'external',
     metadata: { ...link },
   });

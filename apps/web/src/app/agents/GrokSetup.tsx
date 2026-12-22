@@ -27,7 +27,11 @@ export function GrokSetup({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const prompt = grokSeatPrompt();
 
-  const signedIn = connections.some((connection) => /grok/i.test(connection.name ?? ""));
+  // Grok Bot signs in through Cursor's OAuth client, so its connection is named
+  // "Cursor", not "Grok". Count any connection active since this tray opened.
+  const [openedAt] = useState(() => Date.now() - 60_000);
+  const signedIn = connections.some((connection) =>
+    /grok/i.test(connection.name ?? "") || new Date(connection.lastActiveAt).getTime() >= openedAt);
   const seated = agents.find((agent) => isMcpSeatAgent(agent) && agent.handleNegotiations) ?? null;
 
   useEffect(() => () => clearTimeout(timer.current), []);
