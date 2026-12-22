@@ -1,8 +1,10 @@
+import { inboxFull, proposalsFull } from '@indexnetwork/agent';
 import type { PrincipalMessage } from '@indexnetwork/client';
 import { eq } from 'drizzle-orm';
 
 import { agentDatabaseAdapter, type AgentRow } from '../../adapters/agent.database.adapter';
 import { oauthApplications } from '../../schemas/database.schema';
+import { agentBudgetService } from '../../services/agent-budget.service';
 import db from '../drizzle/drizzle';
 import type { WebhookSignatureFormat } from '../webhook';
 
@@ -26,8 +28,10 @@ export interface SeatLink {
 
 /** The credential's linked agent, if it has one and it still exists. */
 export async function seatAgentFor(userId: string, credential: McpCredential): Promise<AgentRow | null> {
-  const agents = await agentDatabaseAdapter.listAgentsForUser(userId);
-  return agents.find((agent) => agent.type === 'external' && agent.metadata?.mcpClientId === credential.id) ?? null;
+  const linked = (await agentDatabaseAdapter.listAgentsForUser(userId))
+    .filter((agent) => agent.type === 'external' && agent.metadata?.mcpClientId === credential.id);
+  // Should two ever exist, the one holding the seat is the one that acts.
+  return linked.find((agent) => agent.handleNegotiations) ?? linked[0] ?? null;
 }
 
 /** Every agent linked to one MCP client, for cleanup when the client is disconnected. */
@@ -154,4 +158,14 @@ export function questionsFor(messages: readonly PrincipalMessage[], opportunityI
   }
   const [waitingId] = [...asked.keys()].slice(-1);
   return { waitingQuestionId: waitingId ?? null, answers };
+}
+
+/**
+ * Why a new proposal can't go out for this seat right now — every proposal
+ * slot is taken or the owner's inbox is full — or null when it can. Openings
+ * (negotiations with no turn yet) wait until then, so nobody is woken for them.
+ */
+export async function openingsHeld(userId: string, agentId: string): Promise<string | null> {
+  const budget = await agentBudgetService.status(userId, agentId);
+  return proposalsFull(budget) ?? inboxFull(budget);
 }

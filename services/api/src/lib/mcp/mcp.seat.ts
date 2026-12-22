@@ -5,6 +5,7 @@ import { type CallToolResult, type McpServer, ProtocolError } from '@modelcontex
 import { z } from 'zod-v4';
 
 import { agentDatabaseAdapter, type AgentRow } from '../../adapters/agent.database.adapter';
+import { getRedisClient } from '../../adapters/cache.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
 import { AgentConversationError, ConversationService } from '../../services/conversation.service';
 import { intentService } from '../../services/intent.service';
@@ -15,7 +16,7 @@ import type { WebhookSignatureFormat } from '../webhook';
 
 import { isGrokWebhookUrl, isSigningSecret, subscriptionId, verifyCallback } from './mcp.events';
 import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
-import { SEAT_WAKE, deleteSeatSubscriptions, ensureSeatAgent, questionsFor, saveSeatSubscription, seatAgentFor } from './mcp.seat-store';
+import { SEAT_WAKE, deleteSeatSubscriptions, ensureSeatAgent, openingsHeld, questionsFor, saveSeatSubscription, seatAgentFor } from './mcp.seat-store';
 import type { McpPrincipal } from './mcp.types';
 
 const logger = log.server.from('McpSeat');
@@ -149,10 +150,20 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
         }
         throw error;
       }
-      const agent = await ensureSeatAgent(userId, credential, 'Grok Bot');
-      await saveSeatSubscription({ userId, credential, agentId: agent.id, url, secret, format });
-      if (!agent.handleNegotiations) {
-        await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: agent.id });
+      // A retried call overlapping the first would otherwise register a second agent.
+      const lock = `mcp:seat:take:${userId}:${credential.id}`;
+      if (await getRedisClient().set(lock, '1', 'EX', 30, 'NX') !== 'OK') {
+        return mcpError('busy', 'Another take_negotiation_seat call for this connection is still running. Wait a moment, then call list_my_turns to check.');
+      }
+      let agent: AgentRow;
+      try {
+        agent = await ensureSeatAgent(userId, credential, 'Grok Bot');
+        await saveSeatSubscription({ userId, credential, agentId: agent.id, url, secret, format });
+        if (!agent.handleNegotiations) {
+          await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: agent.id });
+        }
+      } finally {
+        await getRedisClient().del(lock);
       }
       logger.info('Negotiation seat taken over MCP', { userId, agentId: agent.id, credentialKind: credential.kind, format });
       return mcpSuccess(
@@ -209,9 +220,15 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
         return intents.get(intentId)!;
       };
 
+      const held = due.some((view) => view.turnCount === 0) ? await openingsHeld(userId, seat.agent.id) : null;
       const yourTurn: ReturnType<typeof turnView>[] = [];
+      let heldOpenings = 0;
       const waitingOnOwner: { opportunityId: string; counterparty: string | null; questionId: string }[] = [];
       for (const view of due) {
+        if (held && view.turnCount === 0) {
+          heldOpenings++;
+          continue;
+        }
         const { waitingQuestionId, answers } = questionsFor(await transcript(negotiationScope(view.intentId, view.opportunityId)), view.opportunityId);
         if (waitingQuestionId) {
           waitingOnOwner.push({ opportunityId: view.opportunityId, counterparty: view.counterparty.name, questionId: waitingQuestionId });
@@ -224,7 +241,11 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
       const summary = yourTurn.length
         ? `${yourTurn.length} turn${yourTurn.length === 1 ? '' : 's'} waiting on you.`
         : 'No turns waiting on you.';
-      return mcpSuccess({ yourTurn, waitingOnOwner }, waitingOnOwner.length ? `${summary} ${waitingOnOwner.length} waiting on the owner.` : summary);
+      const heldNote = heldOpenings ? ` ${heldOpenings} new pair${heldOpenings === 1 ? '' : 's'} wait for a free proposal slot; Index wakes you when one frees.` : '';
+      return mcpSuccess(
+        { yourTurn, waitingOnOwner, heldOpenings, ...(held && heldOpenings ? { heldBecause: held } : {}) },
+        (waitingOnOwner.length ? `${summary} ${waitingOnOwner.length} waiting on the owner.` : summary) + heldNote,
+      );
     }),
   );
 

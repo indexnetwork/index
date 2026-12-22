@@ -14,7 +14,7 @@ import { ackUserEvent, ensureUserEventGroup, readUserEventGroup, type UserEventR
 import { WebhookUrlError, postWebhook } from '../webhook';
 
 import { EventCoalescer, MCP_EVENTS_GROUP, deleteSubscription, deleteSubscriptionsForUrl, listSubscribedUsers, listSubscriptions, matchesSubscription, signingSecrets, toMcpEvent, type EventFrame, type McpEvent, type McpEventDelivery, type McpEventSubscription } from './mcp.events';
-import { isSeatFrame, questionsFor, seatSubscriptions, sweepWake, toSeatWake } from './mcp.seat-store';
+import { SEAT_WAKE, isSeatFrame, openingsHeld, questionsFor, seatSubscriptions, sweepWake, toSeatWake } from './mcp.seat-store';
 
 const logger = log.server.from('McpEventDispatcher');
 
@@ -49,11 +49,30 @@ async function isCredentialLive({ userId, credential }: McpEventSubscription): P
 }
 
 async function removeDeadSubscription(subscription: McpEventSubscription): Promise<void> {
+  const removed = subscription.expiresAt === undefined
+    ? (await listSubscriptions(subscription.userId)).filter((candidate) => candidate.url === subscription.url && candidate.expiresAt === undefined)
+    : [subscription];
   if (subscription.expiresAt === undefined) {
     await deleteSubscriptionsForUrl(subscription.userId, subscription.url, (candidate) => candidate.expiresAt === undefined);
   } else {
     await deleteSubscription(subscription.userId, subscription.id);
   }
+  await releaseDeadSeats(subscription.userId, removed);
+}
+
+/**
+ * A seat whose wake can no longer be delivered — the credential lapsed, or the
+ * routine is gone — would leave every turn stalled, since Index's own
+ * negotiator stays out while an outside agent is selected. Hand it back.
+ */
+async function releaseDeadSeats(userId: string, removed: McpEventSubscription[]): Promise<void> {
+  const agentIds = new Set(removed.filter((candidate) => candidate.name === SEAT_WAKE).map((candidate) => String(candidate.arguments.agentId)));
+  if (!agentIds.size) return;
+  const selected = await agentDatabaseAdapter.getSelectedNegotiator(userId);
+  if (!selected || !agentIds.has(selected.id)) return;
+  if (seatSubscriptions(await listSubscriptions(userId), selected.id).length) return;
+  await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: null, disableTargetAgentId: selected.id });
+  logger.info('Seat handed back to Index: its wake is gone', { userId, agentId: selected.id });
 }
 
 /** Deliver one event (or coalesced batch) to one subscription with bounded retries. */
@@ -162,8 +181,10 @@ export async function sweepSeats(now = Date.now()): Promise<number> {
       if (!subscriptions.length || await redis.exists(seatWokeKey(userId))) continue;
       const due = (await negotiationService.list(userId, { open: true }))
         .filter((view) => view.awaitingUserId === userId && !view.outcome && now - view.updatedAt.getTime() > SEAT_STALE_MS);
+      const held = due.some((view) => view.turnCount === 0) ? await openingsHeld(userId, selected.id) : null;
       let waiting = 0;
       for (const view of due) {
+        if (held && view.turnCount === 0) continue;
         const { messages } = await AgentSessionDatabaseAdapter.readTranscript(userId, negotiationScope(view.intentId, view.opportunityId));
         if (!questionsFor(messages, view.opportunityId).waitingQuestionId) waiting++;
       }

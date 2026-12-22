@@ -234,7 +234,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
   }, [success]);
 
   const agentDetail = (agent: Agent) => isMcpSeatAgent(agent) ? "connected over mcp · took your seat itself" : "registered manually";
-  const hasGrokSeat = personalAgents.some(isMcpSeatAgent);
+  const hasGrokSeat = personalAgents.some((agent) => isMcpSeatAgent(agent) && agent.handleNegotiations);
 
   async function handleRevokeConnection(connection: AgentConnection) {
     try {

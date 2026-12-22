@@ -1,6 +1,7 @@
 import { agentDatabaseAdapter, type AgentRegistryStore, type AgentRow, type McpClientRow } from '../adapters/agent.database.adapter';
 import { userDatabaseAdapter } from '../adapters/database.adapter';
 import { log } from '../lib/log';
+import { deleteSeatSubscriptions } from '../lib/mcp/mcp.seat-store';
 
 const logger = log.service.from('AgentService');
 
@@ -112,7 +113,10 @@ export class AgentService {
     if (!await this.db.revokeMcpClient(userId, clientId)) throw new Error('Connection not found');
     // An agent that held the seat over this connection goes with it, handing the seat back to Index.
     const linked = (await this.db.listAgentsForUser(userId)).filter((agent) => agent.metadata?.mcpClientId === clientId);
-    for (const agent of linked) await this.db.deleteAgent(agent.id);
+    for (const agent of linked) {
+      await this.db.deleteAgent(agent.id);
+      await deleteSeatSubscriptions(userId, agent.id);
+    }
     if (linked.length) logger.info('Removed agents linked to a revoked MCP client', { userId, clientId, agents: linked.length });
   }
 
@@ -185,6 +189,7 @@ export class AgentService {
   async delete(agentId: string, userId: string): Promise<void> {
     await this.requireMutableOwnedAgent(agentId, userId);
     await this.db.deleteAgent(agentId);
+    await deleteSeatSubscriptions(userId, agentId);
     logger.info('Deleted agent', { agentId, userId });
   }
 
