@@ -233,8 +233,12 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
     success(`${agent.name} speaks for you`);
   }, [success]);
 
-  const agentDetail = (agent: Agent) => isMcpSeatAgent(agent) ? "connected over mcp · took your seat itself" : "registered manually";
-  const hasGrokSeat = personalAgents.some((agent) => isMcpSeatAgent(agent) && agent.handleNegotiations);
+  const agentDetail = (agent: Agent) => !isMcpSeatAgent(agent)
+    ? "registered manually"
+    : agent.handleNegotiations ? "connected over mcp · took your seat itself" : "connected over mcp";
+  // Once Grok has taken the seat, its own row switches back to it; a second
+  // "set up" row would only send them through setup again.
+  const hasGrokAgent = personalAgents.some((agent) => isMcpSeatAgent(agent));
 
   async function handleRevokeConnection(connection: AgentConnection) {
     try {
@@ -382,7 +386,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                         </button>
                       );
                     })}
-                    {!hasGrokSeat && (
+                    {!hasGrokAgent && (
                       <button
                         type="button"
                         role="radio"
@@ -400,7 +404,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                         <span className="ag-pick-state">{grokSetup ? "setting up ▴" : "set up ›"}</span>
                       </button>
                     )}
-                    {grokSetup && !hasGrokSeat && (
+                    {grokSetup && !hasGrokAgent && (
                       <GrokSetup
                         agents={agents}
                         connections={connections}

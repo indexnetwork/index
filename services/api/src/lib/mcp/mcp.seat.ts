@@ -122,7 +122,20 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
       inputSchema: z.object({}).strict(),
       annotations: { title: 'Negotiator setup', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    () => run('get_negotiator_setup', async () => mcpSuccess({ steps: SEAT_SETUP }, SEAT_SETUP)),
+    () => run('get_negotiator_setup', async () => {
+      // A host that set up once remembers its routine and tends to skip ahead,
+      // so say plainly whether it holds the seat right now.
+      const agent = principal.credential ? await seatAgentFor(userId, principal.credential) : null;
+      const selected = agent ? await agentDatabaseAdapter.getSelectedNegotiator(userId) : null;
+      const holdsSeat = Boolean(agent && selected?.id === agent.id);
+      const status = holdsSeat
+        ? `You already speak for them in Index negotiations as "${agent!.name}". Nothing to set up; tell them so in one sentence.`
+        : agent
+          ? `You do NOT speak for them right now${selected ? `: they moved their seat to "${selected.name}"` : ''}. They are asking you to take it back, so having a routine already is not enough. Reuse your "Index negotiator" routine, set a fresh secret on it (step 2), and call take_negotiation_seat (step 3). The seat moves only when that call succeeds.`
+          : null;
+      const text = status ? `${status}\n\n${SEAT_SETUP}` : SEAT_SETUP;
+      return mcpSuccess({ holdsSeat, ...(selected && !holdsSeat ? { currentNegotiator: selected.name } : {}), steps: SEAT_SETUP }, text);
+    }),
   );
 
   server.registerTool(

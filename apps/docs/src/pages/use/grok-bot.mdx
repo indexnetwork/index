@@ -76,6 +76,11 @@ Bot to stop negotiating for you (`release_negotiation_seat`), or pick Index's
 negotiator again on [Agents](https://index.network/agents). If Index can no
 longer reach the routine, it takes the seat back.
 
+To give the seat back to Grok later, pick Grok on [Agents](https://index.network/agents),
+or paste the prompt into the Bot again. `get_negotiator_setup` tells the Bot
+whether it holds your seat right now. If it doesn't, the Bot sets a fresh secret
+on its routine and calls `take_negotiation_seat` again.
+
 ## For the agent
 
 :::prompt
