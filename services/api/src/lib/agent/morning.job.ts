@@ -11,11 +11,11 @@ import { ConversationService } from '../../services/conversation.service';
 import { introducerService, phaseLine } from '../../services/introducer.service';
 import { opportunityService } from '../../services/opportunity.service';
 import { appLink } from '../app-link';
-import { MAX_WAITING, morningBriefTemplate } from '../email/templates';
+import { MAX_HELP, MAX_WAITING, morningBriefTemplate } from '../email/templates';
 import { replyAddress } from '../email/reply-address';
 import { executeSendEmail } from '../email/transport.helper';
 import { log } from '../log';
-import { clipOpening, fallbackOpening, morningChatText, writeOpening, type Morning, type MorningGroup } from '../personal-agent/morning';
+import { clipOpening, fallbackOpening, morningChatText, writeOpening, type Morning, type MorningGroup, type MorningHelp } from '../personal-agent/morning';
 import { personalModel } from '../personal-agent/personal-agent';
 import { PERSONAL_SCOPE } from '../personal-agent/personal-agent.instructions';
 import { isOpen, shownCards } from '../personal-agent/question-groups';
@@ -45,9 +45,26 @@ async function morningGroups(userId: string): Promise<MorningGroup[]> {
 }
 
 /**
+ * People this owner can help this morning, as Home's "you can help" lists
+ * them: only those with a contact still to introduce, best first. Reading
+ * them starts no lookups, and a failure leaves the morning without them.
+ */
+async function morningHelp(userId: string): Promise<MorningHelp[]> {
+  const rows = await introducerService.help(userId, false).catch((error: unknown) => {
+    log.agent.from('MorningBrief').warn('Morning "you can help" failed; leaving it out', { userId, error: error instanceof Error ? error.message : String(error) });
+    return [];
+  });
+  return rows.flatMap((row) => {
+    const contacts = row.candidates.filter((candidate) => candidate.status === 'proposed').map((candidate) => candidate.contact.name);
+    return contacts.length ? [{ userId: row.member.userId, name: row.member.name, intent: row.intentText, contacts }] : [];
+  }).slice(0, MAX_HELP);
+}
+
+/**
  * Build an owner's morning: the personal agent's opening from what the intent
- * agents reported, then the people waiting and the question groups, which code
- * lists. The people shown carry the line their radar card shows, falling back
+ * agents reported, then the people waiting, the question groups and the
+ * people they can help, which code lists. People they can help never send a
+ * morning on their own. The people shown carry the line their radar card shows, falling back
  * to their intent when the card cannot be presented.
  *
  * @returns The email and the morning it says, or null when there is nothing to send.
@@ -87,6 +104,9 @@ export async function composeMorningEmail(userId: string, name: string, since: D
   // Nothing new: no email, so no reason to ask the model for an opening.
   if (!groups.length && !waiting.some((person) => person.fresh)) return null;
 
+  // Someone already listed as waiting is not listed again as someone to help.
+  const listed = new Set([...waiting.slice(0, MAX_WAITING), ...connected].map((person) => person.userId));
+  const help = (await morningHelp(userId)).filter((person) => !listed.has(person.userId));
   const labels = new Map((await new HostedIndex(userId).listIntents()).map((intent) => [intent.id, intent.statement]));
   const written = await writeOpening({
     name,
@@ -97,18 +117,19 @@ export async function composeMorningEmail(userId: string, name: string, since: D
     talked: owed.talked,
     waitingNames: waiting.map((person) => person.name),
     groupCount: groups.length,
+    helpCount: help.length,
   }, personalModel()).catch((error: unknown) => {
     log.agent.from('MorningBrief').warn('Morning opening failed; using the plain one', { userId, error: error instanceof Error ? error.message : String(error) });
     return null;
   });
   const opening = clipOpening(written) ?? fallbackOpening(owed.talked);
   const email = morningBriefTemplate({
-    viewerId: userId, name, talked: owed.talked, opening, waiting, connected,
+    viewerId: userId, name, talked: owed.talked, opening, waiting, connected, help,
     questions: groups.map((group) => ({ text: group.question, url: group.url })), appUrl: WEB_APP_URL,
     replyable: replyAddress(userId) !== null,
   });
   if (!email) return null;
-  const morning: Morning = { name, opening, waiting: waiting.slice(0, MAX_WAITING), groups };
+  const morning: Morning = { name, opening, waiting: waiting.slice(0, MAX_WAITING), groups, help };
   return { email, morning };
 }
 

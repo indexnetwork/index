@@ -1017,9 +1017,11 @@ export class IntroducerService {
    * theirs your contacts fit best, with those contacts, best pair first. Only intents a warm introduction
    * would help reach here (see `scoreIntents`). A row keeps its best few
    * contacts.
+   *
+   * @param topUp - False for a read nobody is looking at (the morning): it starts no paid lookups.
    */
-  async help(userId: string): Promise<HelpRow[]> {
-    this.topUpSoon(userId);
+  async help(userId: string, topUp = true): Promise<HelpRow[]> {
+    if (topUp) this.topUpSoon(userId);
     return this.helpRows(userId);
   }
 
