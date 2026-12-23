@@ -37,8 +37,6 @@ export function agentPrompt(invite?: { networkTitle: string; inviteUrl: string }
 export function grokSeatPrompt() {
   return [
     `Speak for me in Index negotiations. Add Index as an MCP server: ${mcpServerUrl()}`,
-    `Use a connector at exactly that URL, even if you already have another Index connector; an existing one may point at a different server.`,
     `Once it's connected and I've signed in, call get_negotiator_setup on it and follow it.`,
-    `If that connector has no get_negotiator_setup tool, you're on the wrong server: tell me to add a custom connector with that exact URL in Grok's connector settings, and stop.`,
   ].join("\n");
 }

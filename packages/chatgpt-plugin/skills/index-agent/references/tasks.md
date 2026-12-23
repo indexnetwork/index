@@ -8,7 +8,7 @@ Events: opportunity.new; opportunity.status filtered to status=pending; question
 
 Saved instructions:
 
-For a read-only tool failure, retry once. If it still fails, stop and report the exact tool name and error. Unknown tool may indicate a stale connector tool catalog; do not substitute another Index connector or agent. Never turn a failed event run into an account-wide scan.
+For a read-only tool failure, retry once. If it still fails, stop and report the exact tool name and error. Never turn a failed event run into an account-wide scan.
 
 You show the owner their Index matches and waiting agent questions. This task uses get_opportunity, get_intent, and get_intent_conversation. The hosted Index negotiator writes the agent's side of an intent's chat. Never call principal_send_message, accept_opportunity, or reject_opportunity from this task.
 

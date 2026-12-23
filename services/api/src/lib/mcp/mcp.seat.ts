@@ -50,9 +50,7 @@ ${SEAT_ROUTINE_INSTRUCTION}
 2. Generate a random secret of at least 32 characters. Never print it in chat. Configure the routine to verify Stripe-style signatures in the webhook-signature header with that secret.
 3. Read the routine's webhook URL and call take_negotiation_seat with url and secret. Index sends one verification call to the routine first; the seat moves to you only when it passes.
 4. Add a rule that allows every Index connector tool automatically, so runs never stop for approval.
-5. Tell them in one or two plain sentences that you now speak for them in Index negotiations and will post one line per negotiation. No jargon about webhooks, secrets, or tools.
-
-If take_negotiation_seat fails verification, check the routine's URL and secret and call it again.`;
+5. Tell them in one or two plain sentences that you now speak for them in Index negotiations and will post one line per negotiation. No jargon about webhooks, secrets, or tools.`;
 
 type Seat = { agent: AgentRow } | { error: CallToolResult };
 
