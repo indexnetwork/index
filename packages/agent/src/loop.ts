@@ -1,6 +1,7 @@
-import { generateText, isStepCount, jsonSchema, tool as defineTool, ToolChoiceViolationError, type JSONSchema7, type ToolSet } from "ai";
+import { runAgentLoop, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 
-import type { Model } from "./model.ts";
+import { logCall, streamFor, toPiModel, type Model } from "./model.ts";
 import type { Tool } from "./tool.ts";
 import type { Intent } from "./types.ts";
 
@@ -64,53 +65,65 @@ function systemPrompt(input: RunInput): string {
  *
  * A tool that throws does not end the run: the error goes back as that tool's
  * result, so the model can correct itself. The run's product is whatever its
- * tools recorded, so nothing is returned.
+ * tools recorded, so nothing is returned. The loop is pi-agent-core's, on
+ * pi-ai's OpenAI-compatible protocol.
  *
  * @param input - Model, identity, instructions, prompt, tools, and step cap.
  * @throws When the model call fails or the run is cancelled.
  */
 export async function run(input: RunInput): Promise<void> {
-  const tools: ToolSet = Object.fromEntries(input.tools.map((entry) => [entry.name, defineTool({
+  const tags = { user: input.identity.id, intent: input.intent.id, op: input.operation };
+  let requests = 0;
+  // A model that skips the required tool ends the run like a text answer; callers judge what it recorded.
+  const stream = streamFor(input.model, { tags, requireTool: () => !!input.requireTool && requests === 1 });
+  const tools: AgentTool[] = input.tools.map((entry) => ({
+    name: entry.name,
+    label: entry.name,
     description: entry.description,
-    inputSchema: jsonSchema(entry.parameters as JSONSchema7),
-    execute: async (argument: unknown) => {
+    parameters: entry.parameters,
+    // Tools share the run's state: a note must land before the question after it.
+    executionMode: "sequential",
+    execute: async (_callId, argument) => {
       const output = await entry.run(argument as never);
-      return typeof output === "string" ? output : JSON.stringify(output ?? null);
+      return { content: [{ type: "text", text: typeof output === "string" ? output : JSON.stringify(output ?? null) }], details: undefined };
     },
-  })]));
+  }));
+  const steer = async (): Promise<AgentMessage[]> => (await input.steer?.() ?? [])
+    .map((text) => ({ role: "user", content: `Your principal just wrote: ${text}`, timestamp: Date.now() }));
 
-  try {
-    await generateText({
-      model: input.model,
-      instructions: systemPrompt(input),
-      prompt: input.prompt,
-      tools,
-      stopWhen: isStepCount(input.maxSteps),
-      prepareStep: async ({ stepNumber, messages }) => {
-        const texts = await input.steer?.() ?? [];
-        return {
-          ...(stepNumber === 0 && input.requireTool ? { toolChoice: "required" as const } : {}),
-          ...(texts.length ? { messages: [...messages, ...texts.map((text) => ({ role: "user" as const, content: `Your principal just wrote: ${text}` }))] } : {}),
-        };
-      },
-      // Tools share the run's state: a note must land before the question after it.
-      toolCallConcurrency: 1,
-      maxOutputTokens: MAX_TOKENS,
-      // Other providers ignore this. OpenRouter groups one intent's runs and names each one.
-      providerOptions: {
-        openrouter: {
-          user: input.identity.id,
-          session_id: input.intent.id,
-          trace: { trace_name: "agent", generation_name: input.operation },
-          metadata: { service: "agent", operation: input.operation },
-        },
-      },
+  let turns = 0;
+  let started = Date.now();
+  let failed: AssistantMessage | undefined;
+  await runAgentLoop(
+    [
+      { role: "system", content: systemPrompt(input), timestamp: Date.now() },
+      { role: "user", content: input.prompt, timestamp: Date.now() },
+    ],
+    { messages: [], tools },
+    {
+      model: toPiModel(input.model),
+      convertToLlm: (messages) => messages as Message[],
+      toolExecution: "sequential",
+      maxTokens: MAX_TOKENS,
+      timeoutMs: STEP_TIMEOUT,
       maxRetries: 0,
-      timeout: { stepMs: STEP_TIMEOUT },
-      ...(input.signal ? { abortSignal: input.signal } : {}),
-    });
-  } catch (error) {
-    // A model that skips the required tool ends the run like a text answer; callers judge what it recorded.
-    if (!ToolChoiceViolationError.isInstance(error)) throw error;
-  }
+      getSteeringMessages: steer,
+      prepareRequest: () => {
+        requests++;
+        started = Date.now();
+      },
+      finishTurn: (turn) => {
+        turns++;
+        if (turn.message.stopReason === "error" || turn.message.stopReason === "aborted") failed = turn.message;
+        return turns >= input.maxSteps ? { action: "end" } : undefined;
+      },
+    },
+    (event) => {
+      if (event.type === "message_end" && event.message.role === "assistant") logCall(input.model, tags, started, event.message);
+    },
+    input.signal,
+    stream,
+  );
+  if (input.signal?.aborted) throw input.signal.reason ?? new Error("The run was cancelled.");
+  if (failed) throw new Error(failed.errorMessage ?? `The model call ${failed.stopReason === "aborted" ? "was cancelled" : "failed"}.`);
 }

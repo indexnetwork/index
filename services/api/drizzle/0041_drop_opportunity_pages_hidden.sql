@@ -1,0 +1,1 @@
+ALTER TABLE "opportunity_pages" DROP COLUMN "hidden";

@@ -1,4 +1,4 @@
-import type { Model } from '@indexnetwork/agent';
+import type { Model } from '../ai/model';
 import { generateText } from 'ai';
 
 import { PERSONAL_INSTRUCTIONS } from './personal-agent.instructions';

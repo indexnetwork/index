@@ -3,15 +3,18 @@ import { z } from 'zod';
 import { isSignedAction } from '../lib/app-link';
 import { isBotUserAgent } from '../lib/bot-agent';
 import { opportunityService } from '../services/opportunity.service';
+import type { OpportunityPageService, PageFile } from '../services/opportunity-page.service';
 import { recordActivity } from '../services/dormancy.service';
 import { introducerService } from '../services/introducer.service';
 import { intentService } from '../services/intent.service';
 import { userService } from '../services/user.service';
 import { negotiationService, negotiationTurnSchema as submitTurnSchema, type NegotiationResumeRejection, type SubmitTurnRejection } from '../services/negotiation.service';
-import { Controller, Get, Post, Patch, UseGuards } from '../lib/router/router.decorators';
+import { Controller, Delete, Get, Post, Patch, UseGuards } from '../lib/router/router.decorators';
 import { AuthGuard } from '../guards/auth.guard';
 import type { AuthenticatedUser } from '../guards/auth.guard';
 import { log } from '../lib/log';
+import { parseMultipartFile } from '../lib/multipart';
+import { FILE_SIZE_LIMITS } from '../lib/uploads.config';
 import { RuntimeConflictError } from '../lib/agent/runtime-errors';
 import { parseListOpportunitiesQuery } from '../services/opportunity.list-query';
 import { parseClientEvent } from '../lib/opportunity/opportunity-event.policy';
@@ -19,6 +22,23 @@ import { parseClientEvent } from '../lib/opportunity/opportunity-event.policy';
 const logger = log.controller.from('opportunity');
 
 const uuidQuerySchema = z.string().uuid();
+
+const pageConsentSchema = z.object({ agree: z.boolean() }).strict();
+const pageNoteSchema = z.object({ text: z.string().trim().min(1).max(4000), public: z.boolean() }).strict();
+const pageItemSchema = z.object({ public: z.boolean() }).strict();
+
+/** Sends a page file as a download. */
+function fileResponse(file: PageFile): Response {
+  const ascii = file.fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '');
+  return new Response(new Uint8Array(file.buffer), {
+    headers: {
+      'Content-Type': file.mimeType,
+      'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
 
 const openIntentOpportunitySchema = z.object({
   networkId: z.string().uuid(),
@@ -75,6 +95,8 @@ type RouteParams = Record<string, string>;
  */
 @Controller('/opportunities')
 export class OpportunityController {
+  constructor(private readonly pages: OpportunityPageService) {}
+
   /**
    * GET /opportunities — list opportunities for the authenticated user.
    * Always returns presenter-built cards. Use peerUserId for accepted chat context.
@@ -179,6 +201,120 @@ export class OpportunityController {
       }
     }
     return Response.json({ values: [...values], ...(userId ? { userId } : {}) });
+  }
+
+  /**
+   * GET /opportunities/page/share/:code — the shared copy of an opportunity
+   * page. Public: the code is the credential, and it reads only while at
+   * least one person shares it. Declared before GET /:id.
+   */
+  @Get('/page/share/:code')
+  async getSharedPage(_req: Request, _user: unknown, params?: RouteParams) {
+    const page = await this.pages.getShared(params?.code ?? '');
+    if (!page) return Response.json({ error: 'This page is not shared' }, { status: 404 });
+    return Response.json(page);
+  }
+
+  /** GET /opportunities/:id/page — the opportunity page for one of its two people, written first if needed. */
+  @Get('/:id/page')
+  @UseGuards(AuthGuard)
+  async getPage(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await this.pages.getForViewer(resolved.id, user.id);
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /** POST /opportunities/:id/page/consent — `{ agree }`: share the page from your side, or stop sharing it. */
+  @Post('/:id/page/consent')
+  @UseGuards(AuthGuard)
+  async setPageConsent(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const body = pageConsentSchema.safeParse(await req.json().catch(() => null));
+    if (!body.success) return Response.json({ error: 'Expected { agree: boolean }' }, { status: 400 });
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await this.pages.setConsent(resolved.id, user.id, body.data.agree);
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /** GET /opportunities/page/share/:code/files/:itemId — a file marked for anyone with the link, on a shared page. */
+  @Get('/page/share/:code/files/:itemId')
+  async getSharedPageFile(_req: Request, _user: unknown, params?: RouteParams) {
+    const result = await this.pages.getSharedFile(params?.code ?? '', params?.itemId ?? '');
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return fileResponse(result);
+  }
+
+  /** POST /opportunities/:id/page/notes — `{ text, public }`: add a note to the page. */
+  @Post('/:id/page/notes')
+  @UseGuards(AuthGuard)
+  async addPageNote(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const body = pageNoteSchema.safeParse(await req.json().catch(() => null));
+    if (!body.success) return Response.json({ error: 'Expected { text, public }' }, { status: 400 });
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await this.pages.addNote(resolved.id, user.id, body.data.text, body.data.public);
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /**
+   * POST /opportunities/:id/page/files?public=1&caption=… — multipart `file`:
+   * add a file to the page. Visibility and caption ride in the query string.
+   */
+  @Post('/:id/page/files')
+  @UseGuards(AuthGuard)
+  async addPageFile(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const query = new URL(req.url).searchParams;
+    let file;
+    try {
+      file = await parseMultipartFile(req, 'file', FILE_SIZE_LIMITS.GENERAL);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Upload failed';
+      return Response.json({ error: message === 'File size limit exceeded' ? 'Files can be up to 10 MB' : message }, { status: 400 });
+    }
+    const result = await this.pages.addFile(resolved.id, user.id, file, query.get('caption') ?? '', query.get('public') === '1');
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /** PATCH /opportunities/:id/page/items/:itemId — `{ public }`: change who sees one of your items. */
+  @Patch('/:id/page/items/:itemId')
+  @UseGuards(AuthGuard)
+  async setPageItemPublic(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const body = pageItemSchema.safeParse(await req.json().catch(() => null));
+    if (!body.success) return Response.json({ error: 'Expected { public: boolean }' }, { status: 400 });
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await this.pages.setItemPublic(resolved.id, user.id, params?.itemId ?? '', body.data.public);
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /** DELETE /opportunities/:id/page/items/:itemId — remove one of your items. */
+  @Delete('/:id/page/items/:itemId')
+  @UseGuards(AuthGuard)
+  async removePageItem(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await this.pages.removeItem(resolved.id, user.id, params?.itemId ?? '');
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /** GET /opportunities/:id/page/items/:itemId/file — a file on the page, for either of the two. */
+  @Get('/:id/page/items/:itemId/file')
+  @UseGuards(AuthGuard)
+  async getPageFile(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await this.pages.getFileForViewer(resolved.id, user.id, params?.itemId ?? '');
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return fileResponse(result);
   }
 
   /**

@@ -18,8 +18,8 @@ import AppFrame from "@/components/intents-home/AppFrame";
 import { IntentsDataProvider } from "@/contexts/IntentsDataContext";
 
 const appRoutes = ['/', '/i', '/intents', '/u', '/networks', '/chat', '/negotiations', '/peers', '/settings', '/profile', '/agents', '/onboarding', '/introduce'];
-// /l is the chrome-free web invite join.
-const bareRoutes = ['/', '/l', '/login', '/download', '/found-in-translation', '/protocol', '/blog', '/about', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/device', '/mcp'];
+// /l is the chrome-free web invite join; /op is a shared opportunity page.
+const bareRoutes = ['/', '/l', '/login', '/download', '/found-in-translation', '/protocol', '/blog', '/about', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/device', '/mcp', '/op'];
 
 /**
  * The app's frame: the rail beside the page on a desktop, the tab bar on a
@@ -65,7 +65,9 @@ export default function ClientWrapper({ children }: PropsWithChildren) {
   const isAppRoute = useMemo(() => {
     return appRoutes.some(route =>
       pathname === route || pathname?.startsWith(route + '/')
-    ) || isHandlePath(pathname);
+    ) || isHandlePath(pathname)
+      // An opportunity's page; plain /o/:id stays a bare redirect.
+      || /^\/o\/[^/]+\/page$/.test(pathname);
   }, [pathname]);
 
   const showAppShell = isAppRoute && !isBareRoute;

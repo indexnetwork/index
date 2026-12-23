@@ -299,7 +299,7 @@ export function matchesSubscription(subscription: McpEventSubscription, event: P
 const subscriptionKey = (id: string) => `mcp:sub:${id}`;
 const USER_SUBSCRIPTIONS_PREFIX = 'mcp:subs:user:';
 
-async function saveSubscription(subscription: McpEventSubscription): Promise<void> {
+export async function saveSubscription(subscription: McpEventSubscription): Promise<void> {
   const multi = getRedisClient().multi();
   if (subscription.expiresAt !== undefined) {
     multi.set(subscriptionKey(subscription.id), JSON.stringify(subscription), 'PXAT', subscription.expiresAt);
@@ -310,7 +310,7 @@ async function saveSubscription(subscription: McpEventSubscription): Promise<voi
 }
 
 /** A user's first subscription reads their stream from now on, not its retained history. */
-async function startReading(userId: string): Promise<void> {
+export async function startReading(userId: string): Promise<void> {
   await ensureUserEventGroup(userId, MCP_EVENTS_GROUP);
   await skipUserEventGroupToTail(userId, MCP_EVENTS_GROUP);
 }

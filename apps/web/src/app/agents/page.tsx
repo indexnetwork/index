@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 
 import { MyAgentAvatar } from '@/components/workbench/agent-avatar';
@@ -6,7 +6,7 @@ import { Stage, Window } from '@/components/workbench/Workbench';
 import { useAgents } from '@/contexts/APIContext';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useNotifications } from '@/contexts/NotificationContext';
-import type { Agent, AgentConnection } from '@/services/agents';
+import { isMcpSeatAgent, type Agent, type AgentConnection } from '@/services/agents';
 import { AddYourAgent } from "@/components/AddYourAgent";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { log } from "@/lib/logger";
@@ -17,6 +17,7 @@ import "@/styles/plain.css";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { shortDay } from "@/lib/short-day";
 import { settingsPath } from "@/lib/settings-tabs";
+import { GrokSetup } from "./GrokSetup";
 
 const logger = log.page.from("agents");
 
@@ -174,6 +175,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
   const [newAgentName, setNewAgentName] = useState('');
   const [selecting, setSelecting] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [grokSetup, setGrokSetup] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -218,6 +220,25 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
   async function refreshAgents() {
     setAgents(await agentsService.list());
   }
+
+  const refreshForGrok = useCallback(async () => {
+    const [nextAgents, nextConnections] = await Promise.all([agentsService.list(), agentsService.listConnections()]);
+    setAgents(nextAgents);
+    setConnections(nextConnections);
+  }, [agentsService]);
+
+  const finishGrokSetup = useCallback((agent: Agent) => {
+    setGrokSetup(false);
+    setPicking(false);
+    success(`${agent.name} speaks for you`);
+  }, [success]);
+
+  const agentDetail = (agent: Agent) => !isMcpSeatAgent(agent)
+    ? "registered manually"
+    : agent.handleNegotiations ? "connected over mcp · took your seat itself" : "connected over mcp";
+  // Once Grok has taken the seat, its own row switches back to it; a second
+  // "set up" row would only send them through setup again.
+  const hasGrokAgent = personalAgents.some((agent) => isMcpSeatAgent(agent));
 
   async function handleRevokeConnection(connection: AgentConnection) {
     try {
@@ -298,7 +319,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
     );
   }
 
-  const kind = selectedNegotiator ? "registered manually" : "hosted by index";
+  const kind = selectedNegotiator ? agentDetail(selectedNegotiator) : "hosted by index";
 
   const content = (
     <>
@@ -343,7 +364,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                   <div className="ag-tray ag-pick" role="radiogroup" aria-label="which agent speaks for you">
                     {[
                       { key: "index", name: "Index", detail: "hosted by index · always on", agent: null as Agent | null },
-                      ...personalAgents.map((agent) => ({ key: agent.id, name: agent.name, detail: "registered manually", agent })),
+                      ...personalAgents.map((agent) => ({ key: agent.id, name: agent.name, detail: agentDetail(agent), agent })),
                     ].map((option) => {
                       const on = option.agent ? selectedNegotiator?.id === option.agent.id : selectedNegotiator === null;
                       return (
@@ -365,7 +386,34 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                         </button>
                       );
                     })}
-                    {personalAgents.length === 0 && <p className="ag-tray-note">add your own agent below and it can speak for you here.</p>}
+                    {!hasGrokAgent && (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={false}
+                        aria-expanded={grokSetup}
+                        className="pl-plain-btn ag-pick-line"
+                        disabled={selecting}
+                        onClick={() => setGrokSetup((open) => !open)}
+                      >
+                        <span className="ag-radio" aria-hidden="true" />
+                        <span className="ag-pick-text">
+                          <span className="st-name">Grok</span>
+                          <span className="st-detail">your own grok bot · needs a grok plan</span>
+                        </span>
+                        <span className="ag-pick-state">{grokSetup ? "setting up ▴" : "set up ›"}</span>
+                      </button>
+                    )}
+                    {grokSetup && !hasGrokAgent && (
+                      <GrokSetup
+                        agents={agents}
+                        connections={connections}
+                        refresh={refreshForGrok}
+                        onDone={finishGrokSetup}
+                        onCancel={() => setGrokSetup(false)}
+                      />
+                    )}
+                    {personalAgents.length === 0 && !grokSetup && <p className="ag-tray-note">add your own agent below and it can speak for you here.</p>}
                   </div>
                 )}
               </div>
@@ -387,7 +435,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                         onToggle={() => setExpanded((id) => id === agent.id ? null : agent.id)}
                         name={agent.name}
                         badge={selectedNegotiator?.id === agent.id ? <NegotiatorMark /> : null}
-                        detail="registered manually"
+                        detail={agentDetail(agent)}
                       />
                       {open && (
                         <AgentTray last={last} id={agent.id} disabled={selecting} onRemove={() => void handleDeleteAgent(agent)}>

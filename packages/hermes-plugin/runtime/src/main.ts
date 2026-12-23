@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { IndexClient } from '@indexnetwork/client';
 import type { Model, NegotiateHook } from '@indexnetwork/agent';
 
@@ -37,7 +36,7 @@ const retrying = (async (input: Parameters<typeof fetch>[0], init?: Parameters<t
 
 /** Hermes's gateway model, one completion per step. Tool execution stays in the agent loop. */
 function hermesModel(bridge: Bridge): Model {
-  return createOpenAICompatible({ name: 'hermes', baseURL: `${bridge.url}/v1`, apiKey: bridge.token, fetch: retrying }).chatModel('hermes');
+  return { models: ['hermes'], baseUrl: `${bridge.url}/v1`, apiKey: bridge.token, fetch: retrying };
 }
 
 /** The resident's negotiator. The sidecar names it only when `custom_negotiator` is on; otherwise, or with no file, the built-in negotiator runs. */

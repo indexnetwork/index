@@ -28,6 +28,19 @@ export interface OnboardingState {
   invitationCode?: string;
   /** When the owner's first MCP agent made its first tool call, ending MCP onboarding. */
   mcpOnboardedAt?: string;
+  /** Unconfirmed profile fields from public research. Shown to the owner; saved only once they confirm. */
+  profileDraft?: ProfileDraft;
+  /** When public research started for an owner who connected an agent with no intro. It runs once. */
+  profileResearchAt?: string;
+  /** When a tool result last told the owner's agent which profile fields are missing. */
+  profileNudgedAt?: string;
+}
+
+export interface ProfileDraft {
+  intro: string | null;
+  location: string | null;
+  socials: { label: string; value: string }[];
+  researchedAt: string;
 }
 
 export interface NetworkPermissionsState {
@@ -566,6 +579,61 @@ export const opportunityEvents = pgTable('opportunity_events', {
   /** Each seat reports back to the introducer once. */
   oneReport: uniqueIndex('opportunity_events_one_report').on(table.opportunityId, table.actorUserId).where(sql`${table.type} = 'report'`),
 }));
+
+/** What an opportunity page row stores about its two people. */
+export interface OpportunityPageContent {
+  /** The two people the page is about. Older rows also carry agent-written text, which is no longer read. */
+  parties: [string, string];
+}
+
+/**
+ * The page for one opportunity: a shared space for its two people. Once
+ * either person shares it (`consents`), anyone with `shareCode` sees who the
+ * two are and the items marked for anyone with the link.
+ */
+export const opportunityPages = pgTable('opportunity_pages', {
+  opportunityId: text('opportunity_id').primaryKey().references(() => opportunities.id, { onDelete: 'cascade' }),
+  content: jsonb('content').$type<OpportunityPageContent>().notNull(),
+  /** Legacy: what agent-written content came from. Unused now. */
+  sourceKey: text('source_key').notNull(),
+  shareCode: text('share_code').notNull(),
+  /** When each person shared the page, by user id. One is enough to make it public. */
+  consents: jsonb('consents').$type<Record<string, string>>().notNull().default({}),
+  generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  shareCodeIdx: uniqueIndex('opportunity_pages_share_code_idx').on(table.shareCode),
+}));
+
+export type OpportunityPage = typeof opportunityPages.$inferSelect;
+
+/**
+ * Context one of the two people added to an opportunity page: a note or a
+ * file (a deck, a one-pager). Both people see every item; an item marked
+ * `public` also shows on the page's public copy once the page is shared.
+ * Notes feed the next rewrite of the page.
+ */
+export const opportunityPageItems = pgTable('opportunity_page_items', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  opportunityId: text('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** A note's text, or a file's caption (may be empty). */
+  text: text('text').notNull().default(''),
+  /** Storage key of the file; null for a note. */
+  fileKey: text('file_key'),
+  fileName: text('file_name'),
+  mimeType: text('mime_type'),
+  sizeBytes: integer('size_bytes'),
+  /** Also on the public copy, when the page is shared. */
+  public: boolean('public').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  opportunityIdx: index('opportunity_page_items_opportunity_idx').on(table.opportunityId),
+}));
+
+export type OpportunityPageItem = typeof opportunityPageItems.$inferSelect;
 
 /**
  * The negotiation between the two seats of one opportunity. Index is the

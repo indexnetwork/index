@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { createModel, type Model } from '@indexnetwork/agent';
+import { createModel, type Model } from '../ai/model';
 import { generateText, jsonSchema, Output } from 'ai';
 
 import { cacheAdapter } from '../../adapters/cache.adapter';

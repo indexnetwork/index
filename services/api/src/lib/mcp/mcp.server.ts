@@ -7,7 +7,9 @@ import { userService } from '../../services/user.service';
 import { log } from '../log';
 
 import { registerEventTools, registerMcpEvents } from './mcp.events';
+import { registerSeatTools } from './mcp.seat';
 import { mcpInstructions } from './mcp.instructions';
+import { checkProfile } from './mcp.profile';
 import { instrumentMcpServer, logMcpInitialize, type RpcMessage } from './mcp.telemetry';
 import { registerMcpTools } from './mcp.tools';
 import type { McpPrincipal } from './mcp.types';
@@ -123,7 +125,11 @@ async function firstConnection(messages: RpcMessage[], principal: McpPrincipal):
 }
 
 /** Build a fresh owner-scoped MCP server for one stateless HTTP request. */
-function createIndexMcpServer(principal: McpPrincipal, onboarding: 'instructions' | 'result' | null): McpServer {
+function createIndexMcpServer(
+  principal: McpPrincipal,
+  onboarding: 'instructions' | 'result' | null,
+  profileMissing: McpPrincipal['profileMissing'] | null,
+): McpServer {
   const server = new McpServer({
     name: 'index',
     title: 'Index',
@@ -132,9 +138,14 @@ function createIndexMcpServer(principal: McpPrincipal, onboarding: 'instructions
     icons: [{ src: `${WEB_APP_URL}/favicon-white.png`, mimeType: 'image/png', sizes: ['64x64'] }],
   }, { instructions: mcpInstructions(onboarding === 'instructions') });
   instrumentMcpServer(server, principal);
-  registerMcpTools(server, onboarding === 'result' ? { ...principal, onboarding: true } : principal);
+  registerMcpTools(server, {
+    ...principal,
+    ...(onboarding === 'result' && { onboarding: true }),
+    ...(profileMissing && { profileMissing }),
+  });
   registerMcpEvents(server, principal);
   registerEventTools(server, principal);
+  registerSeatTools(server, principal);
   return server;
 }
 
@@ -143,6 +154,7 @@ export async function handleMcpRequest(request: Request, principal: McpPrincipal
   const messages = await parseRpcMessages(request);
   logMcpInitialize(messages, principal);
   const onboarding = await firstConnection(messages, principal);
-  const handler = createMcpHandler(() => createIndexMcpServer(principal, onboarding));
+  const profileMissing = await checkProfile(messages, principal, onboarding === 'result');
+  const handler = createMcpHandler(() => createIndexMcpServer(principal, onboarding, profileMissing));
   return handler.fetch(request);
 }

@@ -13,4 +13,6 @@ export interface McpPrincipal {
   credential?: McpCredential;
   /** Set on the owner's first tool call, whose result then carries onboarding. */
   onboarding?: boolean;
+  /** Profile fields still empty, set at most daily so the result reminds the owner's agent. */
+  profileMissing?: Array<'intro' | 'location' | 'links'>;
 }

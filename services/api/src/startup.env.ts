@@ -48,6 +48,8 @@ const envSchema = z.object({
   // 1. Core
   DATABASE_URL: z.string().url(),
   DATABASE_POOL_MAX: optionalPositiveInt,
+  // Direct (non-pooler) endpoint for the hosted negotiator's durable tasks; falls back to DATABASE_URL.
+  PI_DURABLE_DATABASE_URL: optionalUrl,
   PORT: z.string().regex(/^\d+$/).default('3001'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   API_URL: optionalUrl,

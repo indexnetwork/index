@@ -6,6 +6,7 @@ import { z } from 'zod-v4';
 import { AGENT_DM_ID, AgentConversationError, ConversationService } from '../../services/conversation.service';
 import { IntentCreateRejectedError, IntentNetworkMembershipError, IntentPreparationFailedError, intentService } from '../../services/intent.service';
 import { enrichmentService } from '../../services/enrichment.service';
+import { isProfileHeld } from '../../adapters/profile-hold.database.adapter';
 import { REPORT_NOTE_MAX, introducerService } from '../../services/introducer.service';
 import { negotiationService } from '../../services/negotiation.service';
 import { networkService } from '../../services/network.service';
@@ -16,6 +17,7 @@ import { actionLink, appLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
 import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
+import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
 import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
 import { userEventTail, watchIntentDiscovery, type IntentWatchOutcome } from './mcp.watch';
@@ -204,15 +206,19 @@ function runTool(
 ): Promise<CallToolResult> {
   return operation()
     .catch((error) => captureMcpToolFailure(error, name, principal))
-    .then((result) => (principal.onboarding ? withOnboarding(result, name) : result));
+    .then((result) => (principal.onboarding ? withOnboarding(result, name) : result))
+    .then((result) => (principal.profileMissing?.length ? withSuffix(result, profileNudgeText(principal.profileMissing)) : result));
+}
+
+function withSuffix(result: CallToolResult, suffix: string): CallToolResult {
+  const [first, ...rest] = result.content;
+  if (first?.type !== 'text') return result;
+  return { ...result, content: [{ ...first, text: `${first.text}\n\n${suffix}` }, ...rest] };
 }
 
 /** Many hosts never show the model the initialize instructions, but every host shows it tool results. */
 function withOnboarding(result: CallToolResult, tool: string): CallToolResult {
-  const [first, ...rest] = result.content;
-  if (first?.type !== 'text') return result;
-  const suffix = tool === 'get_instructions' ? MCP_ONBOARDING : `${MCP_CADENCE}\n\n${MCP_ONBOARDING}`;
-  return { ...result, content: [{ ...first, text: `${first.text}\n\n${suffix}` }, ...rest] };
+  return withSuffix(result, tool === 'get_instructions' ? MCP_ONBOARDING : `${MCP_CADENCE}\n\n${MCP_ONBOARDING}`);
 }
 
 const conversationService = new ConversationService();
@@ -265,7 +271,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'get_my_profile',
     {
-      description: 'Get the authenticated API key owner\'s safe Index profile.' + LINK_HINT,
+      description: 'Get the owner\'s Index profile. missing lists empty fields (intro, location, links) that other people\'s agents read when deciding whether a meeting makes sense; draft, when present, holds unconfirmed fields from public research to show them before saving with update_my_profile.' + LINK_HINT,
       inputSchema: emptyInputSchema,
       annotations: hints('Get my profile', true, false, false, true),
     },
@@ -273,14 +279,22 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       const profile = await userService.findWithGraph(principal.userId);
       if (!profile) return mcpError('profile_not_found', 'Profile not found.');
       const safe = safeProfile(profile);
-      return mcpSuccess({ profile: safe }, `${mdLink(safe.name || 'Your profile', safe.url)} — profile`);
+      const missing = missingProfileFields({ ...profile, socialCount: profile.socials.length });
+      if (missing.length === 0) {
+        return mcpSuccess({ profile: safe, missing }, `${mdLink(safe.name || 'Your profile', safe.url)} — profile`);
+      }
+      const draft = await pendingProfileDraft(principal.userId, profile.onboarding);
+      return mcpSuccess(
+        { profile: safe, missing, ...(draft && { draft: { intro: draft.intro, location: draft.location, socials: draft.socials } }) },
+        `${mdLink(safe.name || 'Your profile', safe.url)} — profile, missing ${missing.join(', ')}. Draft what's missing, show it to them, and save it with update_my_profile once they confirm.`,
+      );
     }),
   );
 
   server.registerTool(
     'update_my_profile',
     {
-      description: 'Replace the supplied fields on the authenticated API key owner\'s profile. Omitted fields stay. Sending socials replaces the whole list, and the previous values are not kept.' + LINK_HINT,
+      description: 'Save fields on the owner\'s profile once they have seen and confirmed them. Omitted fields stay. Sending socials replaces the whole list, and the previous values are not kept.' + LINK_HINT,
       inputSchema: z.object({
         name: z.string().optional(),
         /** The handle in index.network/<username>; null clears it. */
@@ -313,14 +327,15 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       const profile = await userService.findWithGraph(principal.userId);
       if (!profile) return mcpError('profile_not_found', 'Profile not found.');
       const safe = safeProfile(profile);
-      return mcpSuccess({ profile: safe }, `${mdLink(safe.name || 'Your profile', safe.url)} — updated`);
+      const missing = missingProfileFields({ ...profile, socialCount: profile.socials.length });
+      return mcpSuccess({ profile: safe, missing }, `${mdLink(safe.name || 'Your profile', safe.url)} — updated`);
     }),
   );
 
   server.registerTool(
     'enrich_my_profile',
     {
-      description: 'Research the authenticated owner and propose profile fields without saving them.',
+      description: 'Research the owner from public sources and return a draft intro, location, and links. Nothing is saved: show the draft to them, and save it with update_my_profile once they confirm or correct it. Pass any name or links you already know to sharpen the search.',
       inputSchema: z.object({
         name: z.string().optional(),
         linkedin: z.string().optional(),
@@ -333,9 +348,31 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       annotations: hints('Enrich my profile', true, false, true, true),
     },
     (input, ctx) => runTool('enrich_my_profile', principal, async () => {
+      const nextStep = 'Draft only, nothing saved. Show it to them and save it with update_my_profile once they confirm or correct it.';
+      const nothingFound = 'Nothing confident found. Draft their profile from what you know and what they tell you, then confirm it with them before saving.';
+      const hinted = Object.values(input).some((value) => (Array.isArray(value) ? value.length > 0 : Boolean(value?.trim())));
+      if (!hinted) {
+        // Reuse the research that started when they connected, or run it once now.
+        const user = await userService.findWithGraph(principal.userId);
+        let draft = await pendingProfileDraft(principal.userId, user?.onboarding);
+        if (!draft) {
+          await mcpProgress(ctx, 1)('Researching your profile...');
+          draft = await researchProfile(principal.userId);
+        }
+        return draft
+          ? mcpSuccess({ enriched: true, saved: false, profile: { intro: draft.intro, location: draft.location, socials: draft.socials } }, nextStep)
+          : mcpSuccess({ enriched: false, saved: false, profile: null }, nothingFound);
+      }
       await mcpProgress(ctx, 1)('Researching your profile...');
       const result = await enrichmentService.prefillPublicProfile(principal.userId, input);
-      return mcpSuccess(result);
+      if (result.enriched && result.profile) {
+        await userService.saveProfileDraft(principal.userId, {
+          intro: result.profile.intro,
+          location: result.profile.location,
+          socials: result.profile.socials,
+        });
+      }
+      return mcpSuccess({ ...result, saved: false }, result.enriched ? nextStep : nothingFound);
     }),
   );
 
@@ -436,8 +473,10 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       }
 
       try {
+        // With no intro, Index searches for no one yet (see profile-hold), so there is nothing to watch.
+        const held = await isProfileHeld(principal.userId);
         // Without progress notifications resetting the host's timeout, a long quiet wait looks stalled.
-        const watchFor = Math.min(watchSeconds ?? 60, clientRequestedProgress(ctx) ? 300 : 20);
+        const watchFor = held ? 0 : Math.min(watchSeconds ?? 60, clientRequestedProgress(ctx) ? 300 : 20);
         // Snapshot the stream tail before creating: discovery frames can land before create() returns.
         const sinceId = watchFor > 0 ? await userEventTail(principal.userId) : null;
         await step('Creating your intent...');
@@ -449,6 +488,23 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           { sourceType, sourceId },
           { visibility, isPrivate, allowedSeats },
         );
+        if (held) {
+          const url = appLink('i', created.id);
+          const owner = await userService.findWithGraph(principal.userId);
+          const missing = owner ? missingProfileFields({ ...owner, socialCount: owner.socials.length }) : ['intro' as const];
+          const draft = await pendingProfileDraft(principal.userId, owner?.onboarding);
+          return mcpSuccess(
+            {
+              intentId: created.id, url, networkIds: created.networkIds, sourceType, sourceId,
+              matching: 'waiting_for_intro', profileMissing: missing,
+              ...(draft && { draft: { intro: draft.intro, location: draft.location, socials: draft.socials } }),
+            },
+            [
+              `${mdLink(intentLabel(prepared.payload), url)} — saved`,
+              'Index starts looking for people once they have an intro: other people\'s agents read it to decide whether meeting them makes sense. Show them a short draft of their intro, location, and links now (start from draft when present), save it with update_my_profile once they confirm, and the search starts on its own.',
+            ].join('\n'),
+          );
+        }
         await step('Discovering counterparties...');
         // The intent exists now, so a watch failure must degrade to the plain created result.
         let watch: IntentWatchOutcome | null = null;

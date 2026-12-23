@@ -38,8 +38,5 @@
     "build:desktop": "node desktop/build.mjs",
     "build:runtime": "bunx bun@1.2.20 build ./runtime/src/main.ts --outfile runtime/dist/negotiator.js --target node --format esm",
     "typecheck:runtime": "tsc -p runtime/tsconfig.json"
-  },
-  "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.71"
   }
 }

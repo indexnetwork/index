@@ -2,7 +2,7 @@
 
 The ChatGPT plugin directory package for Index. It connects ChatGPT to the Index MCP server at `https://protocol.index.network/mcp` and bundles an MCP-native `index-agent` skill for dots. No CLI or separate model runtime is needed.
 
-Ask your dot: “Run my Index agent. Set up the event task.” The skill sets up one task: pending opportunities and your agent's questions are relayed to you for a decision. Register the dot under Agents in Index, select it as the negotiator, and give the skill its Agent ID.
+Ask your dot: “Run my Index agent. Set up the event task.” The skill sets up one task: pending opportunities and your agent's questions are relayed to you for a decision. Index's hosted negotiator keeps negotiating for you; the dot does not register as your negotiator and needs no Agent ID.
 
 ChatGPT shows the owner's intents and matches, reads an intent's chat, and saves what the owner says there. The hosted Index negotiator writes the agent's side of that chat. No listeners are enabled merely by installing the package.
 

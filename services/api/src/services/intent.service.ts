@@ -5,6 +5,7 @@ import type { AssignmentVisibility } from '../schemas/database.schema';
 import { log } from '../lib/log';
 import { IntentDatabaseAdapter, chatDatabaseAdapter, intentDatabaseAdapter, userDatabaseAdapter } from '../adapters/database.adapter';
 import { isDormant } from '../adapters/dormancy.database.adapter';
+import { isProfileHeld } from '../adapters/profile-hold.database.adapter';
 import { EmbedderAdapter } from '../adapters/embedder.adapter';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
 import { intentIndexing } from '../lib/intent/indexing';
@@ -559,8 +560,9 @@ export class IntentService {
     const intent = await this.adapter.getIntentById(intentId, userId);
     if (!intent) return { kind: 'not_found' };
     if (intent.archivedAt || (intent.status != null && intent.status !== 'active')) return { kind: 'inactive' };
-    // A quiet member's intents search for no one until they act again.
-    if (await isDormant(userId)) return { kind: 'ok', counterparties: [] };
+    // A quiet member's intents search for no one until they act again, and a
+    // member with no intro's search for no one until they write one.
+    if (await isDormant(userId) || await isProfileHeld(userId)) return { kind: 'ok', counterparties: [] };
 
     // Only networks the searcher still belongs to: a member reaches people,
     // ghosts included, only where they joined.
@@ -660,7 +662,7 @@ export class IntentService {
     if (intent.archivedAt || (intent.status != null && intent.status !== 'active')) return { kind: 'inactive' };
     // A quiet member opens nothing, and is opened with by no one: a pick can
     // outlive the search that found someone who has since gone quiet.
-    if (await isDormant(userId)) return { kind: 'ok', opportunities: [] };
+    if (await isDormant(userId) || await isProfileHeld(userId)) return { kind: 'ok', opportunities: [] };
 
     logger.verbose('Creating opportunities from picked counterparties', { intentId, userId, count: picks.length });
 
@@ -674,7 +676,7 @@ export class IntentService {
         otherIntentId: intentId,
       });
       if (!initiator || !responder || initiator.userId === responder.userId) continue;
-      if (await isDormant(responder.userId)) continue;
+      if (await isDormant(responder.userId) || await isProfileHeld(responder.userId)) continue;
       pairs.push({
         pairKey: pairKeyOf(pick.networkId, initiator.intentId, responder.intentId),
         networkId: pick.networkId,

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentBudget } from "@indexnetwork/client";
-import { MockLanguageModelV4 } from "ai/test";
+import { createFauxCore, fauxAssistantMessage, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai";
+
+import type { Model } from "../model.ts";
 
 import type { NegotiateInput, NegotiateResult } from "../types.ts";
 
@@ -14,20 +16,23 @@ const BUDGET: AgentBudget = {
   spentCents: 0, spentTodayCents: 0, acceptsToday: 0, activeIntents: 1, intents: [],
 };
 
+/** A model on pi-ai's faux provider that answers every request with `respond`. */
+function faux(respond: FauxResponseFactory): Model {
+  const core = createFauxCore({ provider: "faux" });
+  core.setResponses(Array.from({ length: 50 }, () => respond));
+  return { models: ["faux"], apiKey: "test", stream: core.streamSimple };
+}
+
+/** The judge's answer: one `record_value` call. */
+const scoredAs = (value: number, reason: string) => fauxAssistantMessage([fauxToolCall("record_value", { value, reason })], { stopReason: "toolUse" });
+
 /** A judge that always scores `value`, counting its calls. */
 function judge(value: number | Error) {
   const calls = { n: 0 };
-  const model = new MockLanguageModelV4({
-    doGenerate: async () => {
-      calls.n++;
-      if (value instanceof Error) throw value;
-      return {
-        content: [{ type: "text", text: JSON.stringify({ value, reason: "Fits the goal." }) }],
-        finishReason: { unified: "stop", raw: "stop" },
-        usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
-        warnings: [],
-      };
-    },
+  const model = faux(() => {
+    calls.n++;
+    if (value instanceof Error) return fauxAssistantMessage([], { stopReason: "error", errorMessage: value.message });
+    return scoredAs(value, "Fits the goal.");
   });
   return { model, calls };
 }
@@ -101,17 +106,10 @@ describe("budget gate", () => {
 });
 
 describe("daily ranking", () => {
-  const scored = (values: Record<string, number>) => new MockLanguageModelV4({
-    doGenerate: async ({ prompt }) => {
-      const text = JSON.stringify(prompt);
-      const value = Object.entries(values).find(([name]) => text.includes(name))?.[1] ?? 0;
-      return {
-        content: [{ type: "text", text: JSON.stringify({ value, reason: "r" }) }],
-        finishReason: { unified: "stop", raw: "stop" },
-        usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
-        warnings: [],
-      };
-    },
+  const scored = (values: Record<string, number>) => faux((context) => {
+    const text = JSON.stringify(context);
+    const value = Object.entries(values).find(([name]) => text.includes(name))?.[1] ?? 0;
+    return scoredAs(value, "r");
   });
   const forCounterpart = (id: string, counterpart: string): NegotiateInput => ({ ...input(), opportunity: { ...input().opportunity, id, counterpart } });
 
@@ -124,8 +122,8 @@ describe("daily ranking", () => {
     }
     // Under the floor: declined now, never queued.
     expect(await planner.hook(forCounterpart("d", "Dee"), async () => accept)).toMatchObject({ turn: { action: "decline" } });
-    expect(planner.queued("u1")).toBe(3);
-    expect(planner.owners()).toEqual(["u1"]);
+    expect(await planner.queued("u1")).toBe(3);
+    expect(await planner.owners()).toEqual(["u1"]);
 
     state = { ...BUDGET }; // the next morning
     const order: string[] = [];
@@ -137,7 +135,7 @@ describe("daily ranking", () => {
     // Bob (0.9) clears 0.45, Cid (0.7) clears 0.53, Ann (0.5) misses 0.61 and waits.
     expect(order).toEqual(["b", "c"]);
     expect(result).toEqual({ spent: 2, declined: 0, waiting: 1 });
-    expect(planner.owners()).toEqual(["u1"]);
+    expect(await planner.owners()).toEqual(["u1"]);
   });
 
   test("declines a paid turn that waited three mornings without clearing a bar", async () => {
@@ -156,7 +154,7 @@ describe("daily ranking", () => {
     const propose: NegotiateResult = { turn: { action: "propose", message: "p" } };
     const flooded = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => ({ ...BUDGET, waiting: 12, reviewsPerDay: 1 }), now: NOW });
     expect(await flooded.hook(forCounterpart("a", "Ann"), async () => propose)).toMatchObject({ held: expect.stringContaining("12 introductions") });
-    expect(flooded.queued("u1")).toBe(0);
+    expect(await flooded.queued("u1")).toBe(0);
     const caughtUp = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => ({ ...BUDGET, waiting: 3, reviewsPerDay: 1 }), now: NOW });
     expect(await caughtUp.hook(forCounterpart("a", "Ann"), async () => propose)).toBe(propose);
     const unreadable = createBudgetPlanner({ model: scored({ Ann: 0.9 }), readBudget: async () => { throw new Error("down"); }, now: NOW });
@@ -169,6 +167,6 @@ describe("daily ranking", () => {
     expect(await planner.hook(forCounterpart("a", "Ann"), async () => counter)).toBe(counter);
     const propose: NegotiateResult = { turn: { action: "propose", message: "p" } };
     expect(await planner.hook(forCounterpart("a", "Ann"), async () => propose)).toBe(propose);
-    expect(planner.queued("u1") + planner.queued("a")).toBe(0);
+    expect(await planner.queued("u1") + await planner.queued("a")).toBe(0);
   });
 });

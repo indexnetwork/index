@@ -1,6 +1,6 @@
 import { publishUserInvalidation } from '../lib/user-events';
 
-import { BasicUserInfo, NewsletterUserData, NotificationPreferences, User, UserWithGraph, and, db, desc, eq, gt, inArray, sessions, sql, userNotificationSettings, userSocials, users } from './database.shared';
+import { BasicUserInfo, NewsletterUserData, NotificationPreferences, OnboardingState, User, UserWithGraph, and, db, desc, eq, gt, inArray, sessions, sql, userNotificationSettings, userSocials, users } from './database.shared';
 
 /** A live session presented as a device: metadata only, never the token. */
 export interface DeviceSession {
@@ -348,6 +348,51 @@ export class UserDatabaseAdapter {
     `);
     const rows = (result as unknown as { rows?: unknown[] }).rows ?? (Array.isArray(result) ? result : []);
     return rows.length > 0;
+  }
+
+  /** Intro, location, link count and onboarding state, for the MCP profile check. */
+  async getProfileCompleteness(userId: string): Promise<{
+    intro: string | null;
+    location: string | null;
+    socialCount: number;
+    onboarding: OnboardingState | null;
+  } | null> {
+    const [row] = await db.select({
+      intro: users.intro,
+      location: users.location,
+      onboarding: users.onboarding,
+      socialCount: sql<number>`(select count(*)::int from ${userSocials} where ${userSocials.userId} = ${users.id})`,
+    })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return row ? { ...row, onboarding: (row.onboarding as OnboardingState | null) ?? null } : null;
+  }
+
+  /**
+   * Stamp an onboarding timestamp unless a recent one exists. True only for
+   * the caller whose update set it, so concurrent requests act once.
+   */
+  async claimOnboardingStamp(
+    userId: string,
+    key: 'profileResearchAt' | 'profileNudgedAt',
+    olderThanHours?: number,
+  ): Promise<boolean> {
+    const stale = olderThanHours === undefined
+      ? sql`${users.onboarding}->>${key} is null`
+      : sql`(${users.onboarding}->>${key} is null or (${users.onboarding}->>${key})::timestamptz < now() - make_interval(hours => ${olderThanHours}))`;
+    const rows = await db.update(users)
+      .set({ onboarding: sql`(coalesce(${users.onboarding}::jsonb, '{}'::jsonb) || jsonb_build_object(${key}::text, ${new Date().toISOString()}::text))::json` })
+      .where(and(eq(users.id, userId), stale))
+      .returning({ id: users.id });
+    return rows.length > 0;
+  }
+
+  /** Merge keys into the onboarding state, leaving the rest alone. */
+  async mergeOnboarding(userId: string, patch: Partial<OnboardingState>): Promise<void> {
+    await db.update(users)
+      .set({ onboarding: sql`(coalesce(${users.onboarding}::jsonb, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb)::json` })
+      .where(eq(users.id, userId));
   }
 
   /**

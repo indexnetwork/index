@@ -29,3 +29,14 @@ export function agentPrompt(invite?: { networkTitle: string; inviteUrl: string }
   }
   return lines.join("\n");
 }
+
+/**
+ * What to paste into Grok Bot so it becomes the owner's negotiator. The
+ * server's get_negotiator_setup tool carries the routine and webhook steps.
+ */
+export function grokSeatPrompt() {
+  return [
+    `Speak for me in Index negotiations. Add Index as an MCP server: ${mcpServerUrl()}`,
+    `Once it's connected and I've signed in, call get_negotiator_setup on it and follow it.`,
+  ].join("\n");
+}

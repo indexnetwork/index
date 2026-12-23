@@ -178,13 +178,13 @@ export class HostedIndex implements Index {
 
   /**
    * @param id - Opportunity id.
-   * @param turn - Action and message.
+   * @param turn - Action and message. A `clientTurnId` Index already took answers as that turn, so a retried run cannot take it twice.
    * @returns The negotiation after the turn.
    * @throws When Index refuses the turn.
    */
   async submitTurn(
     id: string,
-    turn: { action: NegotiationAction; message: string },
+    turn: { action: NegotiationAction; message: string; clientTurnId?: string },
   ): Promise<NegotiationDetail> {
     const result = await negotiationService.submitTurn(id, this.userId, turn);
     if ('rejection' in result) throw new Error(result.rejection);

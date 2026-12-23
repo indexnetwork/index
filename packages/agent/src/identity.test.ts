@@ -1,4 +1,4 @@
-import { MockLanguageModelV3 } from 'ai/test';
+import { createFauxCore, fauxAssistantMessage } from '@earendil-works/pi-ai';
 import { wake } from './wake.ts';
 import { describe, expect, test } from 'bun:test';
 import { negotiationScope, opportunityFromScope, type Index, type ConversationMessage, type NegotiationDetail, type PrincipalMessage } from '@indexnetwork/client';
@@ -112,18 +112,21 @@ describe('identity recipient compatibility', () => {
 
 
 test('an identity wake has the ordinary tools but cannot discover or fabricate an intent', async () => {
-  const model = new MockLanguageModelV3({ doGenerate: async (input) => {
-    expect(input.tools?.some((tool) => tool.name === 'ask_principal')).toBe(true);
-    expect(input.tools?.some((tool) => tool.name === 'reach_counterparties')).toBe(false);
-    const system = input.prompt.find((message) => message.role === 'system');
-    expect(system?.content).toContain('Your principal has no intent attached');
-    expect(system?.content).not.toContain('Current intent:');
-    return {
-      content: [{ type: 'text', text: 'Nothing to do.' }], finishReason: { unified: 'stop', raw: 'stop' },
-      usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } }, warnings: [],
-    };
-  } });
+  const core = createFauxCore({ provider: 'faux' });
+  let calls = 0;
+  core.setResponses([(transcript) => {
+    calls++;
+    const systems = transcript.messages.filter((message) => message.role === 'system');
+    const tools = systems.flatMap((message) => message.toolsAdded ?? []);
+    expect(tools.some((tool) => tool.name === 'ask_principal')).toBe(true);
+    expect(tools.some((tool) => tool.name === 'reach_counterparties')).toBe(false);
+    const system = JSON.stringify(systems[0]);
+    expect(system).toContain('Your principal has no intent attached');
+    expect(system).not.toContain('Current intent:');
+    return fauxAssistantMessage('Nothing to do.');
+  }]);
+  const model = { models: ['faux'], apiKey: 'test', stream: core.streamSimple };
   const client = { discover: async () => { throw new Error('Identity discovery is outside v1'); }, createIntent: async () => { throw new Error('No synthetic intent'); } } as unknown as Index;
   await wake({ user: { id: 'recipient', name: 'Recipient' }, intent: context, opportunities: [], principalConversation: [], model, client });
-  expect(model.doGenerateCalls).toHaveLength(1);
+  expect(calls).toBe(1);
 });
