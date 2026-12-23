@@ -31,7 +31,7 @@ import { ackPendingUserEvents, ackUserEvent, ensureUserEventGroup, readUserEvent
 
 import { HostedIndex } from './hosted.index';
 import { DurableStore } from './durable/store';
-import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, type Ensure, type HostedWork } from './durable/tasks';
+import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, recoveryMark, wakeState, type Ensure, type HostedWork } from './durable/tasks';
 import { networkedIntentIds } from './morning.store';
 
 const logger = log.agent.from('IntentAgent');
@@ -120,8 +120,10 @@ export class IntentAgent {
       getNegotiation: async (userId, opportunityId) => {
         const record = await new HostedIndex(userId).getNegotiation(opportunityId).catch(() => null);
         if (!record) return null;
-        return { settledAt: record.settledAt, awaitingUserId: record.awaitingUserId };
+        return { settledAt: record.settledAt, awaitingUserId: record.awaitingUserId, turnCount: record.turnCount };
       },
+      wakeState: async (userId, intentId) => wakeState((await new HostedIndex(userId).listNegotiations())
+        .filter((negotiation) => negotiationScope(negotiation.intentId, negotiation.opportunityId) === intentId)),
       runNegotiate: (userId, intent, opportunityId, turnKey, signal) =>
         runNegotiate(new HostedIndex(userId), opportunityId, intent, { ...this.runtime(signal), turnKey }),
       report: (userId, intentId, opportunityId, signal) => this.report(userId, intentId, opportunityId, signal),
@@ -620,8 +622,8 @@ export class IntentAgent {
    * stall is waiting on, and the turns nothing is holding, on every intent with
    * an open negotiation.
    *
-   * Work a restart already took up today, on the same negotiation state, is
-   * skipped: it ended held (a full inbox, the slot cap, the budget), and
+   * Work already run today on the same negotiation state, by a restart or by
+   * its own event, is skipped: it ended held (a full inbox, the slot cap, the budget), and
    * running it again would pay the model for the same answer. Whatever moves
    * it (a turn, an answer, a freed slot, the next day's budget) reaches it
    * through its own event or sweep.
@@ -637,7 +639,7 @@ export class IntentAgent {
       const intentId = negotiationScope(negotiation.intentId, negotiation.opportunityId);
       byIntent.set(intentId, [...byIntent.get(intentId) ?? [], negotiation]);
     }
-    const day = new Date().toISOString().slice(0, 10);
+    const now = Date.now();
     const items: Ensure[] = [];
     const marks: Record<string, string> = {};
     for (const [intentId, negotiations] of byIntent) {
@@ -648,12 +650,12 @@ export class IntentAgent {
       if (owed.wake) {
         const item = this.hosted.wake(userId, intentId, false);
         items.push(item);
-        marks[item.key] = `${day} ${[...turns].map(([id, count]) => `${id}:${count}`).sort().join(',')}`;
+        marks[item.key] = recoveryMark(now, wakeState(negotiations));
       }
       for (const opportunityId of owed.negotiate) {
         const item = this.hosted.negotiate(userId, intentId, opportunityId);
         items.push(item);
-        marks[item.key] = `${day} ${turns.get(opportunityId) ?? ''}`;
+        marks[item.key] = recoveryMark(now, `${turns.get(opportunityId) ?? ''}`);
       }
     }
     await this.store.commit(async (tx) => {
