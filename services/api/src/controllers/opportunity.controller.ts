@@ -27,6 +27,10 @@ const pageConsentSchema = z.object({ agree: z.boolean() }).strict();
 const pageNoteSchema = z.object({ text: z.string().trim().min(1).max(4000), public: z.boolean() }).strict();
 const pageItemSchema = z.object({ public: z.boolean() }).strict();
 
+/** The opportunity page ships off: its routes answer 404 unless OPPORTUNITY_PAGE_ENABLED is "true". */
+const pageEnabled = () => process.env.OPPORTUNITY_PAGE_ENABLED === 'true';
+const pageOff = () => Response.json({ error: 'Not found' }, { status: 404 });
+
 /** Sends a page file as a download. */
 function fileResponse(file: PageFile): Response {
   const ascii = file.fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '');
@@ -210,6 +214,7 @@ export class OpportunityController {
    */
   @Get('/page/share/:code')
   async getSharedPage(_req: Request, _user: unknown, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const page = await this.pages.getShared(params?.code ?? '');
     if (!page) return Response.json({ error: 'This page is not shared' }, { status: 404 });
     return Response.json(page);
@@ -219,6 +224,7 @@ export class OpportunityController {
   @Get('/:id/page')
   @UseGuards(AuthGuard)
   async getPage(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
     if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
     const result = await this.pages.getForViewer(resolved.id, user.id);
@@ -230,6 +236,7 @@ export class OpportunityController {
   @Post('/:id/page/consent')
   @UseGuards(AuthGuard)
   async setPageConsent(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const body = pageConsentSchema.safeParse(await req.json().catch(() => null));
     if (!body.success) return Response.json({ error: 'Expected { agree: boolean }' }, { status: 400 });
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
@@ -242,6 +249,7 @@ export class OpportunityController {
   /** GET /opportunities/page/share/:code/files/:itemId — a file marked for anyone with the link, on a shared page. */
   @Get('/page/share/:code/files/:itemId')
   async getSharedPageFile(_req: Request, _user: unknown, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const result = await this.pages.getSharedFile(params?.code ?? '', params?.itemId ?? '');
     if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
     return fileResponse(result);
@@ -251,6 +259,7 @@ export class OpportunityController {
   @Post('/:id/page/notes')
   @UseGuards(AuthGuard)
   async addPageNote(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const body = pageNoteSchema.safeParse(await req.json().catch(() => null));
     if (!body.success) return Response.json({ error: 'Expected { text, public }' }, { status: 400 });
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
@@ -267,6 +276,7 @@ export class OpportunityController {
   @Post('/:id/page/files')
   @UseGuards(AuthGuard)
   async addPageFile(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
     if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
     const query = new URL(req.url).searchParams;
@@ -286,6 +296,7 @@ export class OpportunityController {
   @Patch('/:id/page/items/:itemId')
   @UseGuards(AuthGuard)
   async setPageItemPublic(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const body = pageItemSchema.safeParse(await req.json().catch(() => null));
     if (!body.success) return Response.json({ error: 'Expected { public: boolean }' }, { status: 400 });
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
@@ -299,6 +310,7 @@ export class OpportunityController {
   @Delete('/:id/page/items/:itemId')
   @UseGuards(AuthGuard)
   async removePageItem(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
     if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
     const result = await this.pages.removeItem(resolved.id, user.id, params?.itemId ?? '');
@@ -310,6 +322,7 @@ export class OpportunityController {
   @Get('/:id/page/items/:itemId/file')
   @UseGuards(AuthGuard)
   async getPageFile(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    if (!pageEnabled()) return pageOff();
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
     if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
     const result = await this.pages.getFileForViewer(resolved.id, user.id, params?.itemId ?? '');
