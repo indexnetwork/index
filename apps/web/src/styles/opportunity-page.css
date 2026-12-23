@@ -3,7 +3,7 @@
  * tokens as split.css; one readable column. Sharing lives in the bar.
  */
 .op-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--sv-paper); }
-.op-art { max-width: 640px; margin: 0 auto; padding: 20px 24px 36px; font-family: var(--sv-sans); color: var(--sv-ink); }
+.op-art { box-sizing: border-box; max-width: 884px; margin: 0 auto; padding: 14px 22px 36px; font-family: var(--sv-sans); color: var(--sv-ink); }
 .op-crumb { display: flex; gap: 8px; align-items: center; font: 400 11px var(--sv-mono); color: var(--sv-dim); }
 .op-crumb a { color: var(--sv-ink2); text-decoration: underline; text-underline-offset: 3px; }
 .op-pair { display: flex; align-items: center; gap: 10px; margin: 18px 0 4px; }
@@ -62,7 +62,6 @@
 .op-public .foot { margin-top: auto; padding: 14px 20px; border-top: 1px solid var(--sv-line); font: 400 11px var(--sv-mono); color: var(--sv-dim); }
 
 @media (max-width: 600px) {
-  .op-art { padding: 16px 16px 28px; }
   .op-title { font-size: 22px; }
   .op-two { grid-template-columns: 1fr; }
   .op-two > div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--sv-line); }
