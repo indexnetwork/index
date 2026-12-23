@@ -19,6 +19,8 @@ const logger = log.lib.from('llm-calls');
 
 const FLUSH_MS = 5_000;
 const BATCH = 200;
+/** A write that takes longer is given up on, so one stuck write never holds up every later batch. */
+const WRITE_TIMEOUT_MS = 30_000;
 /** Past this many unwritten rows (the database is down), new ones are dropped. */
 const MAX_PENDING = 5_000;
 /** How long rows are kept. */
@@ -27,10 +29,17 @@ const KEEP_DAYS = 90;
 const pending: (typeof llmCalls.$inferInsert)[] = [];
 let timer: ReturnType<typeof setInterval> | undefined;
 let flushing: Promise<void> | undefined;
+/** Whether the first call was heard and the first batch stored: each is logged once, so a silent gap shows. */
+let heard = false;
+let stored = false;
 
 const count = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null);
 
 function take(call: ModelCall): void {
+  if (!heard) {
+    heard = true;
+    logger.info('First model call heard', { caller: call.caller });
+  }
   if (pending.length >= MAX_PENDING) return;
   pending.push({
     caller: call.caller.slice(0, 200),
@@ -53,9 +62,21 @@ export function flushModelCalls(): Promise<void> {
     try {
       while (pending.length) {
         const rows = pending.splice(0, BATCH);
-        await db.insert(llmCalls).values(rows).catch((error: unknown) => {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            db.insert(llmCalls).values(rows),
+            new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error(`no answer in ${WRITE_TIMEOUT_MS / 1000}s`)), WRITE_TIMEOUT_MS); }),
+          ]);
+          if (!stored) {
+            stored = true;
+            logger.info('First model calls stored', { rows: rows.length });
+          }
+        } catch (error) {
           logger.warn('Storing model calls failed', { rows: rows.length, error: error instanceof Error ? error.message : String(error) });
-        });
+        } finally {
+          clearTimeout(timeout);
+        }
       }
     } finally {
       flushing = undefined;
@@ -72,6 +93,7 @@ export function flushModelCalls(): Promise<void> {
 export function recordModelCalls(): () => Promise<void> {
   if (timer) return flushModelCalls;
   const stops = [onAgentCall(take), onProtocolCall(take)];
+  logger.info('Recording model calls');
   timer = setInterval(() => { void flushModelCalls(); }, FLUSH_MS);
   timer.unref();
   return async () => {
