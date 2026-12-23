@@ -48,7 +48,6 @@ function getBaseModelConfig(config?: ModelConfig) {
     intentClarifier:      { model: "google/gemini-3.7-flash" },
     profileGenerator:     { model: "google/gemini-3.7-flash" },
     opportunityPresenter: { model: "google/gemini-3.7-flash" },
-    opportunityPageWriter: { model: "google/gemini-3.7-flash", temperature: 0.3, maxTokens: 2048 },
     negotiator:           { model: "google/gemini-3.7-flash" },
     negotiationReflector: { model: "google/gemini-3.7-flash", temperature: 0.3, maxTokens: 2048 },
     homeCategorizer:      { model: "google/gemini-3.7-flash" },

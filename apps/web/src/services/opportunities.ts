@@ -185,12 +185,8 @@ export interface OpportunityPageView {
   foundAt: string;
   /** You first, then the other person. */
   parties: [OpportunityPageParty, OpportunityPageParty];
-  /** Only for the two of you. */
-  introducer: { name: string; note: string } | null;
-  /** Only for the two of you. */
-  turns: Array<{ own: boolean; action: string; message: string }>;
-  /** Set once either of you shared it: the public copy lives at /op/:shareCode. */
-  shareCode: string | null;
+  /** The link, /op/:shareCode, shows the items marked for anyone with the link. */
+  shareCode: string;
   /** Notes and files either of you added, oldest first. */
   items: OpportunityPageItem[];
 }
@@ -202,7 +198,6 @@ export interface OpportunityPageParty {
   avatar: string | null;
   bio: string;
   location: string;
-  agreed: boolean;
 }
 
 /** A note or a file on an opportunity page. */
@@ -214,28 +209,18 @@ export interface OpportunityPageItem {
   fileName: string | null;
   mimeType: string | null;
   sizeBytes: number | null;
-  /** Also on the public copy while the page is shared; otherwise just the two of you. */
+  /** Also shown at the page's link; otherwise just the two of you. */
   public: boolean;
   byYou: boolean;
   byName: string;
   createdAt: string;
 }
 
-export interface OpportunityPageParty {
-  userId: string;
-  name: string;
-  avatar: string | null;
-  agreed: boolean;
-}
 
-/** GET /opportunities/page/share/:code: what anyone with the link sees. */
+/** GET /opportunities/page/share/:code: the items marked for anyone with the link. */
 export interface SharedOpportunityPage {
-  /** Who made it public. */
-  sharedBy: string[];
-  parties: Array<{ name: string; avatar: string | null; bio: string; location: string }>;
   foundAt: string;
-  /** Notes and files marked for anyone with the link. */
-  items: Array<Omit<OpportunityPageItem, 'public' | 'byYou'>>;
+  items: Array<Omit<OpportunityPageItem, 'public' | 'byYou'> & { byAvatar: string | null }>;
 }
 
 export const createOpportunitiesService = (
@@ -333,10 +318,6 @@ export const createOpportunitiesService = (
   /** The opportunity page: who you two are and what you've shared. */
   getPage: async (opportunityId: string): Promise<OpportunityPageView> =>
     api.get<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page`),
-
-  /** Share the page from your side (one person is enough), or stop sharing it from your side. */
-  setPageConsent: async (opportunityId: string, agree: boolean): Promise<OpportunityPageView> =>
-    api.post<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/consent`, { agree }),
 
   /** Add a note to the page; `isPublic` also puts it on the shared copy. */
   addPageNote: async (opportunityId: string, text: string, isPublic: boolean): Promise<OpportunityPageView> =>

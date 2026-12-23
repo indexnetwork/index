@@ -217,7 +217,10 @@ a.sv-soc:hover { background: var(--sv-sel); }
 /* opportunities between you two: one white row each; open shows why and the agents' turns */
 .sv-olist { display: grid; gap: 8px; }
 .sv-orow { border: 1px solid var(--sv-ink); background: var(--sv-paper); overflow: hidden; }
-.sv-orh { padding: 11px 14px 12px; cursor: pointer; }
+.sv-orh { position: relative; padding: 11px 14px 12px; cursor: pointer; }
+.sv-orow.has-x .sv-ost { padding-right: 22px; }
+.sv .sv-oexp { position: absolute; top: 9px; right: 11px; display: flex; padding: 3px; color: var(--sv-ink2); }
+.sv .sv-oexp:hover { color: var(--sv-ink); background: var(--sv-sel); }
 .sv-orh:hover { background: var(--sv-tint); }
 .sv .sv-otog { display: block; width: 100%; padding: 0; text-align: left; background: none; border: 0; }
 .sv-ost { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font: 400 11px var(--sv-mono); color: var(--sv-dim); }

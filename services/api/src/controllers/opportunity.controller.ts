@@ -23,7 +23,6 @@ const logger = log.controller.from('opportunity');
 
 const uuidQuerySchema = z.string().uuid();
 
-const pageConsentSchema = z.object({ agree: z.boolean() }).strict();
 const pageNoteSchema = z.object({ text: z.string().trim().min(1).max(4000), public: z.boolean() }).strict();
 const pageItemSchema = z.object({ public: z.boolean() }).strict();
 
@@ -204,14 +203,14 @@ export class OpportunityController {
   }
 
   /**
-   * GET /opportunities/page/share/:code — the shared copy of an opportunity
-   * page. Public: the code is the credential, and it reads only while at
-   * least one person shares it. Declared before GET /:id.
+   * GET /opportunities/page/share/:code — what an opportunity page's link
+   * shows: the items marked for anyone with the link. Public: the code is the
+   * credential. Declared before GET /:id.
    */
   @Get('/page/share/:code')
   async getSharedPage(_req: Request, _user: unknown, params?: RouteParams) {
     const page = await this.pages.getShared(params?.code ?? '');
-    if (!page) return Response.json({ error: 'This page is not shared' }, { status: 404 });
+    if (!page) return Response.json({ error: 'Nothing is shared at this link' }, { status: 404 });
     return Response.json(page);
   }
 
@@ -222,19 +221,6 @@ export class OpportunityController {
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
     if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
     const result = await this.pages.getForViewer(resolved.id, user.id);
-    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
-    return Response.json(result);
-  }
-
-  /** POST /opportunities/:id/page/consent — `{ agree }`: share the page from your side, or stop sharing it. */
-  @Post('/:id/page/consent')
-  @UseGuards(AuthGuard)
-  async setPageConsent(req: Request, user: AuthenticatedUser, params?: RouteParams) {
-    const body = pageConsentSchema.safeParse(await req.json().catch(() => null));
-    if (!body.success) return Response.json({ error: 'Expected { agree: boolean }' }, { status: 400 });
-    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
-    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
-    const result = await this.pages.setConsent(resolved.id, user.id, body.data.agree);
     if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
     return Response.json(result);
   }

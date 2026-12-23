@@ -5,10 +5,10 @@
  * people have met, a summary of terms or "what each side brings" is a guess.
  *
  * Each item is either kept between the two or shown to anyone with the link.
- * Either person can share the page on their own; then anyone holding the link
- * sees both people and the items marked for anyone with the link. Private
- * parts (the agents' turns, an introducer's note, items kept between the two)
- * never leave the two.
+ * The link always exists; it shows only the items marked for anyone with the
+ * link, with the name of whoever added each, and nothing while there are none.
+ * Marking an item that way is the consent: nobody else's name or words leave
+ * the two.
  */
 import { randomBytes, randomUUID } from 'crypto';
 import path from 'path';
@@ -16,7 +16,6 @@ import path from 'path';
 import { introducerRecordOf } from '@indexnetwork/protocol';
 
 import { chatDatabaseAdapter } from '../adapters/database.adapter';
-import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
 import { opportunityPageDatabaseAdapter } from '../adapters/opportunity-page.database.adapter';
 import { log } from '../lib/log';
 import { validateFileByMetadata } from '../lib/uploads.config';
@@ -64,8 +63,6 @@ export interface PageParty {
   avatar: string | null;
   bio: string;
   location: string;
-  /** They shared the page. */
-  agreed: boolean;
 }
 
 /** The page as one of its two people sees it. */
@@ -76,24 +73,17 @@ export interface OpportunityPageView {
   foundAt: string;
   /** The viewer first, then the other person. */
   parties: [PageParty, PageParty];
-  /** Only for the two. */
-  introducer: { name: string; note: string } | null;
-  /** Only for the two. */
-  turns: Array<{ own: boolean; action: string; message: string }>;
-  /** Someone shared it: the public copy is live at this code. */
-  shareCode: string | null;
+  /** The link: /op/:shareCode shows the items marked for anyone with the link. */
+  shareCode: string;
   /** Notes and files the two added, oldest first. */
   items: PageItem[];
 }
 
 /** What anyone with the link sees. */
 export interface SharedOpportunityPageView {
-  /** Who made it public. */
-  sharedBy: string[];
-  parties: Array<{ name: string; avatar: string | null; bio: string; location: string }>;
   foundAt: string;
-  /** Notes and files marked for anyone with the link. */
-  items: Array<{ id: string; kind: 'note' | 'file'; text: string; fileName: string | null; mimeType: string | null; sizeBytes: number | null; byName: string; createdAt: string }>;
+  /** Notes and files marked for anyone with the link, oldest first. */
+  items: Array<{ id: string; kind: 'note' | 'file'; text: string; fileName: string | null; mimeType: string | null; sizeBytes: number | null; byName: string; byAvatar: string | null; createdAt: string }>;
 }
 
 type StoredOpportunity = NonNullable<Awaited<ReturnType<typeof chatDatabaseAdapter.getOpportunity>>>;
@@ -105,8 +95,6 @@ function partiesOf(opportunity: StoredOpportunity): [string, string] | null {
   return ids.length === 2 ? [ids[0], ids[1]] : null;
 }
 
-/** Public once either person shares it. */
-const sharedLive = (page: OpportunityPage, parties: readonly string[]) => parties.some((id) => !!page.consents[id]);
 
 export class OpportunityPageService {
   constructor(private readonly files: PageFileStore) {}
@@ -196,11 +184,11 @@ export class OpportunityPageService {
     return this.readFile(item);
   }
 
-  /** A public file on a shared page, for anyone with the link. */
+  /** A file marked for anyone with the link. */
   async getSharedFile(shareCode: string, itemId: string): Promise<Result<PageFile>> {
     if (!/^[A-Za-z0-9_-]{8,40}$/.test(shareCode)) return { error: 'Not found', status: 404 };
     const page = await opportunityPageDatabaseAdapter.getByShareCode(shareCode);
-    if (!page || !sharedLive(page, page.content.parties)) return { error: 'Not found', status: 404 };
+    if (!page) return { error: 'Not found', status: 404 };
     const item = await opportunityPageDatabaseAdapter.getItem(page.opportunityId, itemId);
     if (!item?.public) return { error: 'Not found', status: 404 };
     return this.readFile(item);
@@ -217,41 +205,28 @@ export class OpportunityPageService {
     return items.length >= MAX_ITEMS ? { error: 'This page is full; remove something first', status: 409 } : null;
   }
 
-  /** Makes the page public from the viewer's side, or stops sharing it from their side. */
-  async setConsent(opportunityId: string, viewerId: string, agree: boolean): Promise<Result<OpportunityPageView>> {
-    const loaded = await this.load(opportunityId, viewerId);
-    if ('error' in loaded) return loaded;
-    const page = await opportunityPageDatabaseAdapter.setConsent(opportunityId, viewerId, agree);
-    if (!page) return { error: 'Open the page first', status: 409 };
-    logger.info('Opportunity page consent', { opportunityId, viewerId, agree });
-    const items = await opportunityPageDatabaseAdapter.listItems(opportunityId);
-    return this.toView(page, loaded.opportunity, loaded.parties, viewerId, items);
-  }
-
-  /** The public copy, while at least one person shares it. */
+  /** What the link shows: the items marked for anyone with the link; null while there are none. */
   async getShared(shareCode: string): Promise<SharedOpportunityPageView | null> {
     if (!/^[A-Za-z0-9_-]{8,40}$/.test(shareCode)) return null;
     const page = await opportunityPageDatabaseAdapter.getByShareCode(shareCode);
     if (!page) return null;
-    const { parties } = page.content;
-    if (!sharedLive(page, parties)) return null;
-    const people = await Promise.all(parties.map((id) => this.person(id)));
-    if (people.some((p) => !p)) return null;
-    const items = await opportunityPageDatabaseAdapter.listItems(page.opportunityId);
-    const nameOf = (userId: string) => people[parties.indexOf(userId)]?.name ?? '';
+    const items = (await opportunityPageDatabaseAdapter.listItems(page.opportunityId)).filter((i) => i.public);
+    const authors = [...new Set(items.map((i) => i.userId))];
+    const people = new Map(await Promise.all(authors.map(async (id) => [id, await this.person(id)] as const)));
+    const shown = items.filter((i) => people.get(i.userId));
+    if (!shown.length) return null;
     const opportunity = await chatDatabaseAdapter.getOpportunity(page.opportunityId);
     return {
-      sharedBy: parties.map((id, i) => (page.consents[id] ? people[i]?.name ?? '' : '')).filter(Boolean),
-      parties: people.map((p) => ({ name: p?.name ?? '', avatar: p?.avatar ?? null, bio: p?.bio ?? '', location: p?.location ?? '' })),
       foundAt: new Date(opportunity?.createdAt ?? page.createdAt).toISOString(),
-      items: items.filter((i) => i.public).map((i) => ({
+      items: shown.map((i) => ({
         id: i.id,
         kind: i.fileKey ? 'file' as const : 'note' as const,
         text: i.text,
         fileName: i.fileName,
         mimeType: i.mimeType,
         sizeBytes: i.sizeBytes,
-        byName: nameOf(i.userId),
+        byName: people.get(i.userId)?.name ?? '',
+        byAvatar: people.get(i.userId)?.avatar ?? null,
         createdAt: i.createdAt.toISOString(),
       })),
     };
@@ -289,32 +264,20 @@ export class OpportunityPageService {
     items: OpportunityPageItem[],
   ): Promise<OpportunityPageView> {
     const ordered: [string, string] = parties[0] === viewerId ? [parties[0], parties[1]] : [parties[1], parties[0]];
-    const [people, turns, introducer] = await Promise.all([
-      Promise.all(ordered.map((id) => this.person(id))),
-      negotiationDatabaseAdapter.readNegotiationContext(opportunity.id, viewerId).catch(() => null),
-      (async () => {
-        const record = introducerRecordOf(opportunity, viewerId);
-        if (!record) return null;
-        const user = await chatDatabaseAdapter.getUser(record.userId).catch(() => null);
-        return user?.name ? { name: user.name, note: record.context } : null;
-      })(),
-    ]);
+    const people = await Promise.all(ordered.map((id) => this.person(id)));
     const party = (id: string, i: number): PageParty => ({
       userId: id,
       name: people[i]?.name || 'Unknown',
       avatar: people[i]?.avatar ?? null,
       bio: people[i]?.bio ?? '',
       location: people[i]?.location ?? '',
-      agreed: !!page.consents[id],
     });
     return {
       opportunityId: opportunity.id,
       status: opportunity.status,
       foundAt: new Date(opportunity.createdAt).toISOString(),
       parties: [party(ordered[0], 0), party(ordered[1], 1)],
-      introducer,
-      turns: turns?.turns.map((t) => ({ own: t.own, action: t.action, message: t.message })) ?? [],
-      shareCode: sharedLive(page, parties) ? page.shareCode : null,
+      shareCode: page.shareCode,
       items: items.map((i) => ({
         id: i.id,
         kind: i.fileKey ? 'file' : 'note',
