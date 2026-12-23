@@ -12,7 +12,7 @@ const APPLICATION_NAME = "pi-durable";
 const LOCK_RETRY_MS = 2_000;
 
 export interface OpenPiStorageOptions {
-  /** A direct Postgres endpoint. A transaction pooler (PgBouncer, Neon's `-pooler`) breaks the session lock. */
+  /** The app's Postgres URL. A Neon pooler host is swapped for its direct endpoint, since a transaction pooler breaks the session lock. */
   url: string;
   /** Who writes this schema: `main`, `dev`, `local`. State another environment left is wiped. */
   environment: string;
@@ -30,17 +30,22 @@ export interface PiStorage {
 }
 
 /**
- * pg already treats `sslmode=require` as `verify-full` and warns that it will
- * stop doing so; say `verify-full` outright to keep that behaviour, quietly.
+ * The URL pi connects with. Neon's `-pooler` host is a transaction pooler,
+ * which would drop the session lock between queries, so it becomes the
+ * direct endpoint (same host without `-pooler`). pg already treats
+ * `sslmode=require` as `verify-full` and warns that it will stop doing so;
+ * say `verify-full` outright to keep that behaviour, quietly.
  */
-function strictTls(url: string): string {
-  return url.replace(/([?&])sslmode=(require|prefer|verify-ca)\b/, "$1sslmode=verify-full");
+function connectUrl(url: string): string {
+  const parsed = new URL(url);
+  parsed.hostname = parsed.hostname.replace("-pooler.", ".");
+  return parsed.toString().replace(/([?&])sslmode=(require|prefer|verify-ca)\b/, "$1sslmode=verify-full");
 }
 
 /** @returns A pool on pi's schema: one connection, named, so the session lock and every write share it. */
 export function piPool(url: string): pg.Pool {
   return new pg.Pool({
-    connectionString: strictTls(url),
+    connectionString: connectUrl(url),
     options: `-c search_path=${PI_DURABLE_SCHEMA}`,
     application_name: APPLICATION_NAME,
     max: 1,
@@ -139,7 +144,7 @@ async function guardEnvironment(url: string, environment: string, keepFinishedMs
  */
 export async function openPiStorage(options: OpenPiStorageOptions): Promise<PiStorage> {
   const { url, environment, lockWaitMs = 120_000, keepFinishedMs = 7 * 24 * 3600_000, log = () => {} } = options;
-  const bootstrap = new pg.Pool({ connectionString: strictTls(url), application_name: APPLICATION_NAME, max: 1 });
+  const bootstrap = new pg.Pool({ connectionString: connectUrl(url), application_name: APPLICATION_NAME, max: 1 });
   try {
     await bootstrap.query(`CREATE SCHEMA IF NOT EXISTS ${PI_DURABLE_SCHEMA}`);
   } finally {

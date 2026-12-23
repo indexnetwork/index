@@ -20,8 +20,8 @@ const headers = { 'HTTP-Referer': 'https://index.network/hosted-agent', 'X-Title
 const apiKey = process.env.OPENROUTER_API_KEY!;
 const morningDisabled = process.env.DISABLE_MORNING_BRIEF === 'true';
 const intentAgent = new IntentAgent(createModel({ apiKey, headers }), createDecide({ apiKey, headers }), {
-  // pi holds a session lock on its connection, which a transaction pooler would break.
-  databaseUrl: process.env.PI_DURABLE_DATABASE_URL || process.env.DATABASE_URL!,
+  // pi connects to the direct endpoint of this host itself; a pooler would break its session lock.
+  databaseUrl: process.env.DATABASE_URL!,
   environment: process.env.RAILWAY_ENVIRONMENT_NAME || 'local',
   morningBrief: !morningDisabled,
 });

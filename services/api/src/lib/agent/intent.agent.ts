@@ -64,7 +64,7 @@ function plain<T>(value: unknown): T {
 }
 
 export interface IntentAgentOptions {
-  /** Direct Postgres endpoint for the durable tasks. */
+  /** The app's Postgres URL; pi swaps a Neon pooler host for its direct endpoint. */
   databaseUrl: string;
   /** Which deployment owns the durable schema (`main`, `dev`, `local`). */
   environment: string;

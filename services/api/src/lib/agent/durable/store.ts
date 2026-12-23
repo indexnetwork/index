@@ -31,7 +31,7 @@ interface Open {
 }
 
 export interface DurableStoreOptions {
-  /** A direct Postgres endpoint (not a transaction pooler). */
+  /** The app's Postgres URL; a Neon pooler host is swapped for its direct endpoint. */
   url: string;
   /** Which deployment owns the schema; another one's state is dropped on open. */
   environment: string;
