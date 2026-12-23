@@ -21,7 +21,7 @@ export { unansweredPrincipalMessage } from "./wake.ts";
 export { uuidFromKey } from "./ids.ts";
 export type { NegotiateHook, Runtime } from "./host.ts";
 
-export { answerWith, createModel, toPiModel } from "./model.ts";
+export { answerWith, createModel, emitModelCall, onModelCall, streamFor, toPiModel } from "./model.ts";
 // The agent budget: pace a monthly budget and judge each accept against it.
 export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, memoryQueue, QUEUE_MORNINGS } from "./budget/gate.ts";
 export type { BudgetGateOptions, BudgetPlanner, QueuedTurn, QueueStore } from "./budget/gate.ts";
@@ -29,7 +29,7 @@ export { pace, inboxFull, proposalsFull, verdictFor, FLOOR, STRETCH_BAR, CEILING
 export type { Pace, Verdict } from "./budget/pace.ts";
 export { createDecide, decideWith } from "./decide.ts";
 export type { Decide, DecideClientOptions } from "./decide.ts";
-export type { CallTags, Model, ModelClientOptions, ToolAnswer } from "./model.ts";
+export type { CallTags, Model, ModelCall, ModelClientOptions, RequestOptions, ToolAnswer } from "./model.ts";
 
 export type {
   BriefInput,

@@ -157,7 +157,7 @@ function shapePayload(model: Model, options: RequestOptions, payload: unknown): 
  */
 export function logCall(model: Model, tags: CallTags | undefined, started: number, message: AssistantMessage | undefined, error?: unknown): void {
   const failure = error ?? (message?.stopReason === "error" ? message.errorMessage : undefined);
-  console.info(`[llm] ${JSON.stringify({
+  emitModelCall({
     caller: model.headers?.["X-Title"] ?? "unnamed",
     ...tags,
     model: message?.responseModel ?? message?.model,
@@ -167,7 +167,45 @@ export function logCall(model: Model, tags: CallTags | undefined, started: numbe
     cost: message?.usage.cost.total,
     ms: Date.now() - started,
     ...(failure ? { error: (failure instanceof Error ? failure.message : String(failure)).slice(0, 200) } : {}),
-  })}`);
+  });
+}
+
+/** One model call: who it ran for, which model answered, tokens, OpenRouter's cost in USD, and how long it took. */
+export interface ModelCall {
+  /** The caller's `X-Title`, e.g. "Index Hosted Agent". */
+  caller: string;
+  user?: string;
+  intent?: string;
+  op?: string;
+  model?: string;
+  provider?: string;
+  in?: number;
+  cached?: number;
+  out?: number;
+  cost?: number;
+  ms: number;
+  error?: string;
+}
+
+const callListeners = new Set<(call: ModelCall) => void>();
+
+/**
+ * Hear about every model call made through this package, e.g. to store its cost.
+ *
+ * @param listener - Called once per call; what it throws is ignored.
+ * @returns A function that stops listening.
+ */
+export function onModelCall(listener: (call: ModelCall) => void): () => void {
+  callListeners.add(listener);
+  return () => { callListeners.delete(listener); };
+}
+
+/** Write the `[llm]` line and tell every listener. */
+export function emitModelCall(call: ModelCall): void {
+  console.info(`[llm] ${JSON.stringify(call)}`);
+  for (const listener of callListeners) {
+    try { listener(call); } catch { /* a listener never breaks a call */ }
+  }
 }
 
 /**
