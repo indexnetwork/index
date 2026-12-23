@@ -1,8 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
+import NegotiationConversation from "@/components/NegotiationConversation";
 import UserAvatar from "@/components/UserAvatar";
-import { sharedOpportunityFileUrl, type OpportunityPageItem, type OpportunityPageView as PageView, type SharedOpportunityPage } from "@/services/opportunities";
+import { IntroducedBy } from "@/components/intents-home/PersonPane";
+import { statusOf } from "@/components/intents-home/opportunityStatus";
+import { Placeholder } from "@/components/ui/Placeholder";
+import { sharedOpportunityFileUrl, type OpportunityPageItem, type OpportunityPageView as PageView, type RadarCardItem, type SharedOpportunityPage } from "@/services/opportunities";
 import "@/styles/split.css";
 import "@/styles/opportunity-page.css";
 
@@ -33,32 +37,6 @@ function Head({ people, title }: { people: Person[]; title: string }) {
       <h1 className="op-title">{title}</h1>
     </>
   );
-}
-
-/** Each person in their own words, from their profile. */
-function WhoWeAre({ people, labels }: { people: Person[]; labels: string[] }) {
-  return (
-    <div className="op-two">
-      {people.map((p, i) => (
-        <div key={p.name + i}>
-          <div className="who"><UserAvatar id={p.id} name={p.name} avatar={p.avatar} size={18} />{labels[i]}{p.location && <span className="where">· {p.location.toLowerCase()}</span>}</div>
-          <p>{p.bio || "no bio on their profile yet."}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Where things stand, from the opportunity's state only. */
-function standing(status: string, them: string): string {
-  switch (status) {
-    case "negotiating": return `your agents are still talking about whether you and ${them} should meet.`;
-    case "pending": return `your agents think you and ${them} should talk. nothing happens until you both say yes.`;
-    case "accepted": return `you and ${them} both said yes.`;
-    case "rejected": return "this one was passed on.";
-    case "expired": return "this one expired.";
-    default: return "";
-  }
 }
 
 const first = (name: string) => name.split(" ")[0] || name;
@@ -161,79 +139,66 @@ function Composer({ them, actions }: { them: string; actions: ItemActions }) {
 }
 
 /**
- * The page as one of its two people sees it: who you two are (from your own
- * profiles), what either of you shared here, then the parts only the two of
- * you see (the introduction, the agents' turns). Sharing lives in the bar.
+ * The opportunity row from the person pane, opened up to a page: the same
+ * status, headline, reason and introduction, the agents' whole conversation,
+ * and the notes and files the two of you shared. `card` is that row; null
+ * while it loads.
  */
-export function OpportunityPageBody({ page, actions }: { page: PageView; actions: ItemActions }) {
-  const them = page.parties[1];
-  const [allTurns, setAllTurns] = useState(false);
-  const priv = <span className="op-vis priv">only you two</span>;
-  const turns = allTurns ? page.turns : page.turns.slice(-2);
-  const people: Person[] = page.parties.map((p) => ({ id: p.userId, name: p.name, avatar: p.avatar, bio: p.bio, location: p.location }));
+export function OpportunityPageBody({ page, card, hasChat, actions }: { page: PageView; card: RadarCardItem | null; hasChat: boolean; actions: ItemActions }) {
+  const [me, them] = page.parties;
+  const status = card ? statusOf(card, hasChat) : null;
+  const headline = card ? card.headline || card.mainText : "";
+  const reason = card ? card.personalizedSummary || (card.mainText !== headline ? card.mainText : "") : "";
 
   return (
     <div className="op-art">
       <div className="op-crumb">
         <Link to={`/u/${them.userId}`}>‹ {them.name}</Link>
-        <span>·</span>
-        <span>found {day(page.foundAt)}</span>
       </div>
-      <Head people={people} title={`you and ${them.name}`} />
-      <p className="op-dek">{standing(page.status, first(them.name))}</p>
-
-      <Section heading="who you are">
-        <WhoWeAre people={people} labels={["you", them.name]} />
-      </Section>
+      <div className="op-pair">
+        <UserAvatar id={me.userId} name={me.name} avatar={me.avatar} size={28} />
+        <span className="and">×</span>
+        <UserAvatar id={them.userId} name={them.name} avatar={them.avatar} size={28} />
+        <span className="op-names">you and {them.name}</span>
+      </div>
+      <div className="sv-ost op-ost">
+        {status && <span className={`sv-status ${status.cls}`}>{status.label}</span>}
+        <time dateTime={page.foundAt}>{day(page.foundAt).toLowerCase()}</time>
+      </div>
+      {card ? (
+        <>
+          <h1 className="op-title">{headline || "an opportunity"}</h1>
+          {reason && <p className="op-dek">{reason}</p>}
+        </>
+      ) : (
+        <Placeholder.Text lines={3} label="loading this opportunity" />
+      )}
+      {card?.introducer && <div className="op-introducer"><IntroducedBy introducer={card.introducer} /></div>}
 
       <Section heading="shared here" vis={<span className="op-vis">you and {first(them.name)} can add</span>}>
         {page.items.length > 0 ? (
           <ul className="op-items">{page.items.map((item) => <ItemRow key={item.id} item={item} them={them.name} actions={actions} />)}</ul>
         ) : (
-          <p className="op-empty">nothing yet. add a doc, a deck, or a line about what you'd want from a first conversation.</p>
+          <p className="op-empty">nothing yet. add a doc, a deck, or a line for {first(them.name)}.</p>
         )}
         <Composer them={them.name} actions={actions} />
       </Section>
 
-      {page.introducer && (
-        <Section heading="introduced by" vis={priv}>
-          <p className="op-p">{page.introducer.name}</p>
-          {page.introducer.note && <p className="op-note">{page.introducer.note}</p>}
-        </Section>
-      )}
-
-      {page.turns.length > 0 && (
-        <Section heading="how the agents got here" vis={priv}>
-          <div className="sv-alog">
-            <div className="rail">
-              {turns.map((t, i) => (
-                <div key={i} className={`le${t.own ? " own" : ""}`}>
-                  <div className="lh">{t.own ? "your agent" : `${first(them.name)}'s agent`} · {t.action}</div>
-                  <div className="lm">{t.message}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-          {page.turns.length > 2 && (
-            <button type="button" className="op-fold" onClick={() => setAllTurns(!allTurns)}>
-              {allTurns ? "show the last two ▾" : `show all ${page.turns.length} turns ›`}
-            </button>
-          )}
-        </Section>
-      )}
+      <Section heading="how your agents got here" vis={<span className="op-vis priv">only you two</span>}>
+        <div className="sv-olog op-log">
+          <NegotiationConversation opportunityId={page.opportunityId} expanded onToggle={() => {}} look="turns" />
+        </div>
+      </Section>
     </div>
   );
 }
 
-/** The shared copy: who the two are, and the items marked for anyone with the link. */
+/** The shared copy: the two people, and the items marked for anyone with the link. */
 export function SharedOpportunityPageBody({ page, code }: { page: SharedOpportunityPage; code: string }) {
   const people: Person[] = page.parties;
   return (
     <div className="op-art">
       <Head people={people} title={people.map((p) => p.name).join(" and ")} />
-      <Section heading="who they are">
-        <WhoWeAre people={people} labels={people.map((p) => p.name)} />
-      </Section>
       {page.items.length > 0 && (
         <Section heading="shared here">
           <ul className="op-items">

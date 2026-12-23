@@ -67,5 +67,10 @@
   .op-two { grid-template-columns: 1fr; }
   .op-two > div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--sv-line); }
 }
-.op-two .who .where { color: var(--sv-dim); font-weight: 400; }
 .op-empty { margin: 0 0 10px; font-size: 13.5px; color: var(--sv-ink2); }
+.op-names { font: 500 12px var(--sv-mono); color: var(--sv-ink2); margin-left: 4px; }
+.op-ost { margin: 14px 0 0; }
+.op-ost time { margin-left: 0; }
+.op-introducer { margin-top: 14px; }
+.op-log { padding: 0; }
+.op-introducer p.sv-inote { margin: 0; padding: 6px 0 0 22px; font-size: 13.5px; line-height: 1.5; color: var(--sv-ink2); white-space: pre-line; }

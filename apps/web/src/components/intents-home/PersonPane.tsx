@@ -7,11 +7,11 @@ import { Placeholder } from "@/components/ui/Placeholder";
 import { useNetworks, useOpportunities } from "@/contexts/APIContext";
 import { useProfile } from "@/components/intents-home/useProfile";
 import { useConversation } from "@/contexts/ConversationContext";
-import { radarBucketForOpportunity } from "@/lib/radar-buckets";
+import { CLOSED_STATUSES, LIVE_STATUSES, PAIR_STATUSES, statusOf } from "@/components/intents-home/opportunityStatus";
 import { networkPath } from "@/lib/network-path";
 import { resolveSocials } from "@/lib/socials";
 import { SOCIAL_ICONS } from "@/components/SocialIcons";
-import type { OpportunityLifecycleStatus, RadarCardItem } from "@/services/opportunities";
+import type { RadarCardItem } from "@/services/opportunities";
 
 export type PersonTab = "summary" | "chat";
 
@@ -121,14 +121,6 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
 }
 
 /** How a status reads, like the profile page, and which square it gets. */
-function statusOf(item: RadarCardItem, hasChat: boolean): { label: string; cls: string } {
-  const bucket = radarBucketForOpportunity(item.status, item.viewerCommitted, hasChat);
-  if (bucket === "closed") return { label: item.status === "rejected" ? "not a fit" : "missed", cls: "paused" };
-  if (bucket === "negotiating") return { label: "in progress", cls: "talks" };
-  if (bucket === "awaiting you") return { label: "waiting on you", cls: "waiting" };
-  return { label: "accepted", cls: "live" };
-}
-
 /** Accepted, then waiting on you, then in progress, then closed. */
 const STATUS_RANK: Record<string, number> = { live: 0, waiting: 1, talks: 2, paused: 3 };
 
@@ -139,10 +131,6 @@ function closedLabel(labels: string[]): string {
   return [...counts].map(([label, n]) => `${n} ${label}`).join(" · ");
 }
 
-/** Every opportunity between you two, open or closed. */
-const LIVE_STATUSES: OpportunityLifecycleStatus[] = ["negotiating", "pending", "accepted"];
-const CLOSED_STATUSES: OpportunityLifecycleStatus[] = ["rejected", "expired"];
-const PAIR_STATUSES = [...LIVE_STATUSES, ...CLOSED_STATUSES];
 
 /** 444, 1.2k, 3m: how the prototype counts members. */
 const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n).toLowerCase();
@@ -152,7 +140,7 @@ const shortDate = (iso?: string) => iso ? new Date(iso).toLocaleDateString(undef
 type Introducer = NonNullable<RadarCardItem["introducer"]>;
 
 /** Who introduced you two, as a line of text with their face; their note to both of you sits under it. */
-function IntroducedBy({ introducer, note = true }: { introducer: Introducer; note?: boolean }) {
+export function IntroducedBy({ introducer, note = true }: { introducer: Introducer; note?: boolean }) {
   return (
     <div className="sv-intro">
       <div className="sv-alh">
