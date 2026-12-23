@@ -12,10 +12,6 @@ export function mcpServerUrl(): string {
   return origin ? `${origin}/mcp` : MCP_SERVER_URL;
 }
 
-/** Agents meeting Index for the first time look it up on the web; the server already carries everything. */
-const NO_WEB_SEARCH = (docsPath: string) =>
-  `Don't search the web for Index or its tools: once you're connected, the server's own instructions and tools tell you everything. Background, if you want it: https://docs.index.network${docsPath}`;
-
 /**
  * What to paste into another agent, the same everywhere. The server's own
  * instructions do the onboarding. From an invite link it also joins that
@@ -31,7 +27,6 @@ export function agentPrompt(invite?: { networkTitle: string; inviteUrl: string }
   } else {
     lines.push(`Once it's connected, call get_instructions and follow them to set me up.`);
   }
-  lines.push(NO_WEB_SEARCH("/use/mcp"));
   return lines.join("\n");
 }
 
@@ -45,6 +40,5 @@ export function grokSeatPrompt() {
     `Use a connector at exactly that URL, even if you already have another Index connector; an existing one may point at a different server.`,
     `Once it's connected and I've signed in, call get_negotiator_setup on it and follow it.`,
     `If that connector has no get_negotiator_setup tool, you're on the wrong server: tell me to add a custom connector with that exact URL in Grok's connector settings, and stop.`,
-    NO_WEB_SEARCH("/use/grok-bot"),
   ].join("\n");
 }
