@@ -42,12 +42,12 @@ import { setSpanAttributes, setSpanHttpStatus, traceAppOperation } from './lib/s
 import { auth } from './lib/betterauth/auth.instance';
 import { API_URL, WEB_APP_URL } from './lib/betterauth/betterauth';
 // Bootstrap crons (only in this process, not in CLI e.g. db:seed)
-import { startApiSweeps, stopApiSweeps } from './crons/sweeps';
+import { startApiDurable, stopApiDurable } from './lib/api-durable';
 import { startMessageEmails } from './lib/email/message-email.job';
 import { authenticateMcpRequest, handleMcpRequest } from './lib/mcp/mcp.server';
 import { logMcpOAuthFailure } from './lib/mcp/mcp.telemetry';
 
-startApiSweeps();
+startApiDurable();
 startMessageEmails();
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3001;
@@ -460,8 +460,8 @@ logger.info('Server running', { port: PORT });
 // Graceful shutdown
 const shutdown = async () => {
   logger.info('Shutting down...');
-  // The next replica takes the sweeps over; a run cut off here runs again there.
-  await stopApiSweeps().catch((error: unknown) => { logger.warn('Sweeps did not close', { error: String(error) }); });
+  // The next replica takes the durable work over; a run cut off here resumes there.
+  await stopApiDurable().catch((error: unknown) => { logger.warn('Sweeps did not close', { error: String(error) }); });
   await Sentry.close(2000);
   process.exit(0);
 };

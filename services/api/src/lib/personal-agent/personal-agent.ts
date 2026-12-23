@@ -48,17 +48,41 @@ export interface PersonalAgentReply {
   changed: string[];
 }
 
+/** Where a turn stood after its last finished step: what it produced, and which tools changed something. */
+export interface PersonalAgentProgress {
+  produced: AgentMessage[];
+  changed: string[];
+}
+
 /**
  * Run one turn of the personal agent: read the conversation so far, act with the
  * Index MCP tools for this owner, and answer. The loop is pi-agent-core's, as
  * the hosted negotiator runs it.
  *
- * @param input - The owner, their name, the conversation ending with their new message, and a signal to cancel the run.
+ * A run cut off (a deploy) goes on from its last finished step: pass what
+ * `onStep` saved as `resume`, and the steps already taken, tools included,
+ * are not taken again.
+ *
+ * @param input - The owner, their name, the conversation ending with their new message, a signal to cancel the run, where an earlier run of this turn got to, and where to save each finished step.
  * @returns The agent's answer and what it changed.
  * @throws When the model call fails or the run is cancelled.
  */
-export async function runPersonalAgent(input: { userId: string; userName?: string | null; turns: PersonalAgentTurn[]; signal?: AbortSignal }): Promise<PersonalAgentReply> {
+export async function runPersonalAgent(input: {
+  userId: string;
+  userName?: string | null;
+  turns: PersonalAgentTurn[];
+  signal?: AbortSignal;
+  resume?: PersonalAgentProgress;
+  onStep?: (progress: PersonalAgentProgress) => Promise<void>;
+}): Promise<PersonalAgentReply> {
   const { tools, changed } = personalAgentTools(input.userId);
+  const resumed = input.resume?.produced ?? [];
+  for (const name of input.resume?.changed ?? []) if (!changed.includes(name)) changed.push(name);
+  const lastResumed = resumed.at(-1);
+  // The earlier run had its answer; only storing it was cut off.
+  if (lastResumed?.role === 'assistant' && !lastResumed.content.some((part) => part.type === 'toolCall')) {
+    return { text: replyText(lastResumed, changed, input.userId, resumed.length), changed };
+  }
   const model = personalModel();
   const piModel = toPiModel(model);
   const tags = { user: input.userId, op: 'turn' };
@@ -77,16 +101,17 @@ export async function runPersonalAgent(input: { userId: string; userName?: strin
         stopReason: 'stop',
         timestamp: Date.now(),
       }));
-  const replayed = new Set<AgentMessage>(history);
+  const replayed = new Set<AgentMessage>([...history, ...resumed]);
+  const produced: AgentMessage[] = [...resumed];
 
   const today = new Date().toISOString().slice(0, 10);
   const who = input.userName ? `You act for ${input.userName}. ` : '';
-  let steps = 0;
+  let steps = resumed.filter((message) => message.role === 'assistant').length;
   let started = Date.now();
   let failed: AssistantMessage | undefined;
   let last: AssistantMessage | undefined;
   await runAgentLoop(
-    [{ role: 'system', content: `${PERSONAL_INSTRUCTIONS}\n\n${who}Today is ${today}.`, timestamp: Date.now() }, ...history],
+    [{ role: 'system', content: `${PERSONAL_INSTRUCTIONS}\n\n${who}Today is ${today}.`, timestamp: Date.now() }, ...history, ...resumed],
     { messages: [], tools },
     {
       model: piModel,
@@ -104,7 +129,15 @@ export async function runPersonalAgent(input: { userId: string; userName?: strin
         return steps >= MAX_STEPS ? { action: 'end' } : undefined;
       },
     },
-    (event) => {
+    async (event) => {
+      if (event.type === 'turn_end' && !replayed.has(event.message)) {
+        const message = event.message;
+        if (message.role !== 'assistant' || (message.stopReason !== 'error' && message.stopReason !== 'aborted')) {
+          produced.push(message, ...event.toolResults);
+          await input.onStep?.({ produced: [...produced], changed: [...changed] });
+        }
+        return;
+      }
       if (event.type !== 'message_end' || event.message.role !== 'assistant' || replayed.has(event.message)) return;
       last = event.message;
       logCall(model, tags, started, event.message);
@@ -115,11 +148,12 @@ export async function runPersonalAgent(input: { userId: string; userName?: strin
   if (input.signal?.aborted) throw input.signal.reason ?? new Error('The run was cancelled.');
   if (failed) throw new Error(failed.errorMessage ?? `The model call ${failed.stopReason === 'aborted' ? 'was cancelled' : 'failed'}.`);
 
-  // The last step's text is the answer.
+  return { text: replyText(last, changed, input.userId, steps), changed };
+}
+
+/** The last step's text is the answer; a turn that wrote none says what it did. */
+function replyText(last: AssistantMessage | undefined, changed: string[], userId: string, steps: number): string {
   const text = (last?.content ?? []).map((part) => (part.type === 'text' ? part.text : '')).join('').trim();
-  if (!text) logger.warn('personal agent ended without text', { userId: input.userId, steps, changed });
-  return {
-    text: text || (changed.length ? 'done.' : "i couldn't work that out. can you say it another way?"),
-    changed,
-  };
+  if (!text) logger.warn('personal agent ended without text', { userId, steps, changed });
+  return text || (changed.length ? 'done.' : "i couldn't work that out. can you say it another way?");
 }

@@ -5,6 +5,8 @@ import type { ConversationMessage } from "@/services/conversation";
 
 /** Id prefix for the owner's message before the server has stored it. */
 const PENDING = "pending-";
+/** How often the chat rereads while the agent is still answering. */
+const BUSY_POLL_MS = 3000;
 
 export interface PersonalAgentMessage {
   id: string;
@@ -48,10 +50,14 @@ export function usePersonalAgentChat(onChanged: (tools: string[]) => void) {
   const changedRef = useRef(onChanged);
   useEffect(() => { changedRef.current = onChanged; }, [onChanged]);
 
+  /** Set while the agent is still answering a message this page didn't wait for (a reload, or a reply cut off by a deploy). */
+  const [busy, setBusy] = useState(false);
+
   const load = useCallback(async () => {
     try {
-      const res = await apiClient.get<{ messages: ConversationMessage[] }>("/personal-agent/messages");
+      const res = await apiClient.get<{ messages: ConversationMessage[]; busy?: boolean }>("/personal-agent/messages");
       setMessages(res.messages.map(toMessage));
+      setBusy(Boolean(res.busy));
       setLoadFailed(false);
     } catch {
       setLoadFailed(true);
@@ -61,6 +67,13 @@ export function usePersonalAgentChat(onChanged: (tools: string[]) => void) {
   }, []);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
+
+  // The answer still lands in the chat: reread until it does.
+  useEffect(() => {
+    if (!busy || sending) return;
+    const timer = setTimeout(() => { void load(); }, BUSY_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [busy, sending, messages, load]);
 
   const send = useCallback(async (raw: string) => {
     const text = raw.trim();

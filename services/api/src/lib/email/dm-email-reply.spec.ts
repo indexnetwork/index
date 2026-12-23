@@ -182,7 +182,7 @@ describe('EmailReplyService DM routing', () => {
       },
     }));
     mock.module('../../services/conversation.service', () => ({ ConversationService: class {} }));
-    mock.module('../personal-agent/turn', () => ({ MAX_TURN_TEXT: 4000, takePersonalTurn: async () => ({ ok: true, text: '' }) }));
+    mock.module('../personal-agent/turn', () => ({ MAX_TURN_TEXT: 4000, queueEmailTurn: async () => undefined }));
     mock.module('./transport.helper', () => ({
       executeSendEmail: async (opts: unknown) => {
         forwarded.push(opts);

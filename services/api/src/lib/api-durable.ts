@@ -1,0 +1,65 @@
+/**
+ * The API's durable store: its own pi schema, apart from the hosted agents'.
+ *
+ * Every API replica opens it, and the one that gets it does the durable work
+ * while the others stand by: the timed sweeps, and personal agent turns
+ * (which any replica takes in and hands over through Redis). When the owner
+ * stops (a deploy, a crash) the next replica takes over, and work cut off
+ * there resumes from its last saved step.
+ */
+import { createRegistry, defineExtension } from '@earendil-works/pi-durable';
+import * as Sentry from '@sentry/bun';
+
+import { apiSweeps } from '../crons/sweeps';
+import { ConversationService } from '../services/conversation.service';
+
+import { DurableStore } from './agent/durable/store';
+import { sweepTasks } from './agent/durable/sweeps';
+import { emailAgentAnswer } from './email/email-reply';
+import { log } from './log';
+import { followTurnInbox, personalTurnTasks } from './personal-agent/turn';
+
+const logger = log.job.from('ApiDurable');
+
+/** Apart from `pi_durable`, which the hosted agents own. */
+const SCHEMA = 'pi_durable_api';
+
+let store: DurableStore | undefined;
+let inbox: { stop: () => void } | undefined;
+
+/** Stand by for the API's schema and do its durable work once this replica owns it. Returns at once. */
+export function startApiDurable(): void {
+  if (store) return;
+  const sweeps = sweepTasks(apiSweeps, (line) => { logger.error(line); });
+  const turns = personalTurnTasks(new ConversationService(), emailAgentAnswer);
+  const registry = createRegistry();
+  registry.install(defineExtension({ name: 'index-api', tasks: [...sweeps.tasks, ...turns.tasks] }));
+  const opened: DurableStore = new DurableStore({
+    url: process.env.DATABASE_URL!,
+    environment: process.env.RAILWAY_ENVIRONMENT_NAME || 'local',
+    schema: SCHEMA,
+    lockWaitMs: Infinity,
+    registry,
+    onReport: (error, detail) => {
+      logger.error('Durable task report', { ...detail, error: error instanceof Error ? error.message : String(error) });
+      Sentry.captureException(error, { extra: detail });
+    },
+    onOpen: async () => {
+      const started = await opened.commit((tx) => sweeps.ensureAll(tx));
+      if (started.length) logger.info('Sweeps scheduled', { sweeps: started });
+    },
+  });
+  store = opened;
+  void opened.start()
+    .then(() => {
+      inbox = followTurnInbox(opened, turns.accept);
+      logger.info('API durable work runs in this replica');
+    })
+    .catch((error: unknown) => { logger.error('API durable store did not start', { error: error instanceof Error ? error.message : String(error) }); });
+}
+
+/** Let the next replica take over: work in progress resumes there. */
+export async function stopApiDurable(): Promise<void> {
+  inbox?.stop();
+  await store?.close();
+}
