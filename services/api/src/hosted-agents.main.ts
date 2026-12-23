@@ -6,6 +6,7 @@ import { createDecide, createModel } from '@indexnetwork/agent';
 
 import { IntentAgent } from './lib/agent/intent.agent';
 import { morningSweep } from './lib/agent/morning.job';
+import { recordModelCalls } from './lib/llm-calls';
 import { log } from './lib/log';
 import { McpEventDispatcher } from './lib/mcp/mcp-events.dispatcher';
 
@@ -13,6 +14,9 @@ const logger = log.agent.from('hosted-agents.main');
 
 // Attributes this process's OpenRouter spend apart from the API's protocol agents.
 const headers = { 'HTTP-Referer': 'https://index.network/hosted-agent', 'X-Title': 'Index Hosted Agent' };
+
+// Every model call this process makes is stored with its cost.
+const stopModelCalls = recordModelCalls();
 
 // The default seat for owners without an external negotiator.
 const apiKey = process.env.OPENROUTER_API_KEY!;
@@ -41,6 +45,7 @@ const shutdown = async () => {
   await mcpEventDispatcher.stop();
   // Running tasks stop where they are; the next process resumes them.
   await intentAgent.close();
+  await stopModelCalls();
   await Sentry.close(2000);
   process.exit(0);
 };
