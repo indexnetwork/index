@@ -21,8 +21,13 @@ import { followTurnInbox, personalTurnTasks } from './personal-agent/turn';
 
 const logger = log.job.from('ApiDurable');
 
-/** Apart from `pi_durable`, which the hosted agents own. */
-const SCHEMA = 'pi_durable_api';
+const ENVIRONMENT = process.env.RAILWAY_ENVIRONMENT_NAME || 'local';
+/**
+ * Apart from `pi_durable`, which the hosted agents own. A local API runs on
+ * the dev database: its own schema keeps it from taking over (and wiping)
+ * the dev deployment's.
+ */
+const SCHEMA = ENVIRONMENT === 'local' ? 'pi_durable_api_local' : 'pi_durable_api';
 
 let store: DurableStore | undefined;
 let inbox: { stop: () => void } | undefined;
@@ -36,7 +41,7 @@ export function startApiDurable(): void {
   registry.install(defineExtension({ name: 'index-api', tasks: [...sweeps.tasks, ...turns.tasks] }));
   const opened: DurableStore = new DurableStore({
     url: process.env.DATABASE_URL!,
-    environment: process.env.RAILWAY_ENVIRONMENT_NAME || 'local',
+    environment: ENVIRONMENT,
     schema: SCHEMA,
     lockWaitMs: Infinity,
     registry,

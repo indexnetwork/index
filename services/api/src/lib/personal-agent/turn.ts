@@ -61,11 +61,13 @@ export type TurnResult =
   | { ok: true; message: unknown; reply: unknown; text: string; changed: string[] }
   | { ok: false; message: unknown; error: string };
 
-const INBOX = 'personal-turns:inbox';
+/** A local API shares the dev Redis; its own keys keep it from taking the deployment's turns, and the other way round. */
+const PREFIX = `personal-turns:${process.env.RAILWAY_ENVIRONMENT_NAME || 'local'}`;
+const INBOX = `${PREFIX}:inbox`;
 /** Requests the store's owner has taken off the inbox and not yet stored in a task. */
-const TAKING = 'personal-turns:taking';
-const DONE = 'personal-turns:done';
-const busyKey = (userId: string) => `personal-turns:busy:${userId}`;
+const TAKING = `${PREFIX}:taking`;
+const DONE = `${PREFIX}:done`;
+const busyKey = (userId: string) => `${PREFIX}:busy:${userId}`;
 /** Longer than any turn (10 steps of at most 90s), so a lost owner frees the chat by itself. */
 const BUSY_SEC = 20 * 60;
 /** How long a request waits for its answer; past this the answer still lands in the chat. */
