@@ -8,6 +8,7 @@ import { Placeholder } from "@/components/ui/Placeholder";
 import { useNetworks, useOpportunities } from "@/contexts/APIContext";
 import { useProfile } from "@/components/intents-home/useProfile";
 import { useConversation } from "@/contexts/ConversationContext";
+import { OPPORTUNITY_PAGE } from "@/lib/features";
 import { CLOSED_STATUSES, LIVE_STATUSES, PAIR_STATUSES, statusOf } from "@/components/intents-home/opportunityStatus";
 import { networkPath } from "@/lib/network-path";
 import { resolveSocials } from "@/lib/socials";
@@ -156,8 +157,9 @@ export function IntroducedBy({ introducer, note = true }: { introducer: Introduc
 /**
  * The summary: bio, elsewhere, networks you share, then every opportunity
  * between you two as a row: status and date, headline, who introduced you.
- * Every row starts closed; opening one adds their note and why your agent
- * found them. The expand icon opens the whole opportunity on its own page.
+ * Every row starts closed; opening one adds their note, why your agent found
+ * them and the agents' turns. With the opportunity page switched on, an
+ * expand icon opens the whole opportunity on its own page.
  */
 export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, fresh, introducer, onAwaiting }: {
   userId?: string;
@@ -266,7 +268,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
     const headline = item.headline || item.mainText;
     const reason = item.opportunityId === focusId && why ? why : (item.personalizedSummary || (item.mainText !== headline ? item.mainText : ""));
     return (
-      <div key={item.opportunityId} ref={item.opportunityId === openId ? showAsked : undefined} className={`sv-orow has-x${isOpen ? " open" : ""}${status.cls === "paused" ? " closed" : ""}`}>
+      <div key={item.opportunityId} ref={item.opportunityId === openId ? showAsked : undefined} className={`sv-orow${OPPORTUNITY_PAGE ? " has-x" : ""}${isOpen ? " open" : ""}${status.cls === "paused" ? " closed" : ""}`}>
         {/* The whole head toggles; the button is what the keyboard reaches, and a link can't sit inside it. */}
         <div className="sv-orh" onClick={() => setOpen(isOpen ? null : item.opportunityId)}>
           <button type="button" className="sv-otog" aria-expanded={isOpen}>
@@ -278,16 +280,15 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
             <span className="sv-oh">{headline || (item.presentationPending ? <Placeholder.Text lines={1} label="writing this up" style={{ width: "70%" }} /> : "an opportunity")}</span>
           </button>
           {item.introducer && <IntroducedBy introducer={item.introducer} note={isOpen} />}
-          {/* The whole opportunity on its own page; outside the toggle, so it doesn't open the row. */}
-          <Link className="sv-oexp" to={`/o/${item.opportunityId}/page`} title="open the whole opportunity" aria-label="open the whole opportunity" onClick={(e) => e.stopPropagation()}>
+          {/* The whole opportunity on its own page (behind a switch); outside the toggle, so it doesn't open the row. */}
+          {OPPORTUNITY_PAGE && <Link className="sv-oexp" to={`/o/${item.opportunityId}/page`} title="open the whole opportunity" aria-label="open the whole opportunity" onClick={(e) => e.stopPropagation()}>
             <Maximize2 size={13} strokeWidth={1.75} aria-hidden />
-          </Link>
+          </Link>}
         </div>
-        {/* The turns live on the opportunity's page; only "agent log ›" from Home still unfolds them here. */}
-        {isOpen && (reason || item.opportunityId === openId) && (
+        {isOpen && (
           <div className="sv-olog">
             {reason && <p className="sv-owhy">{reason}</p>}
-            {item.opportunityId === openId && <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />}
+            <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />
           </div>
         )}
       </div>
