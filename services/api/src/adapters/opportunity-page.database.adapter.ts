@@ -1,7 +1,7 @@
 /**
- * Stored opportunity pages: what the agents wrote, who agreed to share it, and
- * which sections are kept off the shared copy. Consent and hiding are single
- * jsonb updates, so two people acting at once never overwrite each other.
+ * Stored opportunity pages: what the agents wrote and who has shared it.
+ * Sharing is a single jsonb update, so two people acting at once never
+ * overwrite each other.
  */
 import { db, eq, schema, sql } from './database.shared';
 
@@ -24,8 +24,7 @@ export class OpportunityPageDatabaseAdapter {
 
   /**
    * Writes or rewrites a page's content. A rewrite keeps the share code,
-   * consents and hidden sections; the caller rewrites only pages nobody has
-   * agreed to share yet.
+   * and who shared it; the caller rewrites only pages nobody has shared yet.
    */
   async saveContent(opportunityId: string, content: OpportunityPageContent, sourceKey: string, shareCode: string): Promise<OpportunityPage> {
     const now = new Date();
@@ -39,7 +38,7 @@ export class OpportunityPageDatabaseAdapter {
     return row;
   }
 
-  /** Records or withdraws one person's agreement to share. */
+  /** Shares the page from one person's side, or stops sharing it from their side. */
   async setConsent(opportunityId: string, userId: string, agree: boolean): Promise<OpportunityPage | null> {
     const [row] = await db.update(opportunityPages)
       .set({
@@ -53,22 +52,6 @@ export class OpportunityPageDatabaseAdapter {
     return row ?? null;
   }
 
-  /**
-   * Hides a section from the shared copy, or shows it again. Only whoever hid
-   * a section can show it again.
-   */
-  async setHidden(opportunityId: string, userId: string, sectionKey: string, hidden: boolean): Promise<OpportunityPage | null> {
-    const [row] = await db.update(opportunityPages)
-      .set({
-        hidden: hidden
-          ? sql`${opportunityPages.hidden} || jsonb_build_object(${sectionKey}::text, ${userId}::text)`
-          : sql`case when ${opportunityPages.hidden} ->> ${sectionKey}::text = ${userId}::text then ${opportunityPages.hidden} - ${sectionKey}::text else ${opportunityPages.hidden} end`,
-        updatedAt: new Date(),
-      })
-      .where(eq(opportunityPages.opportunityId, opportunityId))
-      .returning();
-    return row ?? null;
-  }
 }
 
 export const opportunityPageDatabaseAdapter = new OpportunityPageDatabaseAdapter();

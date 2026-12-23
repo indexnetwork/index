@@ -597,9 +597,8 @@ export interface OpportunityPageContent {
 
 /**
  * The page the agents write for one opportunity. Each person sees it with
- * their own private read. Once every party has agreed in `consents`, the
- * shareable sections not in `hidden` can be read by anyone with `shareCode`.
- * Withdrawing either agreement takes the shared page down.
+ * their own private read. Once either person shares it (`consents`), anyone
+ * with `shareCode` can read everything but the private parts.
  */
 export const opportunityPages = pgTable('opportunity_pages', {
   opportunityId: text('opportunity_id').primaryKey().references(() => opportunities.id, { onDelete: 'cascade' }),
@@ -607,10 +606,8 @@ export const opportunityPages = pgTable('opportunity_pages', {
   /** What the content was written from; a different key means it is out of date. */
   sourceKey: text('source_key').notNull(),
   shareCode: text('share_code').notNull(),
-  /** When each party agreed to share, by user id. */
+  /** When each person shared the page, by user id. One is enough to make it public. */
   consents: jsonb('consents').$type<Record<string, string>>().notNull().default({}),
-  /** Sections kept off the shared page: section key to the user id who hid it. */
-  hidden: jsonb('hidden').$type<Record<string, string>>().notNull().default({}),
   generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

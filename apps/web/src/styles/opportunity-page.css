@@ -1,6 +1,6 @@
 /*
  * The opportunity page (/o/:id/page) and its shared copy (/op/:code). Same
- * tokens as split.css; one readable column. Orange only for "agree to share".
+ * tokens as split.css; one readable column. Sharing lives in the bar.
  */
 .op-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--sv-paper); }
 .op-art { max-width: 640px; margin: 0 auto; padding: 20px 24px 36px; font-family: var(--sv-sans); color: var(--sv-ink); }
@@ -11,21 +11,10 @@
 .op-title { font: 600 26px/1.2 var(--sv-sans); margin: 10px 0 8px; letter-spacing: -0.2px; }
 .op-dek { font: 15.5px/1.55 var(--sv-sans); color: var(--sv-ink2); margin: 0; }
 
-.op-share { margin-top: 20px; border: 1px solid var(--sv-ink); padding: 11px 13px; display: flex; flex-direction: column; gap: 9px; }
-.op-share .top { display: flex; align-items: center; gap: 10px; font: 500 11.5px var(--sv-mono); }
-.op-share .who { display: flex; gap: 16px; flex-wrap: wrap; font: 400 11.5px var(--sv-mono); color: var(--sv-ink2); }
-.op-share .ok::before { content: "✓ "; color: var(--sv-live); font-weight: 700; }
-.op-share .wait::before { content: "○ "; color: var(--sv-orange); font-weight: 700; }
-.op-share .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.op-share .hint { font: 400 11px var(--sv-mono); color: var(--sv-dim); }
-.op-share .link { font: 500 11.5px var(--sv-mono); color: var(--sv-ink); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; text-align: left; }
 
 .op-sec .sv-h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 26px 0 10px; }
-.op-vis { letter-spacing: 0; text-transform: none; font: 400 10.5px var(--sv-mono); color: var(--sv-dim); display: inline-flex; gap: 10px; align-items: baseline; white-space: nowrap; }
-.op-vis.priv::before { content: ""; display: inline-block; width: 7px; height: 7px; border: 1px solid var(--sv-dim); background: repeating-linear-gradient(45deg, var(--sv-dim) 0 1px, transparent 1px 3px); }
-.op-vis button { background: none; border: 0; padding: 0; font: inherit; color: var(--sv-ink2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.op-vis button:disabled { cursor: default; text-decoration: none; color: var(--sv-dim); }
-.op-sec.off > :not(.sv-h4) { opacity: 0.45; }
+.op-vis { letter-spacing: 0; text-transform: none; font: 400 10.5px var(--sv-mono); color: var(--sv-dim); display: inline-flex; gap: 5px; align-items: baseline; white-space: nowrap; }
+.op-vis.priv::before { content: ""; display: inline-block; align-self: center; width: 7px; height: 7px; border: 1px solid var(--sv-dim); background: repeating-linear-gradient(45deg, var(--sv-dim) 0 1px, transparent 1px 3px); }
 .op-p { margin: 0; font-size: 14.5px; line-height: 1.55; }
 
 .op-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); border: 1px solid var(--sv-ink); margin-bottom: 8px; }

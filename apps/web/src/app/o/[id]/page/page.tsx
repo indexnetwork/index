@@ -10,12 +10,14 @@ import { useNotifications } from "@/contexts/NotificationContext";
 import { useBack } from "@/hooks/useBack";
 import type { OpportunityPageView } from "@/services/opportunities";
 
-/** How the opportunity's state reads in the bar, with its status square. */
-function statusOf(status: string): { label: string; cls: string } {
-  if (status === "accepted") return { label: "accepted", cls: "live" };
-  if (status === "pending") return { label: "waiting on an answer", cls: "waiting" };
-  if (status === "negotiating") return { label: "agents still talking", cls: "talks" };
-  return { label: status === "rejected" ? "not a fit" : "missed", cls: "paused" };
+/** Who has made the page public, in the bar beside the share button. */
+function shareHint(page: OpportunityPageView): string {
+  const [me, them] = page.parties;
+  const first = them.name.split(" ")[0];
+  if (me.agreed && them.agreed) return `you and ${first} shared it. anyone with the link can read it, except the parts marked only you.`;
+  if (me.agreed) return "you shared it. anyone with the link can read it, except the parts marked only you.";
+  if (them.agreed) return `${first} shared it. anyone with the link can read it, except the parts marked only you.`;
+  return "only you two can see this page.";
 }
 
 /** In the app it fills the main pane; elsewhere (phones) it gets its own window. */
@@ -51,6 +53,7 @@ export default function OpportunityPage() {
   const [page, setPage] = useState<OpportunityPageView | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (isLoading) return;
@@ -69,27 +72,37 @@ export default function OpportunityPage() {
       .finally(() => setBusy(false));
   }, [showError]);
 
+  const shareUrl = page?.shareCode ? `${window.location.origin}/op/${page.shareCode}` : null;
+  const copy = () => {
+    if (!shareUrl) return;
+    void navigator.clipboard?.writeText(shareUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    }).catch(() => {});
+  };
+
   if (!isAuthenticated) return null;
   const them = page?.parties[1];
-  const status = page ? statusOf(page.status) : null;
 
   return (
     <Frame onClose={back}>
       <div className="op-scroll">
         {page ? (
-          <OpportunityPageBody
-            page={page}
-            busy={busy}
-            onConsent={(agree) => act(() => opportunities.setPageConsent(id, agree))}
-            onHide={(section, hidden) => act(() => opportunities.setPageSectionHidden(id, section, hidden))}
-          />
+          <OpportunityPageBody page={page} />
         ) : (
           <div className="op-wait" role="status">{failed ? `${failed.toLowerCase()}.` : "your agent is writing this page…"}</div>
         )}
       </div>
-      {page && them && status && (
+      {page && them && (
         <div className="sv-bar">
-          <span className={`sv-status ${status.cls}`}>{status.label}</span>
+          {!page.parties[0].agreed && (
+            <button type="button" className="sv-btn" disabled={busy} onClick={() => act(() => opportunities.setPageConsent(id, true))}>share</button>
+          )}
+          {shareUrl && <button type="button" className="sv-btn" onClick={copy}>{copied ? "link copied" : "copy link"}</button>}
+          {page.parties[0].agreed && (
+            <button type="button" className="sv-open" style={{ marginLeft: 0 }} disabled={busy} onClick={() => act(() => opportunities.setPageConsent(id, false))}>stop sharing</button>
+          )}
+          <span className="hint">{shareHint(page)}</span>
           <Link className="sv-open" to={`/u/${them.userId}`}>open {them.name.split(" ")[0]} ›</Link>
         </div>
       )}

@@ -6,7 +6,7 @@ import { getSharedOpportunityPage, type SharedOpportunityPage } from "@/services
 
 /**
  * `/op/:code`: the shared copy of an opportunity page. No sign-in. It reads
- * only while both people agree; either can take it down.
+ * while either person shares it.
  */
 export default function SharedOpportunityPageRoute() {
   const { code = "" } = useParams();
@@ -22,19 +22,19 @@ export default function SharedOpportunityPageRoute() {
     return () => { active = false; };
   }, [code]);
 
-  const names = page?.parties.map((p) => p.name).filter(Boolean) ?? [];
+  const by = page?.sharedBy ?? [];
   return (
     <div className="sv" style={{ minHeight: "100vh", height: "auto" }}>
       <div className="op-public" style={{ flex: 1 }}>
         <div className="top">
           <Link to="/">index</Link>
-          {names.length === 2 && <small>shared by {names[0]} and {names[1]}</small>}
+          {by.length > 0 && <small>shared by {by.join(" and ")}</small>}
         </div>
         {page ? <SharedOpportunityPageBody page={page} />
-          : <div className="op-wait" role="status">{gone ? "this page isn't shared, or it was taken down." : "opening…"}</div>}
+          : <div className="op-wait" role="status">{gone ? "this page isn't shared, or sharing was stopped." : "opening…"}</div>}
         {page && (
           <div className="foot">
-            found by their agents on Index · {new Date(page.foundAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} · either of them can take this page down
+            found by their agents on Index · {new Date(page.foundAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} · whoever shared it can stop sharing
           </div>
         )}
       </div>

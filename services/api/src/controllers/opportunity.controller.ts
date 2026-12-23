@@ -22,7 +22,6 @@ const logger = log.controller.from('opportunity');
 const uuidQuerySchema = z.string().uuid();
 
 const pageConsentSchema = z.object({ agree: z.boolean() }).strict();
-const pageHiddenSchema = z.object({ section: z.string().min(1).max(20), hidden: z.boolean() }).strict();
 
 const openIntentOpportunitySchema = z.object({
   networkId: z.string().uuid(),
@@ -187,8 +186,8 @@ export class OpportunityController {
 
   /**
    * GET /opportunities/page/share/:code — the shared copy of an opportunity
-   * page. Public: the code is the credential, and it reads only while both
-   * people agree to share. Declared before GET /:id.
+   * page. Public: the code is the credential, and it reads only while at
+   * least one person shares it. Declared before GET /:id.
    */
   @Get('/page/share/:code')
   async getSharedPage(_req: Request, _user: unknown, params?: RouteParams) {
@@ -208,7 +207,7 @@ export class OpportunityController {
     return Response.json(result);
   }
 
-  /** POST /opportunities/:id/page/consent — `{ agree }`: agree to share the page, or take it down. */
+  /** POST /opportunities/:id/page/consent — `{ agree }`: share the page from your side, or stop sharing it. */
   @Post('/:id/page/consent')
   @UseGuards(AuthGuard)
   async setPageConsent(req: Request, user: AuthenticatedUser, params?: RouteParams) {
@@ -217,19 +216,6 @@ export class OpportunityController {
     const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
     if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
     const result = await opportunityPageService.setConsent(resolved.id, user.id, body.data.agree);
-    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
-    return Response.json(result);
-  }
-
-  /** POST /opportunities/:id/page/hidden — `{ section, hidden }`: keep a section off the shared page, or put back one you hid. */
-  @Post('/:id/page/hidden')
-  @UseGuards(AuthGuard)
-  async setPageSectionHidden(req: Request, user: AuthenticatedUser, params?: RouteParams) {
-    const body = pageHiddenSchema.safeParse(await req.json().catch(() => null));
-    if (!body.success) return Response.json({ error: 'Expected { section: string, hidden: boolean }' }, { status: 400 });
-    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
-    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
-    const result = await opportunityPageService.setHidden(resolved.id, user.id, body.data.section, body.data.hidden);
     if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
     return Response.json(result);
   }

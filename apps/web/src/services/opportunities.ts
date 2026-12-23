@@ -177,13 +177,12 @@ const RADAR_VIEW_RECENT_CACHE_TTL_MS = 1500;
 const radarViewInFlight = new Map<string, Promise<RadarViewResponse>>();
 const radarViewRecent = new Map<string, { data: RadarViewResponse; timestamp: number }>();
 
-/** One section of an opportunity page; `hidden` says it's kept off the shared copy, and whether by you. */
+/** One kind-specific section of an opportunity page. */
 export interface OpportunityPageSection {
   key: string;
   heading: string;
   text: string;
   facts: Array<{ label: string; value: string }>;
-  hidden: { byYou: boolean } | null;
 }
 
 /** GET /opportunities/:id/page: the page the agents wrote, as one of its two people sees it. */
@@ -196,15 +195,13 @@ export interface OpportunityPageView {
   /** You first, then the other person. */
   parties: [OpportunityPageParty, OpportunityPageParty];
   sides: Array<{ userId: string; text: string }>;
-  sidesHidden: { byYou: boolean } | null;
   sections: OpportunityPageSection[];
   stillOpen: Array<{ label: string; text: string }>;
-  stillOpenHidden: { byYou: boolean } | null;
   /** Your agent's private read; never shared. */
   read: string;
   introducer: { name: string; note: string } | null;
   turns: Array<{ own: boolean; action: string; message: string }>;
-  /** Set once both agreed: the shared copy lives at /op/:shareCode. */
+  /** Set once either of you shared it: the public copy lives at /op/:shareCode. */
   shareCode: string | null;
 }
 
@@ -217,6 +214,8 @@ export interface OpportunityPageParty {
 
 /** GET /opportunities/page/share/:code: what anyone with the link sees. */
 export interface SharedOpportunityPage {
+  /** Who made it public. */
+  sharedBy: string[];
   title: string;
   dek: string;
   parties: Array<{ name: string; avatar: string | null }>;
@@ -322,13 +321,9 @@ export const createOpportunitiesService = (
   getPage: async (opportunityId: string): Promise<OpportunityPageView> =>
     api.get<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page`),
 
-  /** Agree to share the page, or take the shared copy down. */
+  /** Share the page from your side (one person is enough), or stop sharing it from your side. */
   setPageConsent: async (opportunityId: string, agree: boolean): Promise<OpportunityPageView> =>
     api.post<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/consent`, { agree }),
-
-  /** Keep a section off the shared copy, or put back one you hid. */
-  setPageSectionHidden: async (opportunityId: string, section: string, hidden: boolean): Promise<OpportunityPageView> =>
-    api.post<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/hidden`, { section, hidden }),
 
   /**
    * Atomically accept a pending opportunity and resolve the h2h

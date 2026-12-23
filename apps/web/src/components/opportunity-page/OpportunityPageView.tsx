@@ -17,10 +17,10 @@ function FactGrid({ facts }: { facts: Facts }) {
   );
 }
 
-/** A section heading with what it says about sharing on the right. */
-function Section({ heading, vis, off, children }: { heading: string; vis?: ReactNode; off?: boolean; children: ReactNode }) {
+/** A section heading, with "only you" on the right for the private parts. */
+function Section({ heading, vis, children }: { heading: string; vis?: ReactNode; children: ReactNode }) {
   return (
-    <section className={`op-sec${off ? " off" : ""}`}>
+    <section className="op-sec">
       <h4 className="sv-h4"><span>{heading}</span>{vis}</h4>
       {children}
     </section>
@@ -48,38 +48,14 @@ function Head({ faces, title, dek }: { faces: Array<{ id?: string; name: string;
 const first = (name: string) => name.split(" ")[0] || name;
 
 /**
- * The page as one of its two people sees it: shareable sections, each saying
- * whether it goes on the shared copy, your agent's private read, and the
- * agents' turns. The box on top is where both agree to share.
+ * The page as one of its two people sees it: what the agents wrote, then the
+ * parts only you see (your agent's read, the introduction, the agents' turns).
+ * Sharing lives in the page's bar.
  */
-export function OpportunityPageBody({ page, busy, onConsent, onHide }: {
-  page: PageView;
-  busy: boolean;
-  onConsent: (agree: boolean) => void;
-  onHide: (section: string, hidden: boolean) => void;
-}) {
+export function OpportunityPageBody({ page }: { page: PageView }) {
   const [me, them] = page.parties;
-  const [copied, setCopied] = useState(false);
   const [allTurns, setAllTurns] = useState(false);
-  const shareUrl = page.shareCode ? `${window.location.origin}/op/${page.shareCode}` : null;
-
-  /** "shared" with a way to keep it off, or who kept it off. */
-  const vis = (key: string, hidden: { byYou: boolean } | null) => (
-    <span className="op-vis">
-      {hidden ? (hidden.byYou ? "you kept this off the shared page" : `${first(them.name)} kept this off the shared page`) : "shared"}
-      {hidden
-        ? hidden.byYou && <button type="button" disabled={busy} onClick={() => onHide(key, false)}>share it</button>
-        : <button type="button" disabled={busy} onClick={() => onHide(key, true)}>keep off</button>}
-    </span>
-  );
   const priv = <span className="op-vis priv">only you</span>;
-  const copy = () => {
-    if (!shareUrl) return;
-    void navigator.clipboard?.writeText(shareUrl).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1400);
-    }).catch(() => {});
-  };
   const turns = allTurns ? page.turns : page.turns.slice(-2);
 
   return (
@@ -91,33 +67,15 @@ export function OpportunityPageBody({ page, busy, onConsent, onHide }: {
       </div>
       <Head faces={[{ id: me.userId, name: me.name, avatar: me.avatar }, { id: them.userId, name: them.name, avatar: them.avatar }]} title={page.title} dek={page.dek} />
 
-      <div className="op-share" aria-label="share this page">
-        <div className="top"><span>share this page</span></div>
-        <div className="who">
-          <span className={me.agreed ? "ok" : "wait"}>{me.agreed ? "you agreed" : "you haven't agreed"}</span>
-          <span className={them.agreed ? "ok" : "wait"}>{them.agreed ? `${first(them.name)} agreed` : `${first(them.name)} hasn't agreed`}</span>
-        </div>
-        <div className="row">
-          {me.agreed ? (
-            <button type="button" className="sv-btn sm" disabled={busy} onClick={() => onConsent(false)}>{shareUrl ? "take it down" : "withdraw"}</button>
-          ) : (
-            <button type="button" className="sv-btn sm go" disabled={busy} onClick={() => onConsent(true)}>agree to share</button>
-          )}
-          {shareUrl
-            ? <button type="button" className="link" onClick={copy}>{copied ? "link copied" : shareUrl.replace(/^https?:\/\//, "")}</button>
-            : <span className="hint">nobody else can see it until you both agree. sections marked shared go on it.</span>}
-        </div>
-      </div>
-
       {page.sections.map((s) => (
-        <Section key={s.key} heading={s.heading} vis={vis(s.key, s.hidden)} off={!!s.hidden}>
+        <Section key={s.key} heading={s.heading}>
           <FactGrid facts={s.facts} />
           {s.text && <p className="op-p">{s.text}</p>}
         </Section>
       ))}
 
       {page.sides.length > 0 && (
-        <Section heading="what each side brings" vis={vis("sides", page.sidesHidden)} off={!!page.sidesHidden}>
+        <Section heading="what each side brings">
           <div className="op-two">
             {page.sides.map((side) => {
               const party = page.parties.find((p) => p.userId === side.userId);
@@ -133,7 +91,7 @@ export function OpportunityPageBody({ page, busy, onConsent, onHide }: {
       )}
 
       {page.stillOpen.length > 0 && (
-        <Section heading="still open" vis={vis("open", page.stillOpenHidden)} off={!!page.stillOpenHidden}>
+        <Section heading="still open">
           <ul className="op-open">{page.stillOpen.map((q) => <li key={q.label + q.text}><span>{q.label}</span>{q.text}</li>)}</ul>
         </Section>
       )}
