@@ -14,7 +14,7 @@ import type { OpportunityPageItem, OpportunityPageView } from "@/services/opport
 function shareHint(page: OpportunityPageView): string {
   const [me, them] = page.parties;
   const first = them.name.split(" ")[0];
-  const rest = "anyone with the link can read it, except the parts marked only you and anything kept between you two.";
+  const rest = "anyone with the link sees who you two are and what you marked for anyone with the link.";
   if (me.agreed && them.agreed) return `you and ${first} shared it. ${rest}`;
   if (me.agreed) return `you shared it. ${rest}`;
   if (them.agreed) return `${first} shared it. ${rest}`;
@@ -118,7 +118,7 @@ export default function OpportunityPage() {
         {page ? (
           <OpportunityPageBody page={page} actions={actions} />
         ) : (
-          <div className="op-wait" role="status">{failed ? `${failed.toLowerCase()}.` : "your agent is writing this page…"}</div>
+          <div className="op-wait" role="status">{failed ? `${failed.toLowerCase()}.` : "opening…"}</div>
         )}
       </div>
       {page && them && (

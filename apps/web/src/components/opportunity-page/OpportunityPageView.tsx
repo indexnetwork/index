@@ -6,17 +6,6 @@ import { sharedOpportunityFileUrl, type OpportunityPageItem, type OpportunityPag
 import "@/styles/split.css";
 import "@/styles/opportunity-page.css";
 
-type Facts = Array<{ label: string; value: string }>;
-
-function FactGrid({ facts }: { facts: Facts }) {
-  if (!facts.length) return null;
-  return (
-    <div className="op-facts">
-      {facts.map((f) => <div key={f.label}><small>{f.label}</small><b>{f.value}</b></div>)}
-    </div>
-  );
-}
-
 /** A section heading, with "only you" on the right for the private parts. */
 function Section({ heading, vis, children }: { heading: string; vis?: ReactNode; children: ReactNode }) {
   return (
@@ -27,22 +16,49 @@ function Section({ heading, vis, children }: { heading: string; vis?: ReactNode;
   );
 }
 
-/** The title block both versions share: both faces, the title, the paragraph. */
-function Head({ faces, title, dek }: { faces: Array<{ id?: string; name: string; avatar: string | null }>; title: string; dek: string }) {
+type Person = { id?: string; name: string; avatar: string | null; bio: string; location: string };
+
+/** Both faces and both names: the page is about two people, not a deal. */
+function Head({ people, title }: { people: Person[]; title: string }) {
   return (
     <>
       <div className="op-pair">
-        {faces.map((f, i) => (
-          <span key={f.name + i} style={{ display: "contents" }}>
+        {people.map((p, i) => (
+          <span key={p.name + i} style={{ display: "contents" }}>
             {i > 0 && <span className="and">×</span>}
-            <UserAvatar id={f.id} name={f.name} avatar={f.avatar} size={32} />
+            <UserAvatar id={p.id} name={p.name} avatar={p.avatar} size={32} />
           </span>
         ))}
       </div>
       <h1 className="op-title">{title}</h1>
-      <p className="op-dek">{dek}</p>
     </>
   );
+}
+
+/** Each person in their own words, from their profile. */
+function WhoWeAre({ people, labels }: { people: Person[]; labels: string[] }) {
+  return (
+    <div className="op-two">
+      {people.map((p, i) => (
+        <div key={p.name + i}>
+          <div className="who"><UserAvatar id={p.id} name={p.name} avatar={p.avatar} size={18} />{labels[i]}{p.location && <span className="where">· {p.location.toLowerCase()}</span>}</div>
+          <p>{p.bio || "no bio on their profile yet."}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Where things stand, from the opportunity's state only. */
+function standing(status: string, them: string): string {
+  switch (status) {
+    case "negotiating": return `your agents are still talking about whether you and ${them} should meet.`;
+    case "pending": return `your agents think you and ${them} should talk. nothing happens until you both say yes.`;
+    case "accepted": return `you and ${them} both said yes.`;
+    case "rejected": return "this one was passed on.";
+    case "expired": return "this one expired.";
+    default: return "";
+  }
 }
 
 const first = (name: string) => name.split(" ")[0] || name;
@@ -137,74 +153,47 @@ function Composer({ them, actions }: { them: string; actions: ItemActions }) {
       </div>
       <p className="op-chint">
         {isPublic
-          ? "shows on the page whenever it's shared. your agents also use it to rewrite the page."
-          : `only you and ${first(them)} see it. it stays off the shared page and out of what the agents write.`}
+          ? "anyone with the link sees it once either of you shares the page."
+          : `only you and ${first(them)} see it, even when the page is shared.`}
       </p>
     </div>
   );
 }
 
 /**
- * The page as one of its two people sees it: what the agents wrote, the notes
- * and files the two of you added, then the parts only you see (your agent's
- * read, the introduction, the agents' turns). Sharing lives in the page's bar.
+ * The page as one of its two people sees it: who you two are (from your own
+ * profiles), what either of you shared here, then the parts only the two of
+ * you see (the introduction, the agents' turns). Sharing lives in the bar.
  */
 export function OpportunityPageBody({ page, actions }: { page: PageView; actions: ItemActions }) {
-  const [me, them] = page.parties;
+  const them = page.parties[1];
   const [allTurns, setAllTurns] = useState(false);
-  const priv = <span className="op-vis priv">only you</span>;
+  const priv = <span className="op-vis priv">only you two</span>;
   const turns = allTurns ? page.turns : page.turns.slice(-2);
+  const people: Person[] = page.parties.map((p) => ({ id: p.userId, name: p.name, avatar: p.avatar, bio: p.bio, location: p.location }));
 
   return (
     <div className="op-art">
       <div className="op-crumb">
         <Link to={`/u/${them.userId}`}>‹ {them.name}</Link>
         <span>·</span>
-        <span>opportunity · written {new Date(page.generatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+        <span>found {day(page.foundAt)}</span>
       </div>
-      <Head faces={[{ id: me.userId, name: me.name, avatar: me.avatar }, { id: them.userId, name: them.name, avatar: them.avatar }]} title={page.title} dek={page.dek} />
+      <Head people={people} title={`you and ${them.name}`} />
+      <p className="op-dek">{standing(page.status, first(them.name))}</p>
 
-      {page.sections.map((s) => (
-        <Section key={s.key} heading={s.heading}>
-          <FactGrid facts={s.facts} />
-          {s.text && <p className="op-p">{s.text}</p>}
-        </Section>
-      ))}
-
-      {page.sides.length > 0 && (
-        <Section heading="what each side brings">
-          <div className="op-two">
-            {page.sides.map((side) => {
-              const party = page.parties.find((p) => p.userId === side.userId);
-              return (
-                <div key={side.userId}>
-                  <div className="who"><UserAvatar id={side.userId} name={party?.name ?? ""} avatar={party?.avatar ?? null} size={18} />{party?.userId === me.userId ? "you" : party?.name}</div>
-                  <p>{side.text}</p>
-                </div>
-              );
-            })}
-          </div>
-        </Section>
-      )}
-
-      {page.stillOpen.length > 0 && (
-        <Section heading="still open">
-          <ul className="op-open">{page.stillOpen.map((q) => <li key={q.label + q.text}><span>{q.label}</span>{q.text}</li>)}</ul>
-        </Section>
-      )}
+      <Section heading="who you are">
+        <WhoWeAre people={people} labels={["you", them.name]} />
+      </Section>
 
       <Section heading="shared here" vis={<span className="op-vis">you and {first(them.name)} can add</span>}>
-        {page.items.length > 0 && (
+        {page.items.length > 0 ? (
           <ul className="op-items">{page.items.map((item) => <ItemRow key={item.id} item={item} them={them.name} actions={actions} />)}</ul>
+        ) : (
+          <p className="op-empty">nothing yet. add a doc, a deck, or a line about what you'd want from a first conversation.</p>
         )}
         <Composer them={them.name} actions={actions} />
       </Section>
-
-      {page.read && (
-        <Section heading="your agent's read" vis={priv}>
-          <p className="op-p">{page.read}</p>
-        </Section>
-      )}
 
       {page.introducer && (
         <Section heading="introduced by" vis={priv}>
@@ -236,31 +225,15 @@ export function OpportunityPageBody({ page, actions }: { page: PageView; actions
   );
 }
 
-/** The shared copy: what the agents wrote and the items marked for anyone with the link. */
+/** The shared copy: who the two are, and the items marked for anyone with the link. */
 export function SharedOpportunityPageBody({ page, code }: { page: SharedOpportunityPage; code: string }) {
+  const people: Person[] = page.parties;
   return (
     <div className="op-art">
-      <Head faces={page.parties.map((p) => ({ name: p.name, avatar: p.avatar }))} title={page.title} dek={page.dek} />
-      {page.sections.map((s) => (
-        <Section key={s.heading} heading={s.heading}>
-          <FactGrid facts={s.facts} />
-          {s.text && <p className="op-p">{s.text}</p>}
-        </Section>
-      ))}
-      {page.sides.length > 0 && (
-        <Section heading="what each side brings">
-          <div className="op-two">
-            {page.sides.map((side) => (
-              <div key={side.name}><div className="who">{side.name}</div><p>{side.text}</p></div>
-            ))}
-          </div>
-        </Section>
-      )}
-      {page.stillOpen.length > 0 && (
-        <Section heading="still open">
-          <ul className="op-open">{page.stillOpen.map((q) => <li key={q.label + q.text}><span>{q.label}</span>{q.text}</li>)}</ul>
-        </Section>
-      )}
+      <Head people={people} title={people.map((p) => p.name).join(" and ")} />
+      <Section heading="who they are">
+        <WhoWeAre people={people} labels={people.map((p) => p.name)} />
+      </Section>
       {page.items.length > 0 && (
         <Section heading="shared here">
           <ul className="op-items">

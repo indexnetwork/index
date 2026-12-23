@@ -1,34 +1,28 @@
 /**
- * The opportunity page: a page the agents write about one opportunity, read by
- * both people, each with a private read of their own. It is also a shared
- * space: either person can add notes and files. Each item is either for the two
- * of them, or also for anyone with the link.
+ * The opportunity page: a shared space for the two people an opportunity is
+ * between. It shows who they are, from their own profiles, and the notes and
+ * files either of them added. Nothing on it is written by a model: before two
+ * people have met, a summary of terms or "what each side brings" is a guess.
  *
- * Either person can make the page public on their own; then anyone holding the
- * link reads everything but the private parts (reads, introducer note, turns,
- * items kept between the two).
- *
- * Writing: the page is written on first open and rewritten when the
- * opportunity, its turns, or its public notes change. Only notes marked for
- * anyone with the link reach the writer, so a note kept between the two never
- * ends up in text that may be shared.
+ * Each item is either kept between the two or shown to anyone with the link.
+ * Either person can share the page on their own; then anyone holding the link
+ * sees both people and the items marked for anyone with the link. Private
+ * parts (the agents' turns, an introducer's note, items kept between the two)
+ * never leave the two.
  */
-import { createHash, randomBytes, randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import path from 'path';
 
-import { introducerRecordOf, OpportunityPageWriter, type OpportunityPageDraft, type OpportunityPageInput } from '@indexnetwork/protocol';
+import { introducerRecordOf } from '@indexnetwork/protocol';
 
 import { chatDatabaseAdapter } from '../adapters/database.adapter';
 import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.adapter';
 import { opportunityPageDatabaseAdapter } from '../adapters/opportunity-page.database.adapter';
 import { log } from '../lib/log';
 import { validateFileByMetadata } from '../lib/uploads.config';
-import type { OpportunityPage, OpportunityPageContent, OpportunityPageItem } from '../schemas/database.schema';
+import type { OpportunityPage, OpportunityPageItem } from '../schemas/database.schema';
 
 const logger = log.service.from('OpportunityPageService');
-
-/** Bump when the content shape or prompt changes enough to rewrite unshared pages. */
-const PAGE_VERSION = 'v1';
 
 type Result<T> = T | { error: string; status: number };
 
@@ -63,35 +57,28 @@ export interface PageFile {
 const MAX_NOTE_LENGTH = 4000;
 const MAX_ITEMS = 50;
 
+/** One of the two people, as their own profile describes them. */
 export interface PageParty {
   userId: string;
   name: string;
   avatar: string | null;
+  bio: string;
+  location: string;
+  /** They shared the page. */
   agreed: boolean;
-}
-
-export interface PageSection {
-  key: string;
-  heading: string;
-  text: string;
-  facts: Array<{ label: string; value: string }>;
 }
 
 /** The page as one of its two people sees it. */
 export interface OpportunityPageView {
   opportunityId: string;
   status: string;
-  title: string;
-  dek: string;
-  generatedAt: string;
+  /** When the agents found it. */
+  foundAt: string;
   /** The viewer first, then the other person. */
   parties: [PageParty, PageParty];
-  sides: Array<{ userId: string; text: string }>;
-  sections: PageSection[];
-  stillOpen: Array<{ label: string; text: string }>;
-  /** Only for the viewer. */
-  read: string;
+  /** Only for the two. */
   introducer: { name: string; note: string } | null;
+  /** Only for the two. */
   turns: Array<{ own: boolean; action: string; message: string }>;
   /** Someone shared it: the public copy is live at this code. */
   shareCode: string | null;
@@ -103,12 +90,7 @@ export interface OpportunityPageView {
 export interface SharedOpportunityPageView {
   /** Who made it public. */
   sharedBy: string[];
-  title: string;
-  dek: string;
-  parties: Array<{ name: string; avatar: string | null }>;
-  sides: Array<{ name: string; text: string }>;
-  sections: Array<{ heading: string; text: string; facts: Array<{ label: string; value: string }> }>;
-  stillOpen: Array<{ label: string; text: string }>;
+  parties: Array<{ name: string; avatar: string | null; bio: string; location: string }>;
   foundAt: string;
   /** Notes and files marked for anyone with the link. */
   items: Array<{ id: string; kind: 'note' | 'file'; text: string; fileName: string | null; mimeType: string | null; sizeBytes: number | null; byName: string; createdAt: string }>;
@@ -127,36 +109,24 @@ function partiesOf(opportunity: StoredOpportunity): [string, string] | null {
 const sharedLive = (page: OpportunityPage, parties: readonly string[]) => parties.some((id) => !!page.consents[id]);
 
 export class OpportunityPageService {
-  private writer: OpportunityPageWriter | null = null;
-  private readonly inFlight = new Map<string, Promise<OpportunityPage | null>>();
-
   constructor(private readonly files: PageFileStore) {}
 
   /**
-   * The page for one of its two people, written first if needed.
+   * The page for one of its two people, made on first open.
    * @returns The page, or an error with an HTTP status.
    */
   async getForViewer(opportunityId: string, viewerId: string): Promise<Result<OpportunityPageView>> {
     const loaded = await this.load(opportunityId, viewerId);
     if ('error' in loaded) return loaded;
     const { opportunity, parties } = loaded;
-
-    const [turns, items] = await Promise.all([
-      this.readTurns(opportunityId, parties),
+    const [page, items] = await Promise.all([
+      opportunityPageDatabaseAdapter.ensure(opportunityId, parties, randomBytes(9).toString('base64url')),
       opportunityPageDatabaseAdapter.listItems(opportunityId),
     ]);
-    const notes = items.filter((i) => i.public && (i.text.trim() || i.fileName));
-    const notesKey = notes.length ? createHash('sha1').update(notes.map((n) => n.id).join(',')).digest('hex').slice(0, 12) : '0';
-    const sourceKey = `${PAGE_VERSION}:${new Date(opportunity.updatedAt).toISOString()}:${turns.length}:${notesKey}`;
-    let page = await opportunityPageDatabaseAdapter.get(opportunityId);
-    if (!page || page.sourceKey !== sourceKey) {
-      page = await this.write(opportunity, parties, turns, notes, sourceKey, page) ?? page;
-    }
-    if (!page) return { error: 'Could not write this page yet', status: 503 };
     return this.toView(page, opportunity, parties, viewerId, items);
   }
 
-  /** Adds a note from the viewer; the page is rewritten with it when it is public. */
+  /** Adds a note from the viewer. */
   async addNote(opportunityId: string, viewerId: string, text: string, isPublic: boolean): Promise<Result<OpportunityPageView>> {
     const loaded = await this.load(opportunityId, viewerId);
     if ('error' in loaded) return loaded;
@@ -263,21 +233,17 @@ export class OpportunityPageService {
     if (!/^[A-Za-z0-9_-]{8,40}$/.test(shareCode)) return null;
     const page = await opportunityPageDatabaseAdapter.getByShareCode(shareCode);
     if (!page) return null;
-    const { content } = page;
-    if (!sharedLive(page, content.parties)) return null;
-    const users = await Promise.all(content.parties.map((id) => chatDatabaseAdapter.getUser(id).catch(() => null)));
-    if (users.some((u) => !u || u.deletedAt)) return null;
+    const { parties } = page.content;
+    if (!sharedLive(page, parties)) return null;
+    const people = await Promise.all(parties.map((id) => this.person(id)));
+    if (people.some((p) => !p)) return null;
     const items = await opportunityPageDatabaseAdapter.listItems(page.opportunityId);
-    const nameOf = (userId: string) => users[content.parties.indexOf(userId)]?.name ?? '';
+    const nameOf = (userId: string) => people[parties.indexOf(userId)]?.name ?? '';
+    const opportunity = await chatDatabaseAdapter.getOpportunity(page.opportunityId);
     return {
-      sharedBy: content.parties.map((id, i) => (page.consents[id] ? users[i]?.name ?? '' : '')).filter(Boolean),
-      title: content.title,
-      dek: content.dek,
-      parties: users.map((u) => ({ name: u?.name ?? '', avatar: u?.avatar ?? null })),
-      sides: content.parties.map((id, i) => ({ name: users[i]?.name ?? '', text: content.sides[id] ?? '' })).filter((s) => s.text),
-      sections: content.sections.map(({ heading, text, facts }) => ({ heading, text, facts })),
-      stillOpen: content.stillOpen,
-      foundAt: page.createdAt.toISOString(),
+      sharedBy: parties.map((id, i) => (page.consents[id] ? people[i]?.name ?? '' : '')).filter(Boolean),
+      parties: people.map((p) => ({ name: p?.name ?? '', avatar: p?.avatar ?? null, bio: p?.bio ?? '', location: p?.location ?? '' })),
+      foundAt: new Date(opportunity?.createdAt ?? page.createdAt).toISOString(),
       items: items.filter((i) => i.public).map((i) => ({
         id: i.id,
         kind: i.fileKey ? 'file' as const : 'note' as const,
@@ -291,6 +257,21 @@ export class OpportunityPageService {
     };
   }
 
+  /** A person as their own profile describes them; null when the account is gone. */
+  private async person(userId: string): Promise<{ name: string; avatar: string | null; bio: string; location: string } | null> {
+    const [user, profile] = await Promise.all([
+      chatDatabaseAdapter.getUser(userId).catch(() => null),
+      chatDatabaseAdapter.getProfile(userId).catch(() => null),
+    ]);
+    if (!user || user.deletedAt) return null;
+    return {
+      name: user.name ?? profile?.identity?.name ?? '',
+      avatar: user.avatar ?? null,
+      bio: profile?.identity?.bio ?? '',
+      location: profile?.identity?.location ?? '',
+    };
+  }
+
   private async load(opportunityId: string, viewerId: string): Promise<Result<{ opportunity: StoredOpportunity; parties: [string, string] }>> {
     const opportunity = await chatDatabaseAdapter.getOpportunity(opportunityId);
     if (!opportunity) return { error: 'Opportunity not found', status: 404 };
@@ -300,87 +281,6 @@ export class OpportunityPageService {
     return { opportunity, parties };
   }
 
-  /** The agents' turns, marked by which of the two parties took each. */
-  private async readTurns(opportunityId: string, parties: [string, string]): Promise<Array<{ seat: string; action: string; message: string }>> {
-    for (const seat of parties) {
-      const context = await negotiationDatabaseAdapter.readNegotiationContext(opportunityId, seat);
-      if (context) {
-        const other = seat === parties[0] ? parties[1] : parties[0];
-        return context.turns.map((t) => ({ seat: t.own ? seat : other, action: t.action, message: t.message }));
-      }
-    }
-    return [];
-  }
-
-  private async write(
-    opportunity: StoredOpportunity,
-    parties: [string, string],
-    turns: Array<{ seat: string; action: string; message: string }>,
-    notes: OpportunityPageItem[],
-    sourceKey: string,
-    existing: OpportunityPage | null,
-  ): Promise<OpportunityPage | null> {
-    const running = this.inFlight.get(opportunity.id);
-    if (running) return running;
-    const job = (async () => {
-      try {
-        const input = await this.buildInput(opportunity, parties, turns, notes);
-        this.writer ??= new OpportunityPageWriter();
-        const draft = await this.writer.invoke(input);
-        if (!draft) return null;
-        const content = toContent(draft, parties);
-        const shareCode = existing?.shareCode ?? randomBytes(9).toString('base64url');
-        return await opportunityPageDatabaseAdapter.saveContent(opportunity.id, content, sourceKey, shareCode);
-      } catch (error) {
-        logger.error('Could not write opportunity page', { opportunityId: opportunity.id, error });
-        return null;
-      } finally {
-        this.inFlight.delete(opportunity.id);
-      }
-    })();
-    this.inFlight.set(opportunity.id, job);
-    return job;
-  }
-
-  private async buildInput(
-    opportunity: StoredOpportunity,
-    parties: [string, string],
-    turns: Array<{ seat: string; action: string; message: string }>,
-    notes: OpportunityPageItem[],
-  ): Promise<OpportunityPageInput> {
-    const party = async (userId: string) => {
-      const [profile, intents] = await Promise.all([
-        chatDatabaseAdapter.getProfile(userId),
-        chatDatabaseAdapter.getActiveIntents(userId),
-      ]);
-      return {
-        name: profile?.identity?.name ?? 'Unknown',
-        bio: profile?.identity?.bio ?? '',
-        location: profile?.identity?.location ?? '',
-        context: profile?.context ?? '',
-        intents: intents.map((i) => i.payload),
-      };
-    };
-    const [a, b] = await Promise.all(parties.map(party));
-    const record = introducerRecordOf(opportunity, '');
-    const introducerUser = record ? await chatDatabaseAdapter.getUser(record.userId).catch(() => null) : null;
-    return {
-      a,
-      b,
-      matchReasoning: opportunity.interpretation?.reasoning ?? '',
-      category: opportunity.interpretation?.category ?? 'connection',
-      turns: turns.map((t) => ({ party: t.seat === parties[0] ? 'a' : 'b', action: t.action, message: t.message })),
-      ...(record && introducerUser?.name ? { introducer: { name: introducerUser.name, note: record.context } } : {}),
-      ...(notes.length ? {
-        notes: notes.map((n) => ({
-          party: n.userId === parties[0] ? 'a' as const : 'b' as const,
-          text: n.text,
-          ...(n.fileName ? { fileName: n.fileName } : {}),
-        })),
-      } : {}),
-    };
-  }
-
   private async toView(
     page: OpportunityPage,
     opportunity: StoredOpportunity,
@@ -388,10 +288,9 @@ export class OpportunityPageService {
     viewerId: string,
     items: OpportunityPageItem[],
   ): Promise<OpportunityPageView> {
-    const { content } = page;
     const ordered: [string, string] = parties[0] === viewerId ? [parties[0], parties[1]] : [parties[1], parties[0]];
-    const [users, turns, introducer] = await Promise.all([
-      Promise.all(ordered.map((id) => chatDatabaseAdapter.getUser(id).catch(() => null))),
+    const [people, turns, introducer] = await Promise.all([
+      Promise.all(ordered.map((id) => this.person(id))),
       negotiationDatabaseAdapter.readNegotiationContext(opportunity.id, viewerId).catch(() => null),
       (async () => {
         const record = introducerRecordOf(opportunity, viewerId);
@@ -402,21 +301,17 @@ export class OpportunityPageService {
     ]);
     const party = (id: string, i: number): PageParty => ({
       userId: id,
-      name: users[i]?.name ?? 'Unknown',
-      avatar: users[i]?.avatar ?? null,
+      name: people[i]?.name || 'Unknown',
+      avatar: people[i]?.avatar ?? null,
+      bio: people[i]?.bio ?? '',
+      location: people[i]?.location ?? '',
       agreed: !!page.consents[id],
     });
     return {
       opportunityId: opportunity.id,
       status: opportunity.status,
-      title: content.title,
-      dek: content.dek,
-      generatedAt: page.generatedAt.toISOString(),
+      foundAt: new Date(opportunity.createdAt).toISOString(),
       parties: [party(ordered[0], 0), party(ordered[1], 1)],
-      sides: ordered.map((id) => ({ userId: id, text: content.sides[id] ?? '' })).filter((s) => s.text),
-      sections: content.sections,
-      stillOpen: content.stillOpen,
-      read: content.reads[viewerId] ?? '',
       introducer,
       turns: turns?.turns.map((t) => ({ own: t.own, action: t.action, message: t.message })) ?? [],
       shareCode: sharedLive(page, parties) ? page.shareCode : null,
@@ -429,22 +324,9 @@ export class OpportunityPageService {
         sizeBytes: i.sizeBytes,
         public: i.public,
         byYou: i.userId === viewerId,
-        byName: users[ordered.indexOf(i.userId)]?.name ?? '',
+        byName: people[ordered.indexOf(i.userId)]?.name ?? '',
         createdAt: i.createdAt.toISOString(),
       })),
     };
   }
-}
-
-
-function toContent(draft: OpportunityPageDraft, parties: [string, string]): OpportunityPageContent {
-  return {
-    title: draft.title,
-    dek: draft.dek,
-    parties,
-    sides: { [parties[0]]: draft.sides.a, [parties[1]]: draft.sides.b },
-    sections: draft.sections,
-    stillOpen: draft.stillOpen,
-    reads: { [parties[0]]: draft.reads.a, [parties[1]]: draft.reads.b },
-  };
 }

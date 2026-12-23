@@ -177,34 +177,32 @@ const RADAR_VIEW_RECENT_CACHE_TTL_MS = 1500;
 const radarViewInFlight = new Map<string, Promise<RadarViewResponse>>();
 const radarViewRecent = new Map<string, { data: RadarViewResponse; timestamp: number }>();
 
-/** One kind-specific section of an opportunity page. */
-export interface OpportunityPageSection {
-  key: string;
-  heading: string;
-  text: string;
-  facts: Array<{ label: string; value: string }>;
-}
-
-/** GET /opportunities/:id/page: the page the agents wrote, as one of its two people sees it. */
+/** GET /opportunities/:id/page: the shared space for the two people of one opportunity. */
 export interface OpportunityPageView {
   opportunityId: string;
   status: string;
-  title: string;
-  dek: string;
-  generatedAt: string;
+  /** When the agents found it. */
+  foundAt: string;
   /** You first, then the other person. */
   parties: [OpportunityPageParty, OpportunityPageParty];
-  sides: Array<{ userId: string; text: string }>;
-  sections: OpportunityPageSection[];
-  stillOpen: Array<{ label: string; text: string }>;
-  /** Your agent's private read; never shared. */
-  read: string;
+  /** Only for the two of you. */
   introducer: { name: string; note: string } | null;
+  /** Only for the two of you. */
   turns: Array<{ own: boolean; action: string; message: string }>;
   /** Set once either of you shared it: the public copy lives at /op/:shareCode. */
   shareCode: string | null;
   /** Notes and files either of you added, oldest first. */
   items: OpportunityPageItem[];
+}
+
+/** One of the two people, as their own profile describes them. */
+export interface OpportunityPageParty {
+  userId: string;
+  name: string;
+  avatar: string | null;
+  bio: string;
+  location: string;
+  agreed: boolean;
 }
 
 /** A note or a file on an opportunity page. */
@@ -234,12 +232,7 @@ export interface OpportunityPageParty {
 export interface SharedOpportunityPage {
   /** Who made it public. */
   sharedBy: string[];
-  title: string;
-  dek: string;
-  parties: Array<{ name: string; avatar: string | null }>;
-  sides: Array<{ name: string; text: string }>;
-  sections: Array<{ heading: string; text: string; facts: Array<{ label: string; value: string }> }>;
-  stillOpen: Array<{ label: string; text: string }>;
+  parties: Array<{ name: string; avatar: string | null; bio: string; location: string }>;
   foundAt: string;
   /** Notes and files marked for anyone with the link. */
   items: Array<Omit<OpportunityPageItem, 'public' | 'byYou'>>;
@@ -337,7 +330,7 @@ export const createOpportunitiesService = (
     return api.get<OpportunityDetailResponse>(`/opportunities/${opportunityId}`);
   },
 
-  /** The opportunity page, written on first open (can take a few seconds). */
+  /** The opportunity page: who you two are and what you've shared. */
   getPage: async (opportunityId: string): Promise<OpportunityPageView> =>
     api.get<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page`),
 

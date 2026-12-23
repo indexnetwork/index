@@ -67,3 +67,5 @@
   .op-two { grid-template-columns: 1fr; }
   .op-two > div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--sv-line); }
 }
+.op-two .who .where { color: var(--sv-dim); font-weight: 400; }
+.op-empty { margin: 0 0 10px; font-size: 13.5px; color: var(--sv-ink2); }

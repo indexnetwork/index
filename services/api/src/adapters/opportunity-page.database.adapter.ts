@@ -1,6 +1,6 @@
 /**
- * Stored opportunity pages: what the agents wrote, who has shared it, and
- * the notes and files the two people added.
+ * Stored opportunity pages: who has shared it, its share code, and the notes
+ * and files the two people added.
  * Sharing is a single jsonb update, so two people acting at once never
  * overwrite each other.
  */
@@ -23,19 +23,14 @@ export class OpportunityPageDatabaseAdapter {
     return row ?? null;
   }
 
-  /**
-   * Writes or rewrites a page's content. A rewrite keeps the share code,
-   * and who shared it; the caller rewrites only pages nobody has shared yet.
-   */
-  async saveContent(opportunityId: string, content: OpportunityPageContent, sourceKey: string, shareCode: string): Promise<OpportunityPage> {
-    const now = new Date();
-    const [row] = await db.insert(opportunityPages)
-      .values({ opportunityId, content, sourceKey, shareCode, generatedAt: now })
-      .onConflictDoUpdate({
-        target: opportunityPages.opportunityId,
-        set: { content, sourceKey, generatedAt: now, updatedAt: now },
-      })
-      .returning();
+  /** The page row for an opportunity, made on first open with its share code. */
+  async ensure(opportunityId: string, parties: [string, string], shareCode: string): Promise<OpportunityPage> {
+    const content: OpportunityPageContent = { parties };
+    await db.insert(opportunityPages)
+      .values({ opportunityId, content, sourceKey: 'v2', shareCode })
+      .onConflictDoNothing({ target: opportunityPages.opportunityId });
+    const row = await this.get(opportunityId);
+    if (!row) throw new Error('Opportunity page row missing after insert');
     return row;
   }
 

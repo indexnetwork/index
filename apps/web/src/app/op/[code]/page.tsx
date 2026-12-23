@@ -16,7 +16,7 @@ export default function SharedOpportunityPageRoute() {
   useEffect(() => {
     let active = true;
     getSharedOpportunityPage(code).then(
-      (res) => { if (active) { setPage(res); document.title = `${res.title} · Index`; } },
+      (res) => { if (active) { setPage(res); document.title = `${res.parties.map((p) => p.name).join(" and ")} · Index`; } },
       () => { if (active) setGone(true); },
     );
     return () => { active = false; };

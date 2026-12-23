@@ -580,30 +580,21 @@ export const opportunityEvents = pgTable('opportunity_events', {
   oneReport: uniqueIndex('opportunity_events_one_report').on(table.opportunityId, table.actorUserId).where(sql`${table.type} = 'report'`),
 }));
 
-/** What an opportunity page says, as the agents wrote it. Parties are in `parties` order: a, then b. */
+/** What an opportunity page row stores about its two people. */
 export interface OpportunityPageContent {
-  title: string;
-  dek: string;
-  /** The two people the page is about, a then b. */
+  /** The two people the page is about. Older rows also carry agent-written text, which is no longer read. */
   parties: [string, string];
-  /** What each side brings, by user id. */
-  sides: Record<string, string>;
-  /** Kind-specific sections; `key` is stable within the page. */
-  sections: Array<{ key: string; heading: string; text: string; facts: Array<{ label: string; value: string }> }>;
-  stillOpen: Array<{ label: string; text: string }>;
-  /** A private read for each person, by user id. Never shared. */
-  reads: Record<string, string>;
 }
 
 /**
- * The page the agents write for one opportunity. Each person sees it with
- * their own private read. Once either person shares it (`consents`), anyone
- * with `shareCode` can read everything but the private parts.
+ * The page for one opportunity: a shared space for its two people. Once
+ * either person shares it (`consents`), anyone with `shareCode` sees who the
+ * two are and the items marked for anyone with the link.
  */
 export const opportunityPages = pgTable('opportunity_pages', {
   opportunityId: text('opportunity_id').primaryKey().references(() => opportunities.id, { onDelete: 'cascade' }),
   content: jsonb('content').$type<OpportunityPageContent>().notNull(),
-  /** What the content was written from; a different key means it is out of date. */
+  /** Legacy: what agent-written content came from. Unused now. */
   sourceKey: text('source_key').notNull(),
   shareCode: text('share_code').notNull(),
   /** When each person shared the page, by user id. One is enough to make it public. */
