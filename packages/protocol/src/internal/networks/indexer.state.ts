@@ -1,4 +1,4 @@
-import { Annotation } from "@langchain/langgraph";
+import { field } from "../shared/agent/graph.state.js";
 
 import type { DebugMetaAgent } from "../../protocol/core.js";
 
@@ -29,26 +29,26 @@ export interface AssignmentResult {
  *   delete: unassignNode → END
  * }
  */
-export const IntentNetworkGraphState = Annotation.Root({
+export const IntentNetworkGraphState = {
   // --- Core Inputs (from the caller) ---
 
   /** User performing the action. Always required. */
-  userId: Annotation<string>,
+  userId: field<string>(),
 
   /** Target network for assign/read-by-network. */
-  networkId: Annotation<string | undefined>({
+  networkId: field<string | undefined>({
     reducer: (_, next) => next,
     default: () => undefined,
   }),
 
   /** Target intent for assign/read-by-intent. */
-  intentId: Annotation<string | undefined>({
+  intentId: field<string | undefined>({
     reducer: (_, next) => next,
     default: () => undefined,
   }),
 
   /** Operation mode. */
-  operationMode: Annotation<'create' | 'read' | 'delete'>({
+  operationMode: field<'create' | 'read' | 'delete'>({
     reducer: (curr, next) => next ?? curr,
     default: () => 'read' as const,
   }),
@@ -56,7 +56,7 @@ export const IntentNetworkGraphState = Annotation.Root({
   // --- Intermediate State (populated by nodes during graph execution) ---
 
   /** Result of the assignment persistence operation. */
-  assignmentResult: Annotation<AssignmentResult | null>({
+  assignmentResult: field<AssignmentResult | null>({
     reducer: (_, next) => next,
     default: () => null,
   }),
@@ -64,7 +64,7 @@ export const IntentNetworkGraphState = Annotation.Root({
   // --- Read Mode Controls ---
 
   /** For read-by-network: pass userId when listing one user's intents in a network. */
-  queryUserId: Annotation<string | undefined>({
+  queryUserId: field<string | undefined>({
     reducer: (_, next) => next,
     default: () => undefined,
   }),
@@ -72,7 +72,7 @@ export const IntentNetworkGraphState = Annotation.Root({
   // --- Outputs ---
 
   /** Output for read mode. */
-  readResult: Annotation<{
+  readResult: field<{
     links: Array<{
       intentId: string;
       networkId: string;
@@ -92,7 +92,7 @@ export const IntentNetworkGraphState = Annotation.Root({
   }),
 
   /** Output for create/delete modes. */
-  mutationResult: Annotation<{
+  mutationResult: field<{
     success: boolean;
     message?: string;
     error?: string;
@@ -102,14 +102,14 @@ export const IntentNetworkGraphState = Annotation.Root({
   }),
 
   /** Error message. */
-  error: Annotation<string | null>({
+  error: field<string | null>({
     reducer: (_, next) => next,
     default: () => null,
   }),
 
   /** Timing records for each agent invocation within this graph run. */
-  agentTimings: Annotation<DebugMetaAgent[]>({
+  agentTimings: field<DebugMetaAgent[]>({
     reducer: (acc, val) => [...acc, ...val],
     default: () => [],
   }),
-});
+};

@@ -1,4 +1,4 @@
-import { Annotation } from "@langchain/langgraph";
+import { field } from "../shared/agent/graph.state.js";
 
 /**
  * Network Graph State.
@@ -13,20 +13,20 @@ import { Annotation } from "@langchain/langgraph";
  * readNode surfaces only the focused network.
  * Setting `showAll: true` bypasses the restriction (admin use).
  */
-export const NetworkGraphState = Annotation.Root({
+export const NetworkGraphState = {
   // --- Core Inputs (from the caller) ---
 
   /** User performing the action. Always required. */
-  userId: Annotation<string>,
+  userId: field<string>(),
 
   /** Target network ID. Required for read/update/delete. */
-  networkId: Annotation<string | undefined>({
+  networkId: field<string | undefined>({
     reducer: (_, next) => next,
     default: () => undefined,
   }),
 
   /** Operation mode. */
-  operationMode: Annotation<'create' | 'read' | 'update' | 'delete'>({
+  operationMode: field<'create' | 'read' | 'update' | 'delete'>({
     reducer: (curr, next) => next ?? curr,
     default: () => 'read' as const,
   }),
@@ -34,7 +34,7 @@ export const NetworkGraphState = Annotation.Root({
   // --- Mode-Specific Inputs ---
 
   /** For create mode: network creation data. */
-  createInput: Annotation<{
+  createInput: field<{
     title: string;
     prompt?: string;
     imageUrl?: string | null;
@@ -45,7 +45,7 @@ export const NetworkGraphState = Annotation.Root({
   }),
 
   /** For update mode: fields to update. */
-  updateInput: Annotation<{
+  updateInput: field<{
     title?: string;
     prompt?: string | null;
     imageUrl?: string | null;
@@ -59,7 +59,7 @@ export const NetworkGraphState = Annotation.Root({
    * When true and network-scoped, read returns all user networks (not just scoped one).
    * Default false to enforce strict scope isolation.
    */
-  showAll: Annotation<boolean>({
+  showAll: field<boolean>({
     reducer: (_, next) => next,
     default: () => false,
   }),
@@ -67,7 +67,7 @@ export const NetworkGraphState = Annotation.Root({
   // --- Outputs ---
 
   /** Output for read mode. */
-  readResult: Annotation<{
+  readResult: field<{
     memberOf: Array<{
       networkId: string;
       title: string;
@@ -102,7 +102,7 @@ export const NetworkGraphState = Annotation.Root({
   }),
 
   /** Output for create/update/delete modes. */
-  mutationResult: Annotation<{
+  mutationResult: field<{
     success: boolean;
     networkId?: string;
     title?: string;
@@ -114,8 +114,8 @@ export const NetworkGraphState = Annotation.Root({
   }),
 
   /** Error message if graph could not complete. */
-  error: Annotation<string | null>({
+  error: field<string | null>({
     reducer: (_, next) => next,
     default: () => null,
   }),
-});
+};

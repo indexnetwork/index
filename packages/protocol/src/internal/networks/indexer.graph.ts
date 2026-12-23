@@ -1,4 +1,4 @@
-import { StateGraph, START, END } from "@langchain/langgraph";
+import { applyUpdate, outputOf, startState, type GraphRunner, type StateOf } from "../shared/agent/graph.state.js";
 
 import { buildManualAssignmentMetadata } from "../shared/assignment/network-assignment.policy.js";
 import type { IntentNetworkGraphDatabase } from "../../platform/database.js";
@@ -39,7 +39,7 @@ const logger = protocolLogger("IntentNetworkGraphFactory");
  */
 
 /** The graph's channel state, as every node sees it. */
-export type IntentNetworkState = typeof IntentNetworkGraphState.State;
+export type IntentNetworkState = StateOf<typeof IntentNetworkGraphState>;
 
 /** Everything the intent-network nodes reach for. */
 export interface IntentNetworkGraphDeps {
@@ -54,24 +54,19 @@ export class IntentNetworkGraphFactory {
     this.deps = { database };
   }
 
-  public createGraph() {
+  public createGraph(): GraphRunner<typeof IntentNetworkGraphState> {
     const deps = this.deps;
-    // --- GRAPH ASSEMBLY ---
-
-    const workflow = new StateGraph(IntentNetworkGraphState)
-      .addNode("assign", (state: IntentNetworkState) => assignNode(state, deps))
-      .addNode("read", (state: IntentNetworkState) => readNode(state, deps))
-      .addNode("unassign", (state: IntentNetworkState) => unassignNode(state, deps))
-      .addConditionalEdges(START, routeByMode, {
-        assign: "assign",
-        read: "read",
-        unassign: "unassign",
-      })
-      .addEdge("assign", END)
-      .addEdge("read", END)
-      .addEdge("unassign", END);
-
-    return workflow.compile();
+    const fields = IntentNetworkGraphState;
+    // One node per call, picked by operation mode, then the end.
+    return {
+      invoke: async (input) => {
+        const state = applyUpdate(fields, startState(fields), input);
+        const route = routeByMode(state);
+        const node = NODES[route];
+        if (!node) throw new Error(`No node for route ${route}.`);
+        return outputOf(applyUpdate(fields, state, await node({ ...state }, deps)));
+      },
+    };
   }
 }
 
@@ -345,3 +340,10 @@ export function routeByMode(state: IntentNetworkState): string {
     default: return 'read';
   }
 }
+
+/** The node behind each route. */
+const NODES: Record<string, (state: IntentNetworkState, deps: IntentNetworkGraphDeps) => Promise<object | null | undefined>> = {
+  assign: assignNode,
+  read: readNode,
+  unassign: unassignNode,
+};

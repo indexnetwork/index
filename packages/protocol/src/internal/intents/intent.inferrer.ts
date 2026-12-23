@@ -1,8 +1,7 @@
-import { HumanMessage, SystemMessage, BaseMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import { protocolLogger } from "../shared/observability/protocol.logger.js";
 import { Timed } from "../shared/observability/performance.js";
-import { createStructuredModel } from "../shared/agent/model.config.js";
+import { createStructuredModel, type ChatMessage } from "../shared/agent/model.config.js";
 import { invokeWithAbortSignal } from "../shared/agent/model-signal.js";
 
 const logger = protocolLogger("ExplicitIntentInferrer");
@@ -15,13 +14,19 @@ const logger = protocolLogger("ExplicitIntentInferrer");
  * Options to control inferrer behavior.
  * Used to implement safety controls for read/write separation.
  */
+/** One earlier message of the conversation, for resolving references. */
+export interface ConversationMessage {
+  role: "user" | "assistant";
+  content: unknown;
+}
+
 export interface InferrerOptions {
   /**
    * Conversation history for anaphoric resolution.
    * Used to resolve references like "that intent", "this goal", etc.
    * Optional - if not provided, inference uses only current content.
    */
-  conversationContext?: BaseMessage[];
+  conversationContext?: ConversationMessage[];
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -184,9 +189,9 @@ export class ExplicitIntentInferrer {
       promptPreview: prompt.substring(0, 500),
     });
 
-    const messages = [
-      new SystemMessage(systemPrompt),
-      new HumanMessage(prompt)
+    const messages: ChatMessage[] = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: prompt }
     ];
 
     try {
@@ -209,11 +214,11 @@ export class ExplicitIntentInferrer {
 
   /**
    * Formats conversation history for inclusion in the prompt.
-   * Converts BaseMessage[] to readable string format.
+   * Converts the messages to readable string format.
    */
-  private formatConversationHistory(messages: BaseMessage[]): string {
+  private formatConversationHistory(messages: ConversationMessage[]): string {
     const formatted = messages.map((msg, index) => {
-      const role = msg._getType() === 'human' ? 'User' : 'Assistant';
+      const role = msg.role === 'user' ? 'User' : 'Assistant';
       const content = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
       // Truncate long messages for token efficiency
       const truncated = content.length > 200 ? content.substring(0, 200) + '...' : content;
@@ -224,7 +229,7 @@ export class ExplicitIntentInferrer {
       messageCount: messages.length,
       fullHistory: messages
         .map((msg, index) => {
-          const role = msg._getType() === "human" ? "User" : "Assistant";
+          const role = msg.role === "user" ? "User" : "Assistant";
           const content = typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content);
           return `[${index + 1}] ${role}: ${content}`;
         })

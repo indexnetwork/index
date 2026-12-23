@@ -15,6 +15,7 @@
 // ─── Public API (recommended for external consumers) ──────────────────────────
 
 export { getModelName } from "./internal/shared/agent/model.config.js";
+export { onModelCall, type ModelCall } from "./internal/shared/agent/model.calls.js";
 export { ChatContextAccessError } from "./platform/runtime/errors.js";
 export { deriveAllowedNetworkIds, deriveDiscoveryNetworkIds } from "./internal/shared/agent/scope.js";
 export type { ScopeType, ScopeMembership } from "./protocol/core.js";
