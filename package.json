@@ -49,7 +49,6 @@
     "lint:mac-universal-links": "eslint --config apps/mac/eslint.config.mjs apps/mac/eslint.config.mjs apps/mac/api/deeplink.mjs apps/mac/src/ui/app.jsx",
     "check:subtree-parity": "bun scripts/check-subtree-package-parity.ts",
     "db:setup:local": "bash scripts/setup-local-testdb.sh",
-    "db:eu:refresh": "bun scripts/eu-refresh.ts",
     "db:dev:resume": "bun scripts/dev-intents.ts resume",
     "db:dev:reset": "bun scripts/dev-intents.ts reset",
     "sync:lockfile-versions": "bun scripts/sync-lockfile-versions.ts",
