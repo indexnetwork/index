@@ -334,6 +334,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
             />
           ) : (
             <>
+              <section className="ag-panel">
               <BandHead label="which agent speaks for you" />
               <p className="st-note">
                 one agent speaks for you in the network. index takes over if it&apos;s offline.
@@ -417,7 +418,9 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                   </div>
                 )}
               </div>
+              </section>
 
+              <section className="ag-panel">
               <BandHead label="connected agents" />
               <p className="st-note">
                 everything that can act for you, from any device.
@@ -463,7 +466,8 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                   );
                 })}
               </div>
-              <div style={{ marginTop: 22 }}>
+              </section>
+              <section className="ag-panel">
                 <AddYourAgent
                   linkToPage={false}
                   onRegister={() => setRegisterOpen(true)}
@@ -489,7 +493,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                     </div>
                   ) : undefined}
                 />
-              </div>
+              </section>
             </>
           )}
     </>
