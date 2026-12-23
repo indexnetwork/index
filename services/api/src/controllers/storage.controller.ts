@@ -1,83 +1,14 @@
-import busboy from 'busboy';
 import path from 'path';
-import { Readable } from 'stream';
 
 import { AuthGuard, type AuthenticatedUser } from '../guards/auth.guard';
 import { Controller, Get, Post, UseGuards } from '../lib/router/router.decorators';
 import { StorageService } from '../services/storage.service';
 import { validateFileByMetadata, FILE_SIZE_LIMITS } from '../lib/uploads.config';
 import { log } from '../lib/log';
+import { parseMultipartFile, type ParsedFile } from '../lib/multipart';
 
 const logger = log.controller.from('storage');
 
-type ParsedFile = { filename: string; mimeType: string; buffer: Buffer };
-
-function parseMultipartFile(
-  req: Request,
-  fieldName = 'file',
-  sizeLimit = FILE_SIZE_LIMITS.AVATAR
-): Promise<ParsedFile> {
-  return new Promise((resolve, reject) => {
-    const contentType = req.headers.get('content-type') || '';
-    if (!contentType.includes('multipart/form-data')) {
-      reject(new Error('Invalid multipart body'));
-      return;
-    }
-
-    let resolved = false;
-    const finish = (err?: Error, result?: ParsedFile) => {
-      if (resolved) return;
-      resolved = true;
-      if (err) reject(err);
-      else if (result) resolve(result);
-      else reject(new Error('No file uploaded'));
-    };
-
-    const bb = busboy({
-      headers: { 'content-type': contentType },
-      limits: { fileSize: sizeLimit, files: 1 },
-    });
-
-    bb.on('file', (name, stream, info) => {
-      if (name !== fieldName) {
-        stream.resume();
-        return;
-      }
-      const { filename, mimeType } = info;
-      const chunks: Buffer[] = [];
-      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
-      stream.on('limit', () => finish(new Error('File size limit exceeded')));
-      stream.on('end', () => {
-        if (stream.truncated) {
-          finish(new Error('File size limit exceeded'));
-          return;
-        }
-        finish(undefined, {
-          filename: filename || 'unknown',
-          mimeType: mimeType || 'application/octet-stream',
-          buffer: Buffer.concat(chunks),
-        });
-      });
-      stream.on('error', (err: unknown) =>
-        finish(err instanceof Error ? err : new Error(String(err)))
-      );
-    });
-
-    bb.on('error', (err: unknown) =>
-      finish(err instanceof Error ? err : new Error(String(err)))
-    );
-    bb.on('close', () => {
-      if (!resolved) finish(new Error('No file uploaded'));
-    });
-
-    if (!req.body) {
-      finish(new Error('No request body'));
-      return;
-    }
-    const nodeStream = Readable.fromWeb(req.body as import('stream/web').ReadableStream);
-    nodeStream.pipe(bb);
-  });
-}
 
 /**
  * Storage controller for avatar and network image uploads.

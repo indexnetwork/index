@@ -164,6 +164,14 @@ class APIClient {
     return response;
   }
 
+  /** GET a file (with auth) as a Blob. */
+  async getBlob(endpoint: string): Promise<Blob> {
+    const token = await getJwtToken();
+    const response = await fetch(`${this.baseURL}${endpoint}`, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!response.ok) await this.throwUploadError(response);
+    return response.blob();
+  }
+
   /** Throw an APIError built from a non-ok upload response body. */
   private async throwUploadError(response: Response): Promise<never> {
     let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
@@ -265,6 +273,9 @@ export function useAuthenticatedAPI() {
 
       delete: <T>(endpoint: string) =>
         makeAuthenticatedRequest<T>(() => apiClient.delete<T>(endpoint)),
+
+      getBlob: (endpoint: string) =>
+        makeAuthenticatedRequest<Blob>(() => apiClient.getBlob(endpoint)),
 
       uploadFile: <T>(
         endpoint: string,

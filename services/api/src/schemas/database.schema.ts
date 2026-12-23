@@ -618,6 +618,33 @@ export const opportunityPages = pgTable('opportunity_pages', {
 export type OpportunityPage = typeof opportunityPages.$inferSelect;
 
 /**
+ * Context one of the two people added to an opportunity page: a note or a
+ * file (a deck, a one-pager). Both people see every item; an item marked
+ * `public` also shows on the page's public copy once the page is shared.
+ * Notes feed the next rewrite of the page.
+ */
+export const opportunityPageItems = pgTable('opportunity_page_items', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  opportunityId: text('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** A note's text, or a file's caption (may be empty). */
+  text: text('text').notNull().default(''),
+  /** Storage key of the file; null for a note. */
+  fileKey: text('file_key'),
+  fileName: text('file_name'),
+  mimeType: text('mime_type'),
+  sizeBytes: integer('size_bytes'),
+  /** Also on the public copy, when the page is shared. */
+  public: boolean('public').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  opportunityIdx: index('opportunity_page_items_opportunity_idx').on(table.opportunityId),
+}));
+
+export type OpportunityPageItem = typeof opportunityPageItems.$inferSelect;
+
+/**
  * The negotiation between the two seats of one opportunity. Index is the
  * server: both seats read this record and take turns against it, and Index
  * computes the settlement from its own turn log.

@@ -295,6 +295,13 @@
       "when": 1797990468838,
       "tag": "0041_drop_opportunity_pages_hidden",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797990850929,
+      "tag": "0042_add_opportunity_page_items",
+      "breakpoints": true
     }
   ]
 }

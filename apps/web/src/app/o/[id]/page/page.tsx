@@ -1,22 +1,23 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
-import { OpportunityPageBody } from "@/components/opportunity-page/OpportunityPageView";
+import { OpportunityPageBody, type ItemActions } from "@/components/opportunity-page/OpportunityPageView";
 import { useInAppFrame } from "@/components/intents-home/appFrameContext";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import { useOpportunities } from "@/contexts/APIContext";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useBack } from "@/hooks/useBack";
-import type { OpportunityPageView } from "@/services/opportunities";
+import type { OpportunityPageItem, OpportunityPageView } from "@/services/opportunities";
 
 /** Who has made the page public, in the bar beside the share button. */
 function shareHint(page: OpportunityPageView): string {
   const [me, them] = page.parties;
   const first = them.name.split(" ")[0];
-  if (me.agreed && them.agreed) return `you and ${first} shared it. anyone with the link can read it, except the parts marked only you.`;
-  if (me.agreed) return "you shared it. anyone with the link can read it, except the parts marked only you.";
-  if (them.agreed) return `${first} shared it. anyone with the link can read it, except the parts marked only you.`;
+  const rest = "anyone with the link can read it, except the parts marked only you and anything kept between you two.";
+  if (me.agreed && them.agreed) return `you and ${first} shared it. ${rest}`;
+  if (me.agreed) return `you shared it. ${rest}`;
+  if (them.agreed) return `${first} shared it. ${rest}`;
   return "only you two can see this page.";
 }
 
@@ -72,6 +73,33 @@ export default function OpportunityPage() {
       .finally(() => setBusy(false));
   }, [showError]);
 
+  const report = useCallback((error: unknown) => showError(error instanceof Error ? error.message : "that didn't go through"), [showError]);
+
+  const actions = useMemo<ItemActions>(() => {
+    const add = (run: () => Promise<OpportunityPageView>) => {
+      setBusy(true);
+      return run().then((res) => { setPage(res); return true; }, (error: unknown) => { report(error); return false; })
+        .finally(() => setBusy(false));
+    };
+    return {
+      busy,
+      onAddNote: (text, isPublic) => add(() => opportunities.addPageNote(id, text, isPublic)),
+      onAddFile: (file, caption, isPublic) => add(() => opportunities.addPageFile(id, file, caption, isPublic)),
+      onSetPublic: (itemId, isPublic) => { void add(() => opportunities.setPageItemPublic(id, itemId, isPublic)); },
+      onRemove: (itemId) => { void add(() => opportunities.removePageItem(id, itemId)); },
+      onOpenFile: (item: OpportunityPageItem) => {
+        opportunities.getPageFile(id, item.id).then((blob) => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = item.fileName ?? "file";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        }, report);
+      },
+    };
+  }, [busy, id, opportunities, report]);
+
   const shareUrl = page?.shareCode ? `${window.location.origin}/op/${page.shareCode}` : null;
   const copy = () => {
     if (!shareUrl) return;
@@ -88,7 +116,7 @@ export default function OpportunityPage() {
     <Frame onClose={back}>
       <div className="op-scroll">
         {page ? (
-          <OpportunityPageBody page={page} />
+          <OpportunityPageBody page={page} actions={actions} />
         ) : (
           <div className="op-wait" role="status">{failed ? `${failed.toLowerCase()}.` : "your agent is writing this page…"}</div>
         )}

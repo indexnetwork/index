@@ -1,4 +1,4 @@
-import { apiClient } from '../lib/api';
+import { apiClient, apiUrl } from '../lib/api';
 /**
  * Types and service for user opportunities (GET /opportunities).
  * Matches protocol opportunity list item shape.
@@ -203,6 +203,24 @@ export interface OpportunityPageView {
   turns: Array<{ own: boolean; action: string; message: string }>;
   /** Set once either of you shared it: the public copy lives at /op/:shareCode. */
   shareCode: string | null;
+  /** Notes and files either of you added, oldest first. */
+  items: OpportunityPageItem[];
+}
+
+/** A note or a file on an opportunity page. */
+export interface OpportunityPageItem {
+  id: string;
+  kind: 'note' | 'file';
+  /** The note, or the file's caption. */
+  text: string;
+  fileName: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  /** Also on the public copy while the page is shared; otherwise just the two of you. */
+  public: boolean;
+  byYou: boolean;
+  byName: string;
+  createdAt: string;
 }
 
 export interface OpportunityPageParty {
@@ -223,6 +241,8 @@ export interface SharedOpportunityPage {
   sections: Array<{ heading: string; text: string; facts: Array<{ label: string; value: string }> }>;
   stillOpen: Array<{ label: string; text: string }>;
   foundAt: string;
+  /** Notes and files marked for anyone with the link. */
+  items: Array<Omit<OpportunityPageItem, 'public' | 'byYou'>>;
 }
 
 export const createOpportunitiesService = (
@@ -325,6 +345,28 @@ export const createOpportunitiesService = (
   setPageConsent: async (opportunityId: string, agree: boolean): Promise<OpportunityPageView> =>
     api.post<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/consent`, { agree }),
 
+  /** Add a note to the page; `isPublic` also puts it on the shared copy. */
+  addPageNote: async (opportunityId: string, text: string, isPublic: boolean): Promise<OpportunityPageView> =>
+    api.post<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/notes`, { text, public: isPublic }),
+
+  /** Add a file (up to 10 MB) to the page, with an optional caption. */
+  addPageFile: async (opportunityId: string, file: File, caption: string, isPublic: boolean): Promise<OpportunityPageView> => {
+    const query = new URLSearchParams({ public: isPublic ? '1' : '0', ...(caption.trim() ? { caption: caption.trim() } : {}) });
+    return api.uploadFile<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/files?${query}`, file);
+  },
+
+  /** Change who sees one of your notes or files. */
+  setPageItemPublic: async (opportunityId: string, itemId: string, isPublic: boolean): Promise<OpportunityPageView> =>
+    api.patch<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/items/${encodeURIComponent(itemId)}`, { public: isPublic }),
+
+  /** Remove one of your notes or files. */
+  removePageItem: async (opportunityId: string, itemId: string): Promise<OpportunityPageView> =>
+    api.delete<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/items/${encodeURIComponent(itemId)}`),
+
+  /** A file on the page, as a Blob to save. */
+  getPageFile: async (opportunityId: string, itemId: string): Promise<Blob> =>
+    api.getBlob(`/opportunities/${encodeURIComponent(opportunityId)}/page/items/${encodeURIComponent(itemId)}/file`),
+
   /**
    * Atomically accept a pending opportunity and resolve the h2h
    * conversation ID in one round-trip. Backs the Start Chat button so the
@@ -368,6 +410,11 @@ export const createOpportunitiesService = (
 });
 
 /** The shared copy of an opportunity page; no sign-in needed. */
+/** Download link for a public file on a shared page; no sign-in. */
+export function sharedOpportunityFileUrl(code: string, itemId: string): string {
+  return apiUrl(`/api/opportunities/page/share/${encodeURIComponent(code)}/files/${encodeURIComponent(itemId)}`);
+}
+
 export async function getSharedOpportunityPage(code: string): Promise<SharedOpportunityPage> {
   return apiClient.getPublic<SharedOpportunityPage>(`/opportunities/page/share/${encodeURIComponent(code)}`);
 }

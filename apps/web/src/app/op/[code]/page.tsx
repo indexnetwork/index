@@ -30,7 +30,7 @@ export default function SharedOpportunityPageRoute() {
           <Link to="/">index</Link>
           {by.length > 0 && <small>shared by {by.join(" and ")}</small>}
         </div>
-        {page ? <SharedOpportunityPageBody page={page} />
+        {page ? <SharedOpportunityPageBody page={page} code={code} />
           : <div className="op-wait" role="status">{gone ? "this page isn't shared, or sharing was stopped." : "opening…"}</div>}
         {page && (
           <div className="foot">

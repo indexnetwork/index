@@ -35,6 +35,23 @@
 .op-note { margin: 6px 0 0 0; font-size: 13.5px; line-height: 1.5; color: var(--sv-ink2); white-space: pre-line; }
 .op-fold { margin-top: 8px; background: none; border: 0; padding: 0; font: 500 11.5px var(--sv-mono); color: var(--sv-ink2); cursor: pointer; }
 .op-fold:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* shared here: notes and files the two added */
+.op-items { list-style: none; margin: 0 0 12px; padding: 0; }
+.op-item { padding: 10px 0; border-top: 1px solid var(--sv-line); }
+.op-item .op-note { margin: 0; color: var(--sv-ink); font-size: 14px; }
+.op-file { display: inline-flex; gap: 8px; align-items: baseline; background: none; border: 0; padding: 0; margin-bottom: 4px; font: 500 13.5px var(--sv-sans); color: var(--sv-ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.op-file small { font: 400 10.5px var(--sv-mono); color: var(--sv-dim); text-decoration: none; }
+.op-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin-top: 5px; font: 400 10.5px var(--sv-mono); color: var(--sv-dim); }
+.op-meta .op-fold { margin: 0; font-size: 10.5px; }
+.op-compose { border-top: 1px solid var(--sv-line); padding-top: 12px; }
+.op-compose textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 56px; border: 1px solid var(--sv-edge); border-radius: 2px; padding: 8px 10px; font: 400 14px/1.45 var(--sv-sans); color: var(--sv-ink); background: var(--sv-paper); outline: none; }
+.op-compose textarea:focus { border-color: var(--sv-ink); }
+.op-crow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.op-crow > .sv-btn:last-child { margin-left: auto; }
+.op-picked { display: inline-flex; gap: 6px; align-items: center; font: 400 11.5px var(--sv-mono); color: var(--sv-ink); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-picked button { background: none; border: 0; padding: 0 2px; font: 400 14px var(--sv-mono); color: var(--sv-dim); cursor: pointer; }
+.op-chint { margin: 6px 0 0; font: 400 10.5px/1.5 var(--sv-mono); color: var(--sv-dim); }
+
 .op-wait { padding: 48px 24px; text-align: center; font: 400 12px var(--sv-mono); color: var(--sv-ink2); }
 
 /* the shared copy, outside the app */
