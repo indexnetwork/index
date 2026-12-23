@@ -18,6 +18,16 @@ export interface MorningPerson {
   fresh: boolean;
 }
 
+/** Someone the owner can help by introducing one of their own contacts, as Home's "you can help" shows them. */
+export interface MorningHelp {
+  userId: string;
+  name: string;
+  /** What they want; empty when it cannot be shown. */
+  intent: string;
+  /** The owner's contacts who fit, best first. */
+  contacts: string[];
+}
+
 /** One morning, as the personal agent says it in chat and by email. */
 export interface Morning {
   /** The person's name; the message greets them by first name. */
@@ -25,6 +35,8 @@ export interface Morning {
   opening: string;
   waiting: MorningPerson[];
   groups: MorningGroup[];
+  /** People the owner can help. They ride along: they never send a morning on their own. */
+  help: MorningHelp[];
 }
 
 /** What the personal agent reads to write the opening. */
@@ -35,9 +47,10 @@ export interface OpeningInput {
   talked: number;
   waitingNames: string[];
   groupCount: number;
+  helpCount: number;
 }
 
-const MORNING_TASK = `Write the first lines of this morning's message to them: at most two sentences about what their intent agents did since yesterday. Do not greet them: the message already starts with "Good morning, <their first name>." Do not name the people waiting on them or repeat the questions; both are listed below your lines. If nothing happened worth saying, say so in one sentence.`;
+const MORNING_TASK = `Write the first lines of this morning's message to them: at most two sentences about what their intent agents did since yesterday. Do not greet them: the message already starts with "Good morning, <their first name>." Do not name the people waiting on them or the people they can help, and do not repeat the questions; all are listed below your lines. If nothing happened worth saying, say so in one sentence.`;
 
 /** A morning waits on its opening this long, then uses the plain one. */
 export const OPENING_TIMEOUT_MS = 30_000;
@@ -79,6 +92,7 @@ export async function writeOpening(input: OpeningInput, model: Model, timeoutMs 
       `You are writing to ${input.name}.`,
       `Their intent agents talked with the agents of ${input.talked} people since yesterday.`,
       `${input.waitingNames.length} people are waiting on them; ${input.groupCount} questions need them.`,
+      ...(input.helpCount ? [`They could help ${input.helpCount} people by introducing someone they know.`] : []),
       '',
       'What the intent agents reported:',
       reports,
@@ -91,7 +105,16 @@ export async function writeOpening(input: OpeningInput, model: Model, timeoutMs 
   return result.text.trim() || null;
 }
 
-/** The morning as a chat message: the opening, then who is waiting and what to answer, as links. */
+/** @returns "You know A.", "You know A and B.", "You know A and 2 others.", or "" with nobody. */
+export function knownLine(contacts: string[]): string {
+  const names = contacts.map((name) => name.trim()).filter(Boolean);
+  if (!names.length) return '';
+  if (names.length === 1) return `You know ${names[0]}.`;
+  if (names.length === 2) return `You know ${names[0]} and ${names[1]}.`;
+  return `You know ${names[0]} and ${names.length - 1} others.`;
+}
+
+/** The morning as a chat message: the opening, then who is waiting, what to answer and who they can help, as links. */
 export function morningChatText(morning: Morning, appUrl = 'https://index.network'): string {
   const lines = [`${greeting(morning.name)} ${morning.opening}`];
   if (morning.waiting.length) {
@@ -101,6 +124,16 @@ export function morningChatText(morning: Morning, appUrl = 'https://index.networ
   if (morning.groups.length) {
     lines.push('', morning.groups.length === 1 ? 'One thing I need from you:' : 'A few things I need from you:');
     for (const group of morning.groups) lines.push(`- [${group.question}](${group.url})`);
+  }
+  if (morning.help.length) {
+    lines.push('', morning.help.length === 1 ? 'One person you can help:' : `${morning.help.length} people you can help:`);
+    for (const person of morning.help) {
+      // The intent is the person's own words: end it before the next sentence starts.
+      const intent = person.intent.trim().replace(/[.!?]*$/, '.');
+      lines.push(`- [${person.name}](${appUrl}/u/${person.userId})${person.intent.trim() ? `: ${intent}` : '.'} ${knownLine(person.contacts)}`.trimEnd());
+    }
+    // A blank line first, or the link reads as part of the last person's line.
+    lines.push('', `[introduce them ›](${appUrl}/introduce)`);
   }
   return lines.join('\n');
 }
