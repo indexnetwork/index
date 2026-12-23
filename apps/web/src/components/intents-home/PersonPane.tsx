@@ -293,6 +293,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
         {isOpen && (
           <div className="sv-olog">
             {reason && <p className="sv-owhy">{reason}</p>}
+            <Link className="sv-open sv-opage" to={`/o/${item.opportunityId}/page`}>open opportunity page ›</Link>
             <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />
           </div>
         )}

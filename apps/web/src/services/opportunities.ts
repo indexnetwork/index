@@ -1,3 +1,4 @@
+import { apiClient } from '../lib/api';
 /**
  * Types and service for user opportunities (GET /opportunities).
  * Matches protocol opportunity list item shape.
@@ -176,6 +177,55 @@ const RADAR_VIEW_RECENT_CACHE_TTL_MS = 1500;
 const radarViewInFlight = new Map<string, Promise<RadarViewResponse>>();
 const radarViewRecent = new Map<string, { data: RadarViewResponse; timestamp: number }>();
 
+/** One section of an opportunity page; `hidden` says it's kept off the shared copy, and whether by you. */
+export interface OpportunityPageSection {
+  key: string;
+  heading: string;
+  text: string;
+  facts: Array<{ label: string; value: string }>;
+  hidden: { byYou: boolean } | null;
+}
+
+/** GET /opportunities/:id/page: the page the agents wrote, as one of its two people sees it. */
+export interface OpportunityPageView {
+  opportunityId: string;
+  status: string;
+  title: string;
+  dek: string;
+  generatedAt: string;
+  /** You first, then the other person. */
+  parties: [OpportunityPageParty, OpportunityPageParty];
+  sides: Array<{ userId: string; text: string }>;
+  sidesHidden: { byYou: boolean } | null;
+  sections: OpportunityPageSection[];
+  stillOpen: Array<{ label: string; text: string }>;
+  stillOpenHidden: { byYou: boolean } | null;
+  /** Your agent's private read; never shared. */
+  read: string;
+  introducer: { name: string; note: string } | null;
+  turns: Array<{ own: boolean; action: string; message: string }>;
+  /** Set once both agreed: the shared copy lives at /op/:shareCode. */
+  shareCode: string | null;
+}
+
+export interface OpportunityPageParty {
+  userId: string;
+  name: string;
+  avatar: string | null;
+  agreed: boolean;
+}
+
+/** GET /opportunities/page/share/:code: what anyone with the link sees. */
+export interface SharedOpportunityPage {
+  title: string;
+  dek: string;
+  parties: Array<{ name: string; avatar: string | null }>;
+  sides: Array<{ name: string; text: string }>;
+  sections: Array<{ heading: string; text: string; facts: Array<{ label: string; value: string }> }>;
+  stillOpen: Array<{ label: string; text: string }>;
+  foundAt: string;
+}
+
 export const createOpportunitiesService = (
   api: ReturnType<typeof import('../lib/api').useAuthenticatedAPI>
 ) => ({
@@ -268,6 +318,18 @@ export const createOpportunitiesService = (
     return api.get<OpportunityDetailResponse>(`/opportunities/${opportunityId}`);
   },
 
+  /** The opportunity page, written on first open (can take a few seconds). */
+  getPage: async (opportunityId: string): Promise<OpportunityPageView> =>
+    api.get<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page`),
+
+  /** Agree to share the page, or take the shared copy down. */
+  setPageConsent: async (opportunityId: string, agree: boolean): Promise<OpportunityPageView> =>
+    api.post<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/consent`, { agree }),
+
+  /** Keep a section off the shared copy, or put back one you hid. */
+  setPageSectionHidden: async (opportunityId: string, section: string, hidden: boolean): Promise<OpportunityPageView> =>
+    api.post<OpportunityPageView>(`/opportunities/${encodeURIComponent(opportunityId)}/page/hidden`, { section, hidden }),
+
   /**
    * Atomically accept a pending opportunity and resolve the h2h
    * conversation ID in one round-trip. Backs the Start Chat button so the
@@ -309,3 +371,8 @@ export const createOpportunitiesService = (
     return (res.opportunities ?? []).map(toChatContextOpportunity);
   },
 });
+
+/** The shared copy of an opportunity page; no sign-in needed. */
+export async function getSharedOpportunityPage(code: string): Promise<SharedOpportunityPage> {
+  return apiClient.getPublic<SharedOpportunityPage>(`/opportunities/page/share/${encodeURIComponent(code)}`);
+}

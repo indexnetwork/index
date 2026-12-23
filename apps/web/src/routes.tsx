@@ -164,6 +164,14 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/o/:id", () => import("@/app/o/[id]/page")),
       },
       {
+        path: "/o/:id/page",
+        lazy: lazyRoute("/o/:id/page", () => import("@/app/o/[id]/page/page")),
+      },
+      {
+        path: "/op/:code",
+        lazy: lazyRoute("/op/:code", () => import("@/app/op/[code]/page")),
+      },
+      {
         // The Get Index page is gone; its links were shared, so they open sign-in.
         path: "/setup",
         element: <Navigate to="/login" replace />,

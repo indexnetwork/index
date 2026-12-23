@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isSignedAction } from '../lib/app-link';
 import { isBotUserAgent } from '../lib/bot-agent';
 import { opportunityService } from '../services/opportunity.service';
+import { opportunityPageService } from '../services/opportunity-page.service';
 import { recordActivity } from '../services/dormancy.service';
 import { introducerService } from '../services/introducer.service';
 import { intentService } from '../services/intent.service';
@@ -19,6 +20,9 @@ import { parseClientEvent } from '../lib/opportunity/opportunity-event.policy';
 const logger = log.controller.from('opportunity');
 
 const uuidQuerySchema = z.string().uuid();
+
+const pageConsentSchema = z.object({ agree: z.boolean() }).strict();
+const pageHiddenSchema = z.object({ section: z.string().min(1).max(20), hidden: z.boolean() }).strict();
 
 const openIntentOpportunitySchema = z.object({
   networkId: z.string().uuid(),
@@ -179,6 +183,55 @@ export class OpportunityController {
       }
     }
     return Response.json({ values: [...values], ...(userId ? { userId } : {}) });
+  }
+
+  /**
+   * GET /opportunities/page/share/:code — the shared copy of an opportunity
+   * page. Public: the code is the credential, and it reads only while both
+   * people agree to share. Declared before GET /:id.
+   */
+  @Get('/page/share/:code')
+  async getSharedPage(_req: Request, _user: unknown, params?: RouteParams) {
+    const page = await opportunityPageService.getShared(params?.code ?? '');
+    if (!page) return Response.json({ error: 'This page is not shared' }, { status: 404 });
+    return Response.json(page);
+  }
+
+  /** GET /opportunities/:id/page — the opportunity page for one of its two people, written first if needed. */
+  @Get('/:id/page')
+  @UseGuards(AuthGuard)
+  async getPage(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await opportunityPageService.getForViewer(resolved.id, user.id);
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /** POST /opportunities/:id/page/consent — `{ agree }`: agree to share the page, or take it down. */
+  @Post('/:id/page/consent')
+  @UseGuards(AuthGuard)
+  async setPageConsent(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const body = pageConsentSchema.safeParse(await req.json().catch(() => null));
+    if (!body.success) return Response.json({ error: 'Expected { agree: boolean }' }, { status: 400 });
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await opportunityPageService.setConsent(resolved.id, user.id, body.data.agree);
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
+  }
+
+  /** POST /opportunities/:id/page/hidden — `{ section, hidden }`: keep a section off the shared page, or put back one you hid. */
+  @Post('/:id/page/hidden')
+  @UseGuards(AuthGuard)
+  async setPageSectionHidden(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const body = pageHiddenSchema.safeParse(await req.json().catch(() => null));
+    if (!body.success) return Response.json({ error: 'Expected { section: string, hidden: boolean }' }, { status: 400 });
+    const resolved = await opportunityService.resolveId(params?.id ?? '', user.id);
+    if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
+    const result = await opportunityPageService.setHidden(resolved.id, user.id, body.data.section, body.data.hidden);
+    if ('error' in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(result);
   }
 
   /**

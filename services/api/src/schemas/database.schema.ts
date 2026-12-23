@@ -580,6 +580,46 @@ export const opportunityEvents = pgTable('opportunity_events', {
   oneReport: uniqueIndex('opportunity_events_one_report').on(table.opportunityId, table.actorUserId).where(sql`${table.type} = 'report'`),
 }));
 
+/** What an opportunity page says, as the agents wrote it. Parties are in `parties` order: a, then b. */
+export interface OpportunityPageContent {
+  title: string;
+  dek: string;
+  /** The two people the page is about, a then b. */
+  parties: [string, string];
+  /** What each side brings, by user id. */
+  sides: Record<string, string>;
+  /** Kind-specific sections; `key` is stable within the page. */
+  sections: Array<{ key: string; heading: string; text: string; facts: Array<{ label: string; value: string }> }>;
+  stillOpen: Array<{ label: string; text: string }>;
+  /** A private read for each person, by user id. Never shared. */
+  reads: Record<string, string>;
+}
+
+/**
+ * The page the agents write for one opportunity. Each person sees it with
+ * their own private read. Once every party has agreed in `consents`, the
+ * shareable sections not in `hidden` can be read by anyone with `shareCode`.
+ * Withdrawing either agreement takes the shared page down.
+ */
+export const opportunityPages = pgTable('opportunity_pages', {
+  opportunityId: text('opportunity_id').primaryKey().references(() => opportunities.id, { onDelete: 'cascade' }),
+  content: jsonb('content').$type<OpportunityPageContent>().notNull(),
+  /** What the content was written from; a different key means it is out of date. */
+  sourceKey: text('source_key').notNull(),
+  shareCode: text('share_code').notNull(),
+  /** When each party agreed to share, by user id. */
+  consents: jsonb('consents').$type<Record<string, string>>().notNull().default({}),
+  /** Sections kept off the shared page: section key to the user id who hid it. */
+  hidden: jsonb('hidden').$type<Record<string, string>>().notNull().default({}),
+  generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  shareCodeIdx: uniqueIndex('opportunity_pages_share_code_idx').on(table.shareCode),
+}));
+
+export type OpportunityPage = typeof opportunityPages.$inferSelect;
+
 /**
  * The negotiation between the two seats of one opportunity. Index is the
  * server: both seats read this record and take turns against it, and Index

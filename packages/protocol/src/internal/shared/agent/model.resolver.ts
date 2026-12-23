@@ -12,6 +12,7 @@ export const CANONICAL_AGENT_MODEL_DEFAULTS = Object.freeze({
   intentClarifier: "google/gemini-3.7-flash",
   profileGenerator: "google/gemini-3.7-flash",
   opportunityPresenter: "google/gemini-3.7-flash",
+  opportunityPageWriter: "google/gemini-3.7-flash",
   negotiator: "google/gemini-3.7-flash",
   negotiationReflector: "google/gemini-3.7-flash",
   homeCategorizer: "google/gemini-3.7-flash",
