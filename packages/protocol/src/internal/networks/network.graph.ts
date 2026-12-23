@@ -1,4 +1,4 @@
-import { StateGraph, START, END } from "@langchain/langgraph";
+import { applyUpdate, outputOf, startState, type GraphRunner, type StateOf } from "../shared/agent/graph.state.js";
 
 import type { NetworkGraphDatabase } from "../../platform/database.js";
 import { protocolLogger } from "../shared/observability/protocol.logger.js";
@@ -36,7 +36,7 @@ const logger = protocolLogger("NetworkGraphFactory");
  */
 
 /** The graph's channel state, as every node sees it. */
-export type NetworkState = typeof NetworkGraphState.State;
+export type NetworkState = StateOf<typeof NetworkGraphState>;
 
 /** Everything the network nodes reach for. */
 export interface NetworkGraphDeps {
@@ -51,27 +51,19 @@ export class NetworkGraphFactory {
     this.deps = { database };
   }
 
-  public createGraph() {
+  public createGraph(): GraphRunner<typeof NetworkGraphState> {
     const deps = this.deps;
-    // --- GRAPH ASSEMBLY ---
-
-    const workflow = new StateGraph(NetworkGraphState)
-      .addNode("read", (state: NetworkState) => readNode(state, deps))
-      .addNode("create", (state: NetworkState) => createNode(state, deps))
-      .addNode("update", (state: NetworkState) => updateNode(state, deps))
-      .addNode("delete_idx", (state: NetworkState) => deleteNode(state, deps))
-      .addConditionalEdges(START, routeByMode, {
-        read: "read",
-        create: "create",
-        update: "update",
-        delete_idx: "delete_idx",
-      })
-      .addEdge("read", END)
-      .addEdge("create", END)
-      .addEdge("update", END)
-      .addEdge("delete_idx", END);
-
-    return workflow.compile();
+    const fields = NetworkGraphState;
+    // One node per call, picked by operation mode, then the end.
+    return {
+      invoke: async (input) => {
+        const state = applyUpdate(fields, startState(fields), input);
+        const route = routeByMode(state);
+        const node = NODES[route];
+        if (!node) throw new Error(`No node for route ${route}.`);
+        return outputOf(applyUpdate(fields, state, await node({ ...state }, deps)));
+      },
+    };
   }
 }
 
@@ -321,3 +313,11 @@ export function routeByMode(state: NetworkState): string {
     default: return 'read';
   }
 }
+
+/** The node behind each route. */
+const NODES: Record<string, (state: NetworkState, deps: NetworkGraphDeps) => Promise<object | null | undefined>> = {
+  read: readNode,
+  create: createNode,
+  update: updateNode,
+  delete_idx: deleteNode,
+};

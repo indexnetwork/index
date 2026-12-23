@@ -1,8 +1,7 @@
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import { protocolLogger } from "../shared/observability/protocol.logger.js";
 import { Timed } from "../shared/observability/performance.js";
-import { createStructuredModel } from "../shared/agent/model.config.js";
+import { createStructuredModel, type ChatMessage } from "../shared/agent/model.config.js";
 import { invokeWithAbortSignal } from "../shared/agent/model-signal.js";
 
 const logger = protocolLogger("SemanticVerifier");
@@ -256,9 +255,9 @@ export class SemanticVerifier {
       Verify the Felicity Conditions and Semantic Metrics for this utterance.
     `;
 
-    const messages = [
-      new SystemMessage(systemPrompt),
-      new HumanMessage(prompt)
+    const messages: ChatMessage[] = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: prompt }
     ];
 
     try {

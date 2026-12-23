@@ -1,4 +1,4 @@
-import { Annotation } from "@langchain/langgraph";
+import { field } from "../shared/agent/graph.state.js";
 
 /**
  * Network Membership Graph State.
@@ -16,17 +16,17 @@ import { Annotation } from "@langchain/langgraph";
  * Flow:
  * START → routerNode → {addMemberNode | listMembersNode | removeMemberNode} → END
  */
-export const NetworkMembershipGraphState = Annotation.Root({
+export const NetworkMembershipGraphState = {
   // --- Core Inputs (from the caller) ---
 
   /** User performing the action (the actor). Always required. */
-  userId: Annotation<string>,
+  userId: field<string>(),
 
   /** Target network. Required for all operations. */
-  networkId: Annotation<string>,
+  networkId: field<string>(),
 
   /** Operation mode. */
-  operationMode: Annotation<'create' | 'read' | 'delete'>({
+  operationMode: field<'create' | 'read' | 'delete'>({
     reducer: (curr, next) => next ?? curr,
     default: () => 'read' as const,
   }),
@@ -34,7 +34,7 @@ export const NetworkMembershipGraphState = Annotation.Root({
   // --- Mode-Specific Inputs ---
 
   /** For create/delete: the user being added/removed. */
-  targetUserId: Annotation<string | undefined>({
+  targetUserId: field<string | undefined>({
     reducer: (_, next) => next,
     default: () => undefined,
   }),
@@ -42,7 +42,7 @@ export const NetworkMembershipGraphState = Annotation.Root({
   // --- Outputs ---
 
   /** Output for read mode: list of members. */
-  readResult: Annotation<{
+  readResult: field<{
     networkId: string;
     count: number;
     members: Array<{
@@ -59,7 +59,7 @@ export const NetworkMembershipGraphState = Annotation.Root({
   }),
 
   /** Output for create/delete modes. */
-  mutationResult: Annotation<{
+  mutationResult: field<{
     success: boolean;
     message?: string;
     error?: string;
@@ -69,8 +69,8 @@ export const NetworkMembershipGraphState = Annotation.Root({
   }),
 
   /** Error message if graph could not complete. */
-  error: Annotation<string | null>({
+  error: field<string | null>({
     reducer: (_, next) => next,
     default: () => null,
   }),
-});
+};

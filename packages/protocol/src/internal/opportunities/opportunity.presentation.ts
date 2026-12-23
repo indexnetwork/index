@@ -10,11 +10,9 @@
  *   2. OpportunityPresenter (LLM card and chat copy)
  */
 
-import type { Runnable } from "@langchain/core/runnables";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import { Timed } from "../shared/observability/performance.js";
-import { createStructuredModel } from "../shared/agent/model.config.js";
+import { createStructuredModel, type ChatMessage, type StructuredModel } from "../shared/agent/model.config.js";
 import type { Opportunity, PriorOpportunity } from "../../platform/database.js";
 import type { CompositeDatabase } from "../../platform/database.js";
 import type { NegotiationContext } from "./negotiation-context.loader.js";
@@ -379,9 +377,9 @@ Rules:
 // ──────────────────────────────────────────────────────────────
 
 export class OpportunityPresenter {
-  private model: Runnable;
-  private homeCardModel: Runnable;
-  private chatContextModel: Runnable;
+  private model: StructuredModel<unknown>;
+  private homeCardModel: StructuredModel<unknown>;
+  private chatContextModel: StructuredModel<unknown>;
 
   constructor() {
     this.model = createStructuredModel("opportunityPresenter", responseFormat, {
@@ -396,8 +394,8 @@ export class OpportunityPresenter {
   }
 
   private async invokeWithTimeout(
-    targetModel: Runnable,
-    messages: (SystemMessage | HumanMessage)[],
+    targetModel: StructuredModel<unknown>,
+    messages: ChatMessage[],
     signal?: AbortSignal,
   ): Promise<unknown> {
     const timeoutReason = `LLM invoke timed out after ${LLM_TIMEOUT_MS}ms`;
@@ -454,9 +452,9 @@ ${buildIntroducerPromptBlock(input.introducer)}
 Produce headline, personalizedSummary (2-3 sentences in "you" language), suggestedAction, and greeting.
 `;
 
-    const messages = [
-      new SystemMessage(systemPrompt),
-      new HumanMessage(humanContent),
+    const messages: ChatMessage[] = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: humanContent },
     ];
     const result = await this.invokeWithTimeout(this.model, messages, options.signal);
     return responseFormat.parse(result).presentation;
@@ -487,9 +485,9 @@ Status: ${input.opportunityStatus ?? "accepted"}
 ${buildIntroducerPromptBlock(input.introducer)}
 Produce headline, viewerSide and otherSide.
 `;
-    const messages = [
-      new SystemMessage(chatContextSystemPrompt),
-      new HumanMessage(humanContent),
+    const messages: ChatMessage[] = [
+      { role: "system", content: chatContextSystemPrompt },
+      { role: "user", content: humanContent },
     ];
     const result = await this.invokeWithTimeout(this.chatContextModel, messages);
     return chatContextResponseFormat.parse(result).presentation;
@@ -554,9 +552,9 @@ ${buildIntroducerPromptBlock(input.introducer)}
 Produce headline, personalizedSummary, suggestedAction, narratorRemark, greeting, and mutualIntentsLabel.
 `;
 
-    const messages = [
-      new SystemMessage(homeCardSystemPrompt),
-      new HumanMessage(humanContent),
+    const messages: ChatMessage[] = [
+      { role: "system", content: homeCardSystemPrompt },
+      { role: "user", content: humanContent },
     ];
     const result = await this.invokeWithTimeout(this.homeCardModel, messages);
     return homeCardResponseFormat.parse(result).presentation;

@@ -1,4 +1,4 @@
-import { StateGraph, START, END } from "@langchain/langgraph";
+import { applyUpdate, outputOf, startState, type GraphRunner, type StateOf } from "../shared/agent/graph.state.js";
 
 import type { NetworkMembershipGraphDatabase } from "../../platform/database.js";
 import { protocolLogger } from "../shared/observability/protocol.logger.js";
@@ -37,7 +37,7 @@ const logger = protocolLogger("NetworkMembershipGraphFactory");
  */
 
 /** The graph's channel state, as every node sees it. */
-export type NetworkMembershipState = typeof NetworkMembershipGraphState.State;
+export type NetworkMembershipState = StateOf<typeof NetworkMembershipGraphState>;
 
 /** Everything the membership nodes reach for. */
 export interface NetworkMembershipGraphDeps {
@@ -52,24 +52,19 @@ export class NetworkMembershipGraphFactory {
     this.deps = { database };
   }
 
-  public createGraph() {
+  public createGraph(): GraphRunner<typeof NetworkMembershipGraphState> {
     const deps = this.deps;
-    // --- GRAPH ASSEMBLY ---
-
-    const workflow = new StateGraph(NetworkMembershipGraphState)
-      .addNode("add_member", (state: NetworkMembershipState) => addMemberNode(state, deps))
-      .addNode("list_members", (state: NetworkMembershipState) => listMembersNode(state, deps))
-      .addNode("remove_member", (state: NetworkMembershipState) => removeMemberNode(state, deps))
-      .addConditionalEdges(START, routeByMode, {
-        add_member: "add_member",
-        list_members: "list_members",
-        remove_member: "remove_member",
-      })
-      .addEdge("add_member", END)
-      .addEdge("list_members", END)
-      .addEdge("remove_member", END);
-
-    return workflow.compile();
+    const fields = NetworkMembershipGraphState;
+    // One node per call, picked by operation mode, then the end.
+    return {
+      invoke: async (input) => {
+        const state = applyUpdate(fields, startState(fields), input);
+        const route = routeByMode(state);
+        const node = NODES[route];
+        if (!node) throw new Error(`No node for route ${route}.`);
+        return outputOf(applyUpdate(fields, state, await node({ ...state }, deps)));
+      },
+    };
   }
 }
 
@@ -275,3 +270,9 @@ export function routeByMode(state: NetworkMembershipState): string {
   }
 }
 
+/** The node behind each route. */
+const NODES: Record<string, (state: NetworkMembershipState, deps: NetworkMembershipGraphDeps) => Promise<object | null | undefined>> = {
+  add_member: addMemberNode,
+  list_members: listMembersNode,
+  remove_member: removeMemberNode,
+};

@@ -6,7 +6,7 @@
  * dependency bag and wires the edges — nothing else.
  */
 
-import { StateGraph, START, END } from "@langchain/langgraph";
+import { applyUpdate, outputOf, startState, type GraphRunner } from "../../shared/agent/graph.state.js";
 import { ExplicitIntentInferrer } from "../intent.inferrer.js";
 import { SemanticVerifier } from "../intent.verifier.js";
 import { IntentPreparer } from "../intent.preparer.js";
@@ -45,54 +45,49 @@ export class IntentGraphFactory {
     };
   }
 
-  public createGraph() {
+  public createGraph(): GraphRunner<typeof IntentGraphState> {
     const deps = this.deps;
+    const fields = IntentGraphState;
 
-    return new StateGraph(IntentGraphState)
-      .addNode("prep", (state: IntentState) => prepNode(state, deps))
-      .addNode("prepareCreation", (state: IntentState) => preparationNode(state, deps))
-      .addNode("query", (state: IntentState) => queryNode(state, deps))
-      .addNode("inference", (state: IntentState) => inferenceNode(state, deps))
-      .addNode("verification", (state: IntentState) => verificationNode(state, deps))
-      .addNode("reconciler", (state: IntentState) => reconciliationNode(state))
-      .addNode("executor", (state: IntentState) => executorNode(state, deps))
+    // The graph routes on the shape of its input (see intent.graph.state.ts):
+    // - READ:      no content/target → prep → query → END (no LLM calls)
+    // - CREATE:    inputContent only → prep → preparation → executor → END
+    // - UPDATE:    inputContent + targetIntentIds → prep → inference → verification → reconciler → executor
+    // - ARCHIVE:   targetIntentIds + archive → prep → reconciler → executor → END (no LLM)
+    // - TRANSITION: targetIntentIds + status → prep → reconciler → executor → END (no LLM)
+    return {
+      invoke: async (input) => {
+        let state = applyUpdate(fields, startState(fields), input);
+        const run = async (node: (state: IntentState) => Promise<object | null | undefined> | object) => {
+          state = applyUpdate(fields, state, await node({ ...state }));
+        };
 
-      // The graph routes on the shape of its input (see intent.graph.state.ts):
-      // - READ:      no content/target → prep → query → END (no LLM calls)
-      // - CREATE:    inputContent only → prep → preparation → executor → END
-      // - UPDATE:    inputContent + targetIntentIds → prep → inference → verification → reconciler → executor
-      // - ARCHIVE:   targetIntentIds + archive → prep → reconciler → executor → END (no LLM)
-      // - TRANSITION: targetIntentIds + status → prep → reconciler → executor → END (no LLM)
-      .addEdge(START, "prep")
+        await run((current) => prepNode(current, deps));
 
-      // Create prepares once; update infers; read/archive/status need no models.
-      .addConditionalEdges("prep", afterPrepRoute, {
-        query: "query",
-        inference: "inference",
-        prepareCreation: "prepareCreation",
-        reconciler: "reconciler",
-        __end__: END,
-      })
-
-      // Query (read mode) always ends
-      .addEdge("query", END)
-      .addEdge("prepareCreation", "executor")
-
-      // After inference: decide if we need verification (skip if no intents)
-      .addConditionalEdges("inference", shouldRunVerification, {
-        verification: "verification",
-        reconciler: "reconciler",
-      })
-
-      // Verification always continues to reconciliation
-      .addEdge("verification", "reconciler")
-
-      // Reconciliation always goes to executor
-      .addEdge("reconciler", "executor")
-
-      // Executor is always the end
-      .addEdge("executor", END)
-      .compile();
+        // Create prepares once; update infers; read/archive/status need no models.
+        const route = afterPrepRoute(state);
+        if (route === 'query') {
+          // Query (read mode) always ends
+          await run((current) => queryNode(current, deps));
+        } else if (route === 'prepareCreation') {
+          await run((current) => preparationNode(current, deps));
+          await run((current) => executorNode(current, deps));
+        } else if (route === 'inference') {
+          await run((current) => inferenceNode(current, deps));
+          // After inference: decide if we need verification (skip if no intents)
+          if (shouldRunVerification(state) === 'verification') {
+            await run((current) => verificationNode(current, deps));
+          }
+          // Reconciliation always goes to executor, and the executor is always the end
+          await run((current) => reconciliationNode(current));
+          await run((current) => executorNode(current, deps));
+        } else if (route === 'reconciler') {
+          await run((current) => reconciliationNode(current));
+          await run((current) => executorNode(current, deps));
+        }
+        return outputOf(state);
+      },
+    };
   }
 }
 
