@@ -35,6 +35,10 @@ export interface DurableStoreOptions {
   url: string;
   /** Which deployment owns the schema; another one's state is dropped on open. */
   environment: string;
+  /** Default `pi_durable`, the hosted agents' schema. Another process keeps its own. */
+  schema?: string;
+  /** How long {@link DurableStore.start} waits for the schema's current owner. `Infinity` stands by until it lets go. */
+  lockWaitMs?: number;
   registry: Registry;
   /** A task that faulted, or code of ours that threw inside pi. */
   onReport: (error: unknown, detail: Record<string, unknown>) => void;
@@ -46,6 +50,8 @@ export interface DurableStoreOptions {
 export class DurableStore {
   private current?: Promise<Open>;
   private closing = false;
+  /** Whether this process has owned the schema yet; one standing by has nothing to release. */
+  private owned = false;
 
   constructor(private readonly options: DurableStoreOptions) {}
 
@@ -76,6 +82,7 @@ export class DurableStore {
   /** Stop scheduling, let running phases see their signal abort, and release the schema. */
   async close(): Promise<void> {
     this.closing = true;
+    if (!this.owned) return;
     const open = await this.current?.catch(() => undefined);
     if (!open) return;
     await open.harness.close(ctx).catch((error: unknown) => { logger.warn('Harness close failed', { error: describe(error) }); });
@@ -86,8 +93,16 @@ export class DurableStore {
     const pi = await openPiStorage({
       url: this.options.url,
       environment: this.options.environment,
+      ...(this.options.schema ? { schema: this.options.schema } : {}),
+      ...(this.options.lockWaitMs !== undefined ? { lockWaitMs: this.options.lockWaitMs } : {}),
       log: (line, meta) => { logger.info(line, meta); },
     });
+    // Closed while standing by: let go of what was just claimed.
+    if (this.closing) {
+      await pi.storage.close(ctx).catch(() => {});
+      throw new Error('Durable store closed');
+    }
+    this.owned = true;
     const harness = await Harness.open(pi.storage, {
       models: createModels(),
       registry: this.options.registry,

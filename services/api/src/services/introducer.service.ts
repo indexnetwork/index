@@ -617,9 +617,13 @@ export class IntroducerService {
    * researching contacts with new pairs beside the pass, and email contacts
    * a member said yes to. Every step is idempotent, so a missed or repeated
    * pass is harmless.
+   *
+   * @param since - Where the last pass stopped matching intents, as saved across restarts. Default: where this process stopped, first an hour back.
+   * @returns Where this pass stopped, for the next one.
    */
-  async sweep(): Promise<void> {
-    if (this.sweeping) return;
+  async sweep(since?: Date): Promise<Date> {
+    if (since) this.sweepCursor = since;
+    if (this.sweeping) return this.sweepCursor;
     this.sweeping = true;
     try {
       await this.embedContacts(500);
@@ -640,6 +644,7 @@ export class IntroducerService {
     } finally {
       this.sweeping = false;
     }
+    return this.sweepCursor;
   }
 
   // ─── research ──────────────────────────────────────────────────────────────

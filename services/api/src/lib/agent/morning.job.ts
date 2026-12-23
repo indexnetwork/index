@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import cron from 'node-cron';
 
 import type { Intent } from '@indexnetwork/agent';
 
@@ -21,6 +20,7 @@ import { PERSONAL_SCOPE } from '../personal-agent/personal-agent.instructions';
 import { isOpen, shownCards } from '../personal-agent/question-groups';
 
 import { describeFailure } from './failure-line';
+import type { Sweep } from './durable/sweeps';
 import { HostedIndex } from './hosted.index';
 import { createMorningBrief } from './morning';
 import { orgOf } from './morning-orgs';
@@ -236,16 +236,16 @@ async function acquireMorningLock(): Promise<(() => Promise<void>) | null> {
 }
 
 /**
- * Start the minute tick that wakes hosted owners in the hour after their
- * local 08:00. Each owner keeps one stable minute. A morning that has already
+ * The minute sweep that wakes hosted owners in the hour after their local
+ * 08:00. Each owner keeps one stable minute. A morning that has already
  * passed waits until the next day, and only one process claims the day.
  *
  * @param options - Where one intent's morning runs, given the owner's previous morning.
- * @returns A stop handle for shutdown.
+ * @returns A sweep for the hosted agents' durable store.
  */
-export function startMorningBrief(options: {
+export function morningSweep(options: {
   wake: (userId: string, intent: Intent, since: Date | null) => Promise<void>;
-}): { stop: () => void } {
+}): Sweep {
   const logger = log.agent.from('MorningBrief');
   const brief = createMorningBrief({
     listHostedOwners,
@@ -273,22 +273,13 @@ export function startMorningBrief(options: {
       }
     },
   });
-  const task = cron.schedule('* * * * *', () => {
-    void brief.tick().catch((error: unknown) => {
-      logger.error(describeFailure('Morning tick failed', error), {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-    void sendMorningEmails(logger).catch((error: unknown) => {
-      logger.error(describeFailure('Morning email pass failed', error), {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  });
-  logger.info('Morning brief scheduled (every minute, 08:00–09:00 local)');
   return {
-    stop() {
-      task.stop();
+    everyMs: 60_000,
+    // The tick returns once it has claimed; the mornings it started run on, and the emails go out beside them.
+    run: async () => {
+      const [tick, emails] = await Promise.allSettled([brief.tick(), sendMorningEmails(logger)]);
+      if (tick.status === 'rejected') logger.error(describeFailure('Morning tick failed', tick.reason), { error: String(tick.reason) });
+      if (emails.status === 'rejected') logger.error(describeFailure('Morning email pass failed', emails.reason), { error: String(emails.reason) });
     },
   };
 }

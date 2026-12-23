@@ -379,7 +379,7 @@ export const log = {
   /**
    * Pre-bound loggers. Source label conventions per layer:
    * controllers = lowercase feature ('chat'); services = PascalCase class name ('IntentService');
-   * crons = PascalCase class name ('OpportunityExpirationCron'); adapters = '<name>.adapter'; guards = '<name>.guard';
+   * crons = PascalCase name ('ApiSweeps'); adapters = '<name>.adapter'; guards = '<name>.guard';
    * lib = module name without lib/ prefix or extension ('email/transport.helper');
    * protocol components = PascalCase with optional ':SubScope' ('OpportunityGraph:Prep').
    */
