@@ -23,8 +23,11 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || name;
  * shows it: the name, the whole intent under it, then those people, each
  * with "introduce" and "skip". One line is open at a time. With nobody to help it renders nothing, unless you have
  * no contacts on Index yet: then it is the starter that connects them.
+ *
+ * With `forMember`, it is one person's profile instead: their line as on Home,
+ * under the profile's own heading.
  */
-export default function PeopleYouCanHelp({ rows, setRows, service, status }: HelpState) {
+export default function PeopleYouCanHelp({ rows, setRows, service, status, forMember }: HelpState & { forMember?: string }) {
   const later = useUndo();
   const navigate = useNavigate();
   const { error: showError, info: showInfo } = useNotifications();
@@ -64,7 +67,7 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
 
   if (!rows) return null;
   // Nobody to help and no contacts yet: offer the way in instead of nothing.
-  if (rows.length === 0) return status && status.contacts.total === 0 ? <IntroduceStarter service={service} status={status} /> : null;
+  if (rows.length === 0) return !forMember && status && status.contacts.total === 0 ? <IntroduceStarter service={service} status={status} /> : null;
 
   const introduce = async (row: HelpRow, candidate: HelpCandidate, text: string) => {
     const context = text.trim();
@@ -85,7 +88,7 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
   // "Someone else in mind": your own pick joins the row at once, with an empty intro to write.
   const suggest = async (row: HelpRow, contact: PickablePerson) => {
     await service.suggest(row.intentId, contact.id);
-    setRows(await service.help());
+    setRows(forMember ? await service.helpFor(forMember) : await service.help());
   };
 
   // "Someone else in mind", already on Index: no pair to keep, the intro goes out with your note.
@@ -160,8 +163,8 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status }: Hel
 
   return (
     <>
-      <ListHead id="help" fold={rows.length > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>
-      {rows.slice(0, SHOWN).map((row) => {
+      {!forMember && <ListHead id="help" fold={rows.length > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>}
+      {(forMember ? rows : rows.slice(0, SHOWN)).map((row) => {
         const open = row.intentId === openId;
         return (
           <div key={row.intentId} className={`sv-hp${open ? " on roomy" : ""}`}>

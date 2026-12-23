@@ -38,16 +38,30 @@ const statusWith = (total: number, connected = false): NonNullable<HelpState["st
   contacts: { total, onIndex: 0, lastImportAt: null },
 });
 
-function SectionBody({ service = {}, rows = ROWS, status = statusWith(40, true) }: { service?: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"] }) {
+function SectionBody({ service = {}, rows = ROWS, status = statusWith(40, true), forMember }: { service?: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"]; forMember?: string }) {
   const [state, setState] = useState<HelpRow[] | null>(rows);
-  return <PeopleYouCanHelp rows={state} setRows={setState} service={service as HelpState["service"]} status={status} />;
+  return <PeopleYouCanHelp rows={state} setRows={setState} service={service as HelpState["service"]} status={status} forMember={forMember} />;
 }
 
-function Section(props: { service: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"] }) {
+function Section(props: { service: Partial<HelpState["service"]>; rows?: HelpRow[]; status?: HelpState["status"]; forMember?: string }) {
   return <MemoryRouter><SectionBody {...props} /></MemoryRouter>;
 }
 
 describe("you can help", () => {
+  it("on a profile, shows the rows it is given as Home does, without a heading, a fold or the starter", () => {
+    const theirs = ["a", "b", "c", "d"].map((id) => ({ ...row(id, "Sam Example", ["Maya Chen"]), intentText: `intent ${id}`, member: { userId: "u-sam", name: "Sam Example", avatar: null } }));
+    const { container, unmount } = render(<Section service={{}} rows={theirs} forMember="u-sam" />);
+    expect(screen.getAllByRole("button", { expanded: false })).toHaveLength(4);
+    expect(container.textContent).not.toContain("you can help");
+    expect(screen.getAllByText("Sam Example")).toHaveLength(4);
+    fireEvent.click(screen.getByText("intent d"));
+    expect(screen.getByText("Maya Chen")).toBeTruthy();
+    expect(screen.getByLabelText("skip Sam Example")).toBeTruthy();
+    unmount();
+    const empty = render(<Section service={{}} rows={[]} status={statusWith(0)} forMember="u-sam" />);
+    expect(empty.container.textContent).toBe("");
+  });
+
   it("shows nothing when there is nobody to help", () => {
     const { container } = render(<Section service={{}} rows={[]} />);
     expect(container.textContent).toBe("");

@@ -164,10 +164,17 @@ export class IntroducerController {
   /**
    * GET /introducer/help — people you can help, for Home: one row per intent
    * a warm introduction would help, each with the contacts of yours who fit it.
+   * With `?member=<userId>`, for that person's profile: their row alone.
    */
   @Get('/help')
   @UseGuards(AuthGuard)
-  async help(_req: Request, user: AuthenticatedUser) {
+  async help(req: Request, user: AuthenticatedUser) {
+    const member = new URL(req.url).searchParams.get('member');
+    if (member !== null) {
+      const id = INTENT_ID.safeParse(member);
+      if (!id.success) return Response.json({ error: 'Invalid query' }, { status: 400 });
+      return Response.json({ people: await introducerService.helpFor(user.id, id.data) });
+    }
     return Response.json({ people: await introducerService.help(user.id) });
   }
 

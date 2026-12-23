@@ -1,5 +1,6 @@
 import { actionLink, appLink, morningOffLink } from '../../app-link';
 import { escapeHtml, sanitizeUrlForHref } from '../../escapeHtml';
+import { knownLine } from '../../personal-agent/morning';
 
 export interface MorningBriefParams {
   viewerId: string;
@@ -16,6 +17,11 @@ export interface MorningBriefParams {
   connected?: { userId: string; name: string; context: string | null; hasChat: boolean; noReply: boolean; mutual: boolean }[];
   /** Question groups not emailed before, each linked to Home with /q/<id>. */
   questions: { text: string; url: string }[];
+  /**
+   * People the owner can help by introducing one of their contacts, best
+   * first. Listed last; never sent for on their own.
+   */
+  help?: { userId: string; name: string; intent: string; contacts: string[] }[];
   appUrl: string;
   /** True when a reply to this email reaches the personal agent. */
   replyable?: boolean;
@@ -29,6 +35,8 @@ export interface MorningBriefEmail {
 }
 
 export const MAX_WAITING = 3;
+/** As many as Home shows under "you can help". */
+export const MAX_HELP = 3;
 const MAX_QUESTIONS = 3;
 
 /** Names who is waiting: "A (Org) wants…", "A and B want…", "A, B, C and others want…". Falls back to a count if a name is missing. */
@@ -45,9 +53,9 @@ const clip = (value: string, length: number) => (value.length > length ? `${valu
 
 /**
  * The daily brief, from the owner's personal agent: its opening, then code
- * lists who is waiting and what to answer. Sent only when someone new is
- * waiting on the owner, or a question group is in it. Each person
- * appears once. Accept and pass are signed links that act without signing in.
+ * lists who is waiting, what to answer and who they can help. Sent only when
+ * someone new is waiting on the owner, or a question group is in it. Each
+ * person appears once. Accept and pass are signed links that act without signing in.
  *
  * @returns Null when there is nothing to send.
  */
@@ -71,6 +79,14 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
     status: `${person.mutual ? "You're already connected." : 'You already said yes to them.'}${person.noReply ? ' Their last message has no reply yet.' : ''}`,
   }));
   const questions = p.questions.slice(0, MAX_QUESTIONS);
+  const help = (p.help ?? []).slice(0, MAX_HELP).map((person) => ({
+    name: person.name,
+    intent: person.intent ? clip(person.intent, 90) : null,
+    profile: appLink('u', person.userId),
+    known: knownLine(person.contacts),
+  }));
+  const helpHead = help.length === 1 ? 'One person you can help:' : `${help.length} people you can help:`;
+  const introduceUrl = `${p.appUrl.replace(/\/+$/, '')}/introduce`;
 
   const shown = Math.min(everyone.length, MAX_WAITING);
   const subject = shown
@@ -95,6 +111,9 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
   ${more ? `<p>${small(p.appUrl, 'and more')}</p>` : ''}
   ${connected.length ? `<p>From someone you already said yes to:</p>
   ${connected.map((person) => `<p style="margin: 0 0 14px;"><b>${escapeHtml(person.name)}</b>${person.context ? `<span style="color: #666;">: ${escapeHtml(person.context)}</span>` : ''}<br /><span style="color: #666; font-size: 12px;">${escapeHtml(person.status)}</span> ${act(person.url, escapeHtml(person.label))}</p>`).join('\n  ')}` : ''}
+  ${help.length ? `<p>${helpHead}</p>
+  ${help.map((person) => `<p style="margin: 0 0 14px;"><a href="${href(person.profile)}" style="color: #111; font-weight: bold; text-decoration: none;">${escapeHtml(person.name)}</a>${person.intent ? `<span style="color: #666;">: ${escapeHtml(person.intent)}</span>` : ''}${person.known ? `<br /><span style="color: #666; font-size: 12px;">${escapeHtml(person.known)}</span>` : ''}</p>`).join('\n  ')}
+  <p>${act(introduceUrl, 'introduce them →')}</p>` : ''}
   <p>${p.replyable ? 'Reply to this email to answer me. ' : ''}I'll keep going in the background.<br />Your agent</p>
   <p style="color: #999; font-size: 11px; margin-top: 28px;">I only write when I need you. <a href="${href(offUrl)}" style="color: #999;">Turn off the daily brief</a></p>
 </div>`;
@@ -106,6 +125,7 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
     ...waiting.flatMap((person) => ['', `${person.name}${person.context ? `: ${person.context}` : ''}`, `Accept: ${person.accept}`, `Pass: ${person.pass}`]),
     ...(more ? ['', `and more: ${p.appUrl}`] : []),
     ...(connected.length ? ['', 'From someone you already said yes to:',...connected.flatMap((person) => ['', `${person.name}${person.context ? `: ${person.context}` : ''}`, person.status, `${person.label}: ${person.url}`])] : []),
+    ...(help.length ? ['', helpHead, ...help.flatMap((person) => ['', `${person.name}${person.intent ? `: ${person.intent}` : ''}`, ...(person.known ? [person.known] : [])]), '', `Introduce them: ${introduceUrl}`] : []),
     '',
     `${p.replyable ? 'Reply to this email to answer me. ' : ''}I'll keep going in the background.`,
     'Your agent',

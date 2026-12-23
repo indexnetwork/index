@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from "react";
 import { Maximize2 } from "lucide-react";
 import { Link } from "react-router";
 
@@ -7,6 +7,10 @@ import NegotiationConversation from "@/components/NegotiationConversation";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { useNetworks, useOpportunities } from "@/contexts/APIContext";
 import { useProfile } from "@/components/intents-home/useProfile";
+import PeopleYouCanHelp from "@/components/intents-home/PeopleYouCanHelp";
+import { useAuthContext } from "@/contexts/AuthContext";
+import { useAuthenticatedAPI } from "@/lib/api";
+import { createIntroducerService, type HelpRow } from "@/services/introducer";
 import { useConversation } from "@/contexts/ConversationContext";
 import { OPPORTUNITY_PAGE } from "@/lib/features";
 import { CLOSED_STATUSES, LIVE_STATUSES, PAIR_STATUSES, statusOf } from "@/components/intents-home/opportunityStatus";
@@ -155,13 +159,48 @@ export function IntroducedBy({ introducer, note = true }: { introducer: Introduc
 }
 
 /**
- * The summary: bio, elsewhere, networks you share, then every opportunity
+ * "you can help", on a person's summary: their line from Home, the intent of
+ * theirs someone you know fits best, opening into those contacts with
+ * "introduce" and "skip". Renders nothing until it loads, when there is nothing, or when it
+ * couldn't load: the summary works without it.
+ */
+function PersonHelp({ userId }: { userId: string }) {
+  const api = useAuthenticatedAPI();
+  const service = useMemo(() => createIntroducerService(api), [api]);
+  const [help, setHelp] = useState<{ id: string; rows: HelpRow[] } | null>(null);
+  useEffect(() => {
+    let active = true;
+    service.helpFor(userId).then((rows) => { if (active) setHelp({ id: userId, rows }); }).catch(() => {});
+    return () => { active = false; };
+  }, [userId, service]);
+  const rows = help && help.id === userId ? help.rows : null;
+  const setRows = useCallback((next: SetStateAction<HelpRow[] | null>) => {
+    setHelp((current) => {
+      const before = current && current.id === userId ? current.rows : null;
+      const value = typeof next === "function" ? next(before) : next;
+      return value ? { id: userId, rows: value } : null;
+    });
+  }, [userId]);
+  if (!rows?.length) return null;
+  return (
+    <>
+      <h4 className="sv-h4">you can help</h4>
+      <div className="sv-hp-person">
+        <PeopleYouCanHelp rows={rows} setRows={setRows} service={service} status={null} forMember={userId} />
+      </div>
+    </>
+  );
+}
+
+/**
+ * The summary: bio, elsewhere, networks you share, what you can help them
+ * with, then every opportunity
  * between you two as a row: status and date, headline, who introduced you.
  * Every row starts closed; opening one adds their note, why your agent found
  * them and the agents' turns. With the opportunity page switched on, an
  * expand icon opens the whole opportunity on its own page.
  */
-export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, fresh, introducer, onAwaiting }: {
+export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, fresh, introducer, onAwaiting, help = true }: {
   userId?: string;
   /** Not on Index yet: their opportunities and socials show, a bio and networks don't. */
   notOnIndex?: boolean;
@@ -179,8 +218,11 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
   introducer?: Introducer;
   /** Told which opportunities with this person are waiting on you, once they load and whenever that changes. */
   onAwaiting?: (items: RadarCardItem[], userId: string) => void;
+  /** Off where the page around it is already for introducing them. */
+  help?: boolean;
 }) {
   const profileId = notOnIndex ? undefined : userId;
+  const viewerId = useAuthContext().user?.id;
   // Ghosts have no bio or networks of their own, but their socials still show.
   const profile = useProfile(userId);
   const networksApi = useNetworks();
@@ -330,6 +372,8 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
           </div>
         </>
       )}
+
+      {help && profileId && viewerId && viewerId !== profileId && <PersonHelp key={profileId} userId={profileId} />}
 
       <h4 className="sv-h4">opportunities</h4>
       {!userId && introducer && <IntroducedBy introducer={introducer} />}
