@@ -45,8 +45,6 @@ next-env.d.ts
 # drizzle/meta must be tracked so _journal.json and snapshots stay in sync with drizzle/*.sql
 uploads/*
 dist/
-# LangGraph API
-.langgraph_api
 
 email-debug.md
 

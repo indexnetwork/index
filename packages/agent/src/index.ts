@@ -21,7 +21,7 @@ export { unansweredPrincipalMessage } from "./wake.ts";
 export { uuidFromKey } from "./ids.ts";
 export type { NegotiateHook, Runtime } from "./host.ts";
 
-export { answerWith, createModel, emitModelCall, onModelCall, streamFor, toPiModel } from "./model.ts";
+export { answerWith, createModel, emitModelCall, logCall, onModelCall, streamFor, toPiModel } from "./model.ts";
 // The agent budget: pace a monthly budget and judge each accept against it.
 export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, memoryQueue, QUEUE_MORNINGS } from "./budget/gate.ts";
 export type { BudgetGateOptions, BudgetPlanner, QueuedTurn, QueueStore } from "./budget/gate.ts";

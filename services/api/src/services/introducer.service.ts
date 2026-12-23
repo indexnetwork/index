@@ -1,6 +1,5 @@
-import { createModel, type Model } from '../lib/ai/model';
+import { answer, createModel, type Model } from '../lib/ai/model';
 import { decideNegotiationOpening, identityPairKeyOf } from '@indexnetwork/protocol';
-import { generateText, jsonSchema, Output } from 'ai';
 
 import { auth } from '../lib/betterauth/auth.instance';
 import { executeSendEmail } from '../lib/email/transport.helper';
@@ -94,7 +93,7 @@ interface ScreenResult {
   pairs: { i: number; member: string; contact: string; intro: string }[];
 }
 
-const screenSchema = jsonSchema<ScreenResult>({
+const screenSchema = {
   type: 'object',
   properties: {
     pairs: {
@@ -114,7 +113,7 @@ const screenSchema = jsonSchema<ScreenResult>({
   },
   required: ['pairs'],
   additionalProperties: false,
-});
+};
 
 export type ImportOutcome =
   | { kind: 'ok'; total: number; onIndex: number }
@@ -575,9 +574,8 @@ export class IntroducerService {
   private async screen(batch: MatchCandidate[]) {
     const list = batch.map((c, i) =>
       `${i}. ${firstName(c.member.name)} wants: ${clip(c.member.intentText, 300)}\n   Contact: ${cardText(c.contact)}`).join('\n');
-    const { output } = await generateText({
-      model: introModel(),
-      output: Output.object({ schema: screenSchema }),
+    const output = await answer<ScreenResult | undefined>(introModel(), {
+      schema: screenSchema,
       prompt: [
         'Someone is deciding which people from their address book to introduce to members of their network.',
         'Each numbered item is a member and what they want, then one of the introducer\'s contacts as their address book has them: name, role, company, email domain.',

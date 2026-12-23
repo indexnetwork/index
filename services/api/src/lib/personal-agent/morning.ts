@@ -1,5 +1,4 @@
-import type { Model } from '../ai/model';
-import { generateText } from 'ai';
+import { writeText, type Model } from '../ai/model';
 
 import { PERSONAL_INSTRUCTIONS } from './personal-agent.instructions';
 
@@ -85,8 +84,7 @@ export async function writeOpening(input: OpeningInput, model: Model, timeoutMs 
   const reports = input.reports.length
     ? input.reports.map((report) => `${report.intent}: ${report.text}`).join('\n')
     : 'No intent agent reported anything.';
-  const result = await generateText({
-    model,
+  const text = await writeText(model, {
     instructions: `${PERSONAL_INSTRUCTIONS}\n\n${MORNING_TASK}`,
     prompt: [
       `You are writing to ${input.name}.`,
@@ -97,12 +95,12 @@ export async function writeOpening(input: OpeningInput, model: Model, timeoutMs 
       'What the intent agents reported:',
       reports,
     ].join('\n'),
-    maxOutputTokens: 300,
+    maxTokens: 300,
     maxRetries: 1,
     // Mornings go out one owner after another: a hung call must not hold the rest.
-    abortSignal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  return result.text.trim() || null;
+  return text.trim() || null;
 }
 
 /** @returns "You know A.", "You know A and B.", "You know A and 2 others.", or "" with nobody. */
