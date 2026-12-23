@@ -56,33 +56,33 @@ function take(call: ModelCall): void {
   });
 }
 
-/** Write what is waiting, a batch at a time. */
+/** Write what is waiting, a batch at a time. One flush runs at once; a call during it shares it. */
 export function flushModelCalls(): Promise<void> {
-  flushing ??= (async () => {
-    try {
-      while (pending.length) {
-        const rows = pending.splice(0, BATCH);
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            db.insert(llmCalls).values(rows),
-            new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error(`no answer in ${WRITE_TIMEOUT_MS / 1000}s`)), WRITE_TIMEOUT_MS); }),
-          ]);
-          if (!stored) {
-            stored = true;
-            logger.info('First model calls stored', { rows: rows.length });
-          }
-        } catch (error) {
-          logger.warn('Storing model calls failed', { rows: rows.length, error: error instanceof Error ? error.message : String(error) });
-        } finally {
-          clearTimeout(timeout);
-        }
-      }
-    } finally {
-      flushing = undefined;
-    }
-  })();
+  // Cleared in `.finally`, which runs after this assignment even when there is nothing to write:
+  // clearing it inside the writer ran first then, and left a settled flush in place for good.
+  flushing ??= writeWaiting().finally(() => { flushing = undefined; });
   return flushing;
+}
+
+async function writeWaiting(): Promise<void> {
+  while (pending.length) {
+    const rows = pending.splice(0, BATCH);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        db.insert(llmCalls).values(rows),
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error(`no answer in ${WRITE_TIMEOUT_MS / 1000}s`)), WRITE_TIMEOUT_MS); }),
+      ]);
+      if (!stored) {
+        stored = true;
+        logger.info('First model calls stored', { rows: rows.length });
+      }
+    } catch (error) {
+      logger.warn('Storing model calls failed', { rows: rows.length, error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 }
 
 /**
