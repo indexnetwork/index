@@ -162,6 +162,7 @@
         "@earendil-works/pi-agent-core": "1.11.0",
         "@earendil-works/pi-ai": "1.11.0",
         "@earendil-works/pi-durable": "1.11.0",
+        "@earendil-works/pi-schema": "1.11.0",
         "@indexnetwork/agent": "workspace:*",
         "@indexnetwork/client": "workspace:*",
         "@indexnetwork/pi-durable-postgres": "workspace:*",

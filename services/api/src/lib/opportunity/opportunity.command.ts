@@ -4,6 +4,8 @@ import { admitOpportunityEvent, type OpportunityLogEvent } from '@indexnetwork/p
 
 import db from '../drizzle/drizzle';
 import { opportunities, opportunityEvents, type OpportunityActor } from '../../schemas/database.schema';
+import { kickIntroducer } from '../introducer-kicks';
+
 import { LIFECYCLE_EVENT_TYPES, type ClientEvent } from './opportunity-event.policy';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -64,6 +66,8 @@ export async function applyOpportunityEvent(
     status: admission.projection.status,
     updatedAt: new Date(),
   }).where(eq(opportunities.id, opportunityId));
+  // The introducer's emails follow a yes. Kicked a moment later: the caller's transaction commits first.
+  kickIntroducer('emails', 2_000);
 
   return {
     ok: true,

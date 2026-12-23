@@ -2,6 +2,7 @@ import { setLoggerFactory, setRequestContextStore, setTimingWrapper } from '@ind
 
 import { OpportunityDatabaseAdapter } from './adapters/opportunity.database.adapter';
 import { OpportunityEvents } from './events/opportunity.event';
+import { kickIntroducer } from './lib/introducer-kicks';
 import { log, sanitizeForLog } from './lib/log';
 import { requestContext as hostRequestContext } from './lib/request-context';
 import { traceAppOperation } from './lib/sentry-performance';
@@ -40,6 +41,8 @@ const opportunityEventService = new OpportunityEventService({
 // Assign callbacks before starting workers to avoid a race with jobs already in Redis.
 OpportunityEvents.onActionable = (payload) => opportunityEventService.publishOpportunityActionable(payload);
 OpportunityEvents.onTransition = async (payload) => {
+  // The introducer's emails follow a move (both agents agreed, a yes).
+  kickIntroducer('emails');
   await Promise.all([
     opportunityEventService.publishOpportunityStatus(payload),
     // Loaded on first use: the introducer service pulls in auth and the agent, which bootstrap must not.
