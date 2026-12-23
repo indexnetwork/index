@@ -871,8 +871,10 @@ export class IntroducerDatabaseAdapter {
    * pairs come first, only those still in the pool, best desk score first;
    * ties go to the closer contact, then the newer intent. The caller caps
    * how often one person shows.
+   *
+   * @param memberUserId - Only pairs for this member's intents.
    */
-  async proposals(introducerUserId: string, id?: string): Promise<ProposalRow[]> {
+  async proposals(introducerUserId: string, id?: string, memberUserId?: string): Promise<ProposalRow[]> {
     const result = await db.execute(sql`
       select p.id, p.status, p.failure, p.confidence, ${DESK_SCORE} as score, p.detection, p.actors, p.interpretation, p.context, p.metadata,
              p.network_id, n.title as network_title, p.opportunity_id, p.created_at,
@@ -892,6 +894,7 @@ export class IntroducerDatabaseAdapter {
         limit 1
       ) web on true
       where p.introducer_user_id = ${introducerUserId}
+        ${memberUserId ? sql`and u.id = ${memberUserId}` : sql``}
         ${id ? sql`and p.id = ${id}` : sql`
         and p.status in ('proposed', 'opening', 'failed')
         and c.excluded_at is null and ${NOT_STOPPED} and c.matched_user_id is null

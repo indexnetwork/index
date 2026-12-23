@@ -1025,8 +1025,40 @@ export class IntroducerService {
     return this.helpRows(userId);
   }
 
+  /**
+   * How you can help one person, for their profile: the row Home shows for
+   * them, their one intent your contacts fit best, with those contacts. The
+   * desk's caps on people and on how often one contact is suggested don't
+   * apply, so someone the desk has no room for still shows here: you asked
+   * about this person.
+   */
+  async helpFor(userId: string, memberUserId: string): Promise<HelpRow[]> {
+    if (userId === memberUserId) return [];
+    const pairs = new Set<string>();
+    const shown = new Map<string, number>();
+    const rows = (await this.adapter.proposals(userId, undefined, memberUserId)).filter((row) => {
+      if (row.status !== 'proposed') return true;
+      const intent = row.member.intentId;
+      const pair = `${intent} ${row.contact.email.toLowerCase()}`;
+      if (pairs.has(pair) || (shown.get(intent) ?? 0) >= HELP_CANDIDATES) return false;
+      pairs.add(pair);
+      shown.set(intent, (shown.get(intent) ?? 0) + 1);
+      return true;
+    });
+    // One row, as on Home: their other intents wait until this one is introduced or skipped.
+    return this.groupByIntent(rows).slice(0, 1).map(({ best: _best, ...group }) => group);
+  }
+
   private async helpRows(userId: string): Promise<HelpRow[]> {
-    const rows = deskPairs(await this.adapter.proposals(userId));
+    // One row per person: their intent with the best pair. Their other intents wait their turn.
+    const people = new Set<string>();
+    return this.groupByIntent(deskPairs(await this.adapter.proposals(userId)))
+      .filter((group) => !people.has(group.member.userId) && !!people.add(group.member.userId))
+      .map(({ best: _best, ...group }) => group);
+  }
+
+  /** Pairs as one row per intent, best pair first, each with its contacts. An intent whose pairs all failed has no row. */
+  private groupByIntent(rows: ProposalRow[]): (HelpRow & { best: number })[] {
     const byIntent = new Map<string, HelpRow & { best: number }>();
     // Rows arrive best desk score first, so each intent's candidates do too.
     for (const row of rows) {
@@ -1045,12 +1077,7 @@ export class IntroducerService {
       const view = toProposalView(row);
       group.candidates.push({ proposalId: view.id, status: row.status === 'opening' ? 'opening' : 'proposed', contact: view.contact, draft: view.draft });
     }
-    // One row per person: their intent with the best pair. Their other intents wait their turn.
-    const people = new Set<string>();
-    return [...byIntent.values()]
-      .sort((a, b) => b.best - a.best)
-      .filter((group) => !people.has(group.member.userId) && !!people.add(group.member.userId))
-      .map(({ best: _best, ...group }) => group);
+    return [...byIntent.values()].sort((a, b) => b.best - a.best);
   }
 
   /**
