@@ -7,6 +7,7 @@ import { Placeholder } from "@/components/ui/Placeholder";
 import { useNetworks, useOpportunities } from "@/contexts/APIContext";
 import { useProfile } from "@/components/intents-home/useProfile";
 import { useConversation } from "@/contexts/ConversationContext";
+import { OPPORTUNITY_PAGE } from "@/lib/features";
 import { CLOSED_STATUSES, LIVE_STATUSES, PAIR_STATUSES, statusOf } from "@/components/intents-home/opportunityStatus";
 import { networkPath } from "@/lib/network-path";
 import { resolveSocials } from "@/lib/socials";
@@ -281,7 +282,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
         {isOpen && (
           <div className="sv-olog">
             {reason && <p className="sv-owhy">{reason}</p>}
-            <Link className="sv-open sv-opage" to={`/o/${item.opportunityId}/page`}>open opportunity page ›</Link>
+            {OPPORTUNITY_PAGE && <Link className="sv-open sv-opage" to={`/o/${item.opportunityId}/page`}>open opportunity page ›</Link>}
             <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />
           </div>
         )}
