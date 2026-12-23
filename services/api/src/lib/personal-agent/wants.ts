@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { createModel, type Model } from '../ai/model';
-import { generateText, jsonSchema, Output } from 'ai';
+import { answer, createModel, type Model } from '../ai/model';
 
 import { cacheAdapter } from '../../adapters/cache.adapter';
 import { background } from '../background';
@@ -22,7 +21,7 @@ function model(): Model {
   return wantsModel;
 }
 
-const schema = jsonSchema<{ items: { i: number; wants: string }[] }>({
+const schema = {
   type: 'object',
   properties: {
     items: {
@@ -40,7 +39,7 @@ const schema = jsonSchema<{ items: { i: number; wants: string }[] }>({
   },
   required: ['items'],
   additionalProperties: false,
-});
+};
 
 const PROMPT = [
   'Each numbered line is what one person said they want to find on Index, a network where agents introduce people.',
@@ -66,9 +65,8 @@ const writing = new Set<string>();
  * @returns A short, distinctive "looking for …" completion per text, by index; missing where the model gave none.
  */
 export async function writeWants(texts: string[], using: Model = model()): Promise<Map<number, string>> {
-  const { output } = await generateText({
-    model: using,
-    output: Output.object({ schema }),
+  const output = await answer<{ items?: { i: number; wants: string }[] }>(using, {
+    schema,
     prompt: `${PROMPT}\n\n${texts.map((text, i) => `${i}. ${text.replace(/\s+/g, ' ').slice(0, 600)}`).join('\n')}`,
   });
   const phrases = new Map<number, string>();

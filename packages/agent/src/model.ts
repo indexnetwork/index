@@ -122,6 +122,8 @@ export interface RequestOptions {
   tags?: CallTags;
   /** Force a tool call on this request. pi-ai only names `auto` and `none`, so the field is set on the wire. */
   requireTool?: () => boolean;
+  /** The service OpenRouter traces file the call under. Default: "agent". */
+  service?: string;
 }
 
 /**
@@ -133,7 +135,7 @@ function shapePayload(model: Model, options: RequestOptions, payload: unknown): 
   const body = { ...(payload as Record<string, unknown>) };
   if (options.requireTool?.() && Array.isArray(body.tools) && body.tools.length) body.tool_choice = "required";
   if (!viaOpenRouter(model)) return body;
-  const { tags = {} } = options;
+  const { tags = {}, service = "agent" } = options;
   delete body.reasoning_effort;
   return {
     ...body,
@@ -146,7 +148,7 @@ function shapePayload(model: Model, options: RequestOptions, payload: unknown): 
     },
     ...(tags.user ? { user: tags.user } : {}),
     ...(tags.intent ? { session_id: tags.intent } : {}),
-    ...(tags.op ? { trace: { trace_name: "agent", generation_name: tags.op }, metadata: { service: "agent", operation: tags.op } } : {}),
+    ...(tags.op ? { trace: { trace_name: service, generation_name: tags.op }, metadata: { service, operation: tags.op } } : {}),
   };
 }
 

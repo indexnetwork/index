@@ -28,18 +28,18 @@ describe('personalAgentTools', () => {
   it('hands each handler the request context an MCP server would', async () => {
     const { tools, changed } = personalAgentTools('user-1');
     const abort = new AbortController();
-    const execute = tools.probe!.execute as (input: unknown, options: unknown) => Promise<string>;
+    const probe = tools.find((entry) => entry.name === 'probe')!;
 
-    expect(await execute({}, { abortSignal: abort.signal })).toBe('progress=false');
+    expect((await probe.execute('call-1', {}, abort.signal)).content).toEqual([{ type: 'text', text: 'progress=false' }]);
     expect(seen?.mcpReq.signal).toBe(abort.signal);
     expect(changed).toEqual(['probe']);
   });
 
   it('still supplies a signal when the caller passes none', async () => {
     const { tools } = personalAgentTools('user-1');
-    const execute = tools.probe!.execute as (input: unknown, options?: unknown) => Promise<string>;
+    const probe = tools.find((entry) => entry.name === 'probe')!;
 
-    expect(await execute({})).toBe('progress=false');
+    expect((await probe.execute('call-1', {})).content).toEqual([{ type: 'text', text: 'progress=false' }]);
     expect(seen?.mcpReq.signal.aborted).toBe(false);
   });
 });

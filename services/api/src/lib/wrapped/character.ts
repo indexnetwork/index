@@ -1,5 +1,4 @@
-import { createModel, type Model } from '../ai/model';
-import { generateText, jsonSchema, Output } from 'ai';
+import { answer, createModel, type Model } from '../ai/model';
 
 import { log } from '../log';
 
@@ -40,7 +39,7 @@ function characterModel(): Model {
   return model;
 }
 
-const characterSchema = jsonSchema<CharacterOutput>({
+const characterSchema = {
   type: 'object',
   properties: {
     character_name: { type: 'string', description: 'An archetype beginning with "The". At most four words.' },
@@ -54,7 +53,7 @@ const characterSchema = jsonSchema<CharacterOutput>({
   },
   required: ['character_name', 'personality_description', 'character_object', 'dominant_color', 'facial_expression', 'pose', 'accessories', 'image_generation_prompt'],
   additionalProperties: false,
-});
+};
 
 const PROMPT = `You are the creative director of Index Network Wrapped 2026.
 
@@ -178,11 +177,10 @@ export async function createCharacter(intents: string[]): Promise<WrappedCharact
   if (intents.length === 0) return null;
   let output: CharacterOutput | undefined;
   try {
-    ({ output } = await generateText({
-      model: characterModel(),
-      output: Output.object({ schema: characterSchema }),
+    output = await answer<CharacterOutput>(characterModel(), {
+      schema: characterSchema,
       prompt: `${PROMPT}${intents.map((intent) => `- ${clip(intent, 500)}`).join('\n')}`,
-    }));
+    });
   } catch (error) {
     logger.warn('Creating a Wrapped character failed', { error: String(error) });
     return null;

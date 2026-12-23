@@ -1,5 +1,4 @@
-import { createModel, type Model } from '../ai/model';
-import { generateText, jsonSchema, Output } from 'ai';
+import { answer, createModel, type Model } from '../ai/model';
 
 import { log } from '../log';
 
@@ -15,14 +14,14 @@ function potentialModel(): Model {
   return model;
 }
 
-const potentialSchema = jsonSchema<{ potential: number }>({
+const potentialSchema = {
   type: 'object',
   properties: {
     potential: { type: 'number', description: '0 to 100: how much a warm introduction to one specific person would move this forward.' },
   },
   required: ['potential'],
   additionalProperties: false,
-});
+};
 
 function promptFor(text: string): string {
   return [
@@ -48,9 +47,8 @@ function promptFor(text: string): string {
 export async function introPotential(text: string): Promise<number | null> {
   if (!text.trim()) return 0;
   try {
-    const { output } = await generateText({
-      model: potentialModel(),
-      output: Output.object({ schema: potentialSchema }),
+    const output = await answer<{ potential: number } | undefined>(potentialModel(), {
+      schema: potentialSchema,
       prompt: promptFor(text),
     });
     if (!output || !Number.isFinite(output.potential)) return null;
