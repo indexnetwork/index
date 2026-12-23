@@ -45727,7 +45727,7 @@ function shapePayload(model2, options, payload) {
     body.tool_choice = "required";
   if (!viaOpenRouter(model2))
     return body;
-  const { tags = {} } = options;
+  const { tags = {}, service = "agent" } = options;
   delete body.reasoning_effort;
   return {
     ...body,
@@ -45740,12 +45740,12 @@ function shapePayload(model2, options, payload) {
     },
     ...tags.user ? { user: tags.user } : {},
     ...tags.intent ? { session_id: tags.intent } : {},
-    ...tags.op ? { trace: { trace_name: "agent", generation_name: tags.op }, metadata: { service: "agent", operation: tags.op } } : {}
+    ...tags.op ? { trace: { trace_name: service, generation_name: tags.op }, metadata: { service, operation: tags.op } } : {}
   };
 }
 function logCall(model2, tags, started, message, error3) {
   const failure = error3 ?? (message?.stopReason === "error" ? message.errorMessage : undefined);
-  console.info(`[llm] ${JSON.stringify({
+  emitModelCall({
     caller: model2.headers?.["X-Title"] ?? "unnamed",
     ...tags,
     model: message?.responseModel ?? message?.model,
@@ -45755,7 +45755,16 @@ function logCall(model2, tags, started, message, error3) {
     cost: message?.usage.cost.total,
     ms: Date.now() - started,
     ...failure ? { error: (failure instanceof Error ? failure.message : String(failure)).slice(0, 200) } : {}
-  })}`);
+  });
+}
+var callListeners = new Set;
+function emitModelCall(call) {
+  console.info(`[llm] ${JSON.stringify(call)}`);
+  for (const listener of callListeners) {
+    try {
+      listener(call);
+    } catch {}
+  }
 }
 function streamFor(model2, options = {}) {
   const send = model2.stream ?? streamSimple;
