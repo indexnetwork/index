@@ -6,6 +6,7 @@ import { apiKey } from "@better-auth/api-key";
 import { agentVillage } from "./agent-village.plugin";
 import { bonfires } from "./bonfires.plugin";
 import { edgeCity } from "./edge-city.plugin";
+import { recoverUnclaimedGoogleAccount } from "./google-account-recovery";
 import { BOUND_LINK_PARAM, bindLinkToBrowser, browserKeyHashFrom, mayRedeemLink, otherBrowserRedirect } from "./magic-link-browser";
 import { mcpConsentSecurity } from "./mcp-consent.plugin";
 import { STEWARD_KEY_NAME_PREFIX, isStewardKeyId } from "../steward/steward-key";
@@ -82,6 +83,8 @@ export interface AuthDeps {
   getTrustedOrigins: (req?: Request) => Promise<string[]> | string[];
   sendMagicLinkEmail: (email: string, url: string) => Promise<void>;
   sendVerificationEmail: (email: string, url: string) => Promise<void>;
+  /** Verify a pre-created user only when it has no existing authentication access. */
+  verifyUnclaimedGoogleEmail?: (email: string) => Promise<void>;
   /**
    * Optional KV store for Better Auth. When omitted, Better Auth uses its
    * built-in in-memory store.
@@ -116,6 +119,9 @@ export function createAuth(deps: AuthDeps) {
     baseURL: API_URL,
     database: authDb.createDrizzleAdapter(),
     basePath: "/api/auth",
+    // Older clients omit errorCallbackURL. Keep OAuth failures on a usable
+    // sign-in page instead of the API host's root/error page.
+    onAPIError: { errorURL: new URL('/login', WEB_APP_URL).toString() },
     /**
      * Injected via AuthDeps so this lib module stays free of direct adapter
      * imports. Sessions stay in Postgres (`storeSessionInDatabase` below).
@@ -217,6 +223,17 @@ export function createAuth(deps: AuthDeps) {
             google: {
               clientId: process.env.GOOGLE_CLIENT_ID,
               clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+              // Google has authenticated this profile. Allow an unused domain
+              // user to complete first sign-in without weakening account linking
+              // for users who already have credentials or sessions.
+              mapProfileToUser: async (profile) => {
+                await recoverUnclaimedGoogleAccount(profile, {
+                  production: process.env.NODE_ENV === 'production',
+                  reviewerEmail: REVIEWER_EMAIL,
+                  verifyUnclaimedEmail: deps.verifyUnclaimedGoogleEmail,
+                });
+                return {};
+              },
               // Ask for a refresh token. Google access tokens last an hour, and
               // the contacts sync reads Google again long after sign-in.
               accessType: "offline",

@@ -4,6 +4,7 @@ import { authClient } from "@/lib/auth-client";
 import { protocolOrigin } from "@/lib/protocol-origin";
 import { SiteSignInCard, SiteSignInPage } from "@/components/SiteSignIn";
 import { useSignInReason } from "@/lib/sign-in-reason";
+import { signInErrorMessage } from "@/lib/sign-in-recovery";
 
 /** A same-origin path to resume after login. Anything else returns home. */
 function resumePath(): string {
@@ -25,6 +26,7 @@ function LoginPage() {
   const finishLogin = () => window.location.replace(destination);
   // Whatever link sent them here, the page says so: the network, the person, the chat.
   const reason = useSignInReason(isMcpLogin ? "/" : destination);
+  const signInError = signInErrorMessage(new URLSearchParams(window.location.search).get('error'));
 
   useEffect(() => {
     authClient.getSession().then(({ data }) => {
@@ -43,12 +45,7 @@ function LoginPage() {
       title={reason.title}
       meta={<p className="site-p">{reason.meta}</p>}
     >
-      {['INVALID_TOKEN', 'EXPIRED_TOKEN'].includes(new URLSearchParams(window.location.search).get('error') || '') && (
-        <p className="site-p" role="alert">this sign-in link has expired or was already used. send yourself a new one below.</p>
-      )}
-      {new URLSearchParams(window.location.search).get('error') === 'OTHER_BROWSER' && (
-        <p className="site-p" role="alert">this sign-in link was asked for in another browser. open it there, or send a new one below to sign in here.</p>
-      )}
+      {signInError && <p className="site-p" role="alert">{signInError}</p>}
       <SiteSignInCard
         bar="sign in"
         sentTo={linkSentTo}
