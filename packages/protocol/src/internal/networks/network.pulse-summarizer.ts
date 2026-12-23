@@ -1,4 +1,3 @@
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 
 import { log } from "../shared/observability/log.js";
@@ -112,7 +111,7 @@ export class NetworkPulseSummarizer {
       `## Negotiating pairs\n${pairs.map((p) => `- ${p.a}  <->  ${p.b}`).join("\n") || "(none)"}`,
     ].join("\n\n");
     try {
-      const result = await invokeWithAbortSignal(this.model, [new SystemMessage(systemPrompt), new HumanMessage(prompt)]);
+      const result = await invokeWithAbortSignal(this.model, [{ role: "system", content: systemPrompt }, { role: "user", content: prompt }]);
       const parsed = NetworkPulseSummaryOutputSchema.safeParse(result);
       if (!parsed.success) {
         logger.error("Schema validation failed", { error: parsed.error });

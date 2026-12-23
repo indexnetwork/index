@@ -2937,6 +2937,44 @@
 .pl-netlist .pl-tabbar, .pl-settings .pl-tabbar {
   display: block;
 }
+/* Settings tabs: the conversations page's segmented switch (split.css .sv-seg), not text tabs. */
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs {
+  display: inline-flex;
+  width: auto;
+  gap: 0;
+  border: 1px solid #000;
+  border-radius: 2px;
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button,
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button:hover:not(:disabled),
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button:active:not(:disabled) {
+  margin: 0;
+  padding: 4px 9px;
+  min-height: 0;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  box-shadow: none;
+  transform: none;
+  color: #000;
+  font: 500 11.5px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button + button,
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button + button:hover:not(:disabled),
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button + button:active:not(:disabled) {
+  border-left: 1px solid #000;
+}
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button:hover:not(:disabled) { background: #f3f2ee; }
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button.on,
+.ih:not(#_) .pl .pl-settings > .pl-tabbar > .pl-tabs > button.on:hover:not(:disabled) {
+  background: #f3f2ee;
+  font-weight: 700;
+}
 
 /* Account settings, on the app's rules: section heads like Home's, hairline fields
    (no boxes or bevels), notification choices as rows split by hairlines. */
@@ -3403,6 +3441,19 @@ button.st-copy {
 .st-options input[type="radio"] {
   margin: 0;
 }
+
+/* agents page: each section sits on its own warm panel; what was grey inside goes white */
+.pl-agents { display: grid; gap: 14px; }
+.ag-panel {
+  --ag-inset: #fff;
+  padding: 18px 20px 8px;
+  background: #f7f7f5;
+  border-radius: 2px;
+}
+.pl-agents > .ag-panel > .st-h,
+.pl-agents > .ag-panel .st-h { margin-top: 0; }
+.ag-panel .st-h::after { background: #e2e0da; }
+.ag-panel .ag-tray { background: #fff; }
 
 /* agents page: rosters are rows split by hairlines, no boxes */
 .ag-roster {

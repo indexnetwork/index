@@ -31,9 +31,7 @@
     "prepack": "bun run build:package"
   },
   "dependencies": {
-    "@langchain/core": "1.1.48",
-    "@langchain/langgraph": "1.4.12",
-    "@langchain/openai": "1.4.7",
+    "@earendil-works/pi-ai": "1.11.0",
     "@noble/hashes": "2.2.0",
     "zod": "3.25.76"
   },

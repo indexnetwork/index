@@ -1,5 +1,4 @@
-import { createModel, type Model } from '../ai/model';
-import { generateText, jsonSchema, Output } from 'ai';
+import { answer, createModel, type Model } from '../ai/model';
 
 import { log } from '../log';
 
@@ -39,7 +38,7 @@ function judgeModel(): Model {
 
 type Verdict = Omit<Judgment, 'value'>;
 
-const judgmentSchema = jsonSchema<Verdict>({
+const judgmentSchema = {
   type: 'object',
   properties: {
     mutual: { type: 'boolean', description: 'True only when memberGets and contactGets are both concrete.' },
@@ -53,7 +52,7 @@ const judgmentSchema = jsonSchema<Verdict>({
   },
   required: ['mutual', 'memberGets', 'contactGets', 'memberLine', 'contactLine', 'draft', 'memberGains', 'contactGains'],
   additionalProperties: false,
-});
+};
 
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] || name;
@@ -99,11 +98,10 @@ function promptFor(input: JudgeInput): string {
 export async function judgePair(input: JudgeInput): Promise<Judgment | null> {
   let output: Verdict | undefined;
   try {
-    ({ output } = await generateText({
-      model: judgeModel(),
-      output: Output.object({ schema: judgmentSchema }),
+    output = await answer<Verdict>(judgeModel(), {
+      schema: judgmentSchema,
       prompt: promptFor(input),
-    }));
+    });
   } catch (error) {
     logger.warn('Judging a pair failed', { error: String(error) });
     return null;

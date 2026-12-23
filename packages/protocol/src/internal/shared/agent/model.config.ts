@@ -1,14 +1,10 @@
-import { ChatOpenAI } from "@langchain/openai";
-import type { AIMessageChunk } from "@langchain/core/messages";
-import type { LLMResult } from "@langchain/core/outputs";
-import type { BaseLanguageModelInput, StructuredOutputMethodOptions } from "@langchain/core/language_models/base";
-import type { Runnable } from "@langchain/core/runnables";
-import type { InteropZodType } from "@langchain/core/utils/types";
+import { normalizeContext, type AssistantMessage, type Model as PiModel } from "@earendil-works/pi-ai";
+import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import type { z } from "zod";
 
 import { resolveCanonicalAllAgentModels } from "./model.resolver.js";
-import { protocolLogger } from "../observability/protocol.logger.js";
-
-const usageLogger = protocolLogger("ModelUsage");
+import { emitModelCall } from "./model.calls.js";
+import { zodToJsonSchema } from "./zod-json-schema.js";
 
 const GEMINI_3_7_FLASH_MODEL = "google/gemini-3.7-flash";
 
@@ -105,94 +101,199 @@ export function getModelName(agent: ModelAgent, config?: ModelConfig): string {
   return getModelConfig(config)[agent].model;
 }
 
-/**
- * Creates a ChatOpenAI instance configured for OpenRouter.
- * @param agent - Key identifying which agent's model settings to use.
- * @param config - Optional runtime config overrides.
- */
-export function createModel(agent: ModelAgent, config?: ModelConfig): ChatOpenAI {
-  const cfg = getModelConfig(config)[agent] as ModelSettings;
-  return instantiateModel(agent, cfg, config);
+/** One message a protocol agent sends. The system message carries the instructions. */
+export interface ChatMessage {
+  role: "system" | "user";
+  content: string;
 }
 
-/** Instantiates a ChatOpenAI from explicit settings (shared by primary + fallback creation). */
+/** Per-call options. The signal cancels the call; the rest is accepted for older callers and ignored. */
+export interface InvokeOptions {
+  signal?: AbortSignal;
+  metadata?: Record<string, unknown>;
+  tags?: string[];
+}
+
+/** A model that answers in plain text. */
+export interface TextModel {
+  invoke(messages: ChatMessage[], options?: InvokeOptions): Promise<{ content: string }>;
+}
+
+/** A model whose answer is checked against a schema. */
+export interface StructuredModel<T> {
+  invoke(messages: ChatMessage[], options?: InvokeOptions): Promise<T>;
+}
+
 /** OpenRouter API root. */
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-function instantiateModel(agent: string, cfg: ModelSettings, config?: ModelConfig): ChatOpenAI {
+/** Everything one request needs: which model, how to reach it, and its sampling settings. */
+interface Endpoint {
+  agent: string;
+  settings: ModelSettings;
+  apiKey: string;
+  baseURL: string;
+}
+
+function endpointFor(agent: string, settings: ModelSettings, config?: ModelConfig): Endpoint {
   const apiKey = config?.apiKey ?? process.env.OPENROUTER_API_KEY;
   if (!apiKey?.trim()) {
     throw new Error(`createModel(${agent}): OPENROUTER_API_KEY is required. Pass via the config argument or set the OPENROUTER_API_KEY environment variable.`);
   }
-  // Hard upper bound on a single LLM call. Without this, langchain's HTTP
-  // client waits until the upstream cuts the socket (~3 minutes via
-  // OpenRouter), blocking the entire chat response. 60 s is generous enough
-  // for slow providers but bounds the worst case.
-  const timeout = 60_000;
-  // ChatOpenAI defaults to maxRetries=2. That means a single hung upstream
-  // provider gets retried up to 2 more times, each waiting `timeout` before
-  // failing — so worst-case latency becomes timeout * 3. Cap retries at 1
-  // so the worst case stays bounded at ~2 * timeout.
-  const maxRetries = 1;
-  return new ChatOpenAI({
-    model: cfg.model,
-    configuration: {
-      baseURL: config?.baseURL ?? OPENROUTER_BASE_URL,
-      apiKey,
-      // Attributes protocol spend on OpenRouter apart from the hosted agent's.
-      defaultHeaders: { "HTTP-Referer": "https://index.network/protocol", "X-Title": "Index Protocol" },
-    },
-    temperature: cfg.temperature,
-    maxTokens: cfg.maxTokens,
-    timeout,
-    maxRetries,
-    callbacks: [usageLog(agent)],
-    // `trace` and `metadata` name each call by its agent, so OpenRouter reads spend per agent.
-    modelKwargs: {
-      trace: { trace_name: "protocol", generation_name: agent },
-      metadata: { service: "protocol", operation: agent },
-      ...(cfg.reasoning && { reasoning: cfg.reasoning }),
-    },
-  });
+  return { agent, settings, apiKey, baseURL: config?.baseURL ?? OPENROUTER_BASE_URL };
 }
 
-/** The token counts LangChain reads off an OpenAI-shaped reply. */
-interface UsageMetadata {
-  input_tokens?: number;
-  output_tokens?: number;
-  input_token_details?: { cache_read?: number };
+// Hard upper bound on a single LLM call. Without this, a hung upstream keeps
+// the request open until it cuts the socket (~3 minutes via OpenRouter),
+// blocking the entire chat response. 60 s is generous enough for slow
+// providers but bounds the worst case.
+const CALL_TIMEOUT_MS = 60_000;
+
+// One HTTP-level retry for a transient provider error, inside the call's own
+// time limit, so a hung provider still fails within the bound above.
+const HTTP_MAX_RETRIES = 1;
+
+/** The model as pi-ai describes it, on the OpenAI-compatible chat protocol. */
+function piModelFor(endpoint: Endpoint): PiModel<"openai-completions"> {
+  const viaOpenRouter = endpoint.baseURL.includes("openrouter.ai");
+  return {
+    id: endpoint.settings.model,
+    name: endpoint.settings.model,
+    api: "openai-completions",
+    provider: viaOpenRouter ? "openrouter" : "custom",
+    baseUrl: endpoint.baseURL,
+    // Reasoning is set on the wire below, as the agent's settings say.
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 1_000_000,
+    maxTokens: 65_536,
+  };
 }
 
 /**
- * One "llm call" log line per model call, named by its agent, with the same
- * fields as the hosted agent's `[llm]` line: Railway keeps stdout, so spend
- * can be traced to the agent behind it without a dashboard.
+ * OpenRouter's fields on one request. `trace` and `metadata` name each call by
+ * its agent, so OpenRouter reads spend per agent; `usage` asks for the billed
+ * cost; reasoning follows the agent's settings.
  */
-function usageLog(agent: string) {
-  const started = new Map<string, number>();
+function shapePayload(endpoint: Endpoint, payload: unknown, forceTool: boolean): unknown {
+  const body = { ...(payload as Record<string, unknown>) };
+  delete body.reasoning_effort;
+  delete body.reasoning;
+  delete body.store;
+  // pi-ai fills the token cap from the model's limit; only an agent's own cap is sent.
+  delete body.max_completion_tokens;
+  delete body.max_tokens;
+  if (forceTool && Array.isArray(body.tools) && body.tools.length) body.tool_choice = "required";
   return {
-    handleLLMStart(_llm: unknown, _prompts: string[], runId: string) {
-      started.set(runId, Date.now());
-    },
-    handleLLMEnd(output: LLMResult, runId: string) {
-      const generation = output.generations?.[0]?.[0] as { message?: { usage_metadata?: UsageMetadata; response_metadata?: { model_name?: string } } } | undefined;
-      const message = generation?.message;
-      const usage = message?.usage_metadata;
-      const ms = Date.now() - (started.get(runId) ?? Date.now());
-      started.delete(runId);
-      usageLogger.info("llm call", {
-        caller: `protocol/${agent}`,
-        model: message?.response_metadata?.model_name,
-        in: usage?.input_tokens,
-        cached: usage?.input_token_details?.cache_read,
-        out: usage?.output_tokens,
-        ms,
-      });
-    },
-    handleLLMError(error: unknown, runId: string) {
-      started.delete(runId);
-      usageLogger.info("llm call failed", { caller: `protocol/${agent}`, error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
-    },
+    ...body,
+    ...(endpoint.settings.maxTokens !== undefined && { max_tokens: endpoint.settings.maxTokens }),
+    usage: { include: true },
+    trace: { trace_name: "protocol", generation_name: endpoint.agent },
+    metadata: { service: "protocol", operation: endpoint.agent },
+    ...(endpoint.settings.reasoning && { reasoning: endpoint.settings.reasoning }),
+  };
+}
+
+/** Log one call and tell every listener. */
+function logCall(endpoint: Endpoint, started: number, message: AssistantMessage | undefined, error?: unknown): void {
+  const failure = error ?? (message?.stopReason === "error" ? message.errorMessage ?? "The model call failed." : undefined);
+  emitModelCall({
+    caller: `protocol/${endpoint.agent}`,
+    op: endpoint.agent,
+    model: message?.responseModel ?? message?.model,
+    in: message?.usage.input,
+    cached: message?.usage.cacheRead,
+    out: message?.usage.output,
+    cost: message?.usage.cost.total,
+    ms: Date.now() - started,
+    ...(failure ? { error: (failure instanceof Error ? failure.message : String(failure)).slice(0, 200) } : {}),
+  });
+}
+
+/** The error a cancelled call throws. */
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) return reason;
+  const error = new Error(typeof reason === "string" ? reason : "The request was cancelled.");
+  error.name = "AbortError";
+  return error;
+}
+
+/** A tool the model must call: its arguments are the structured answer. */
+interface AnswerTool {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+/**
+ * One request to one model, bounded by {@link CALL_TIMEOUT_MS}. A caller abort
+ * throws an `AbortError`; every other failure throws an ordinary error.
+ *
+ * @returns The model's answer.
+ */
+async function request(endpoint: Endpoint, messages: ChatMessage[], options: InvokeOptions | undefined, tool?: AnswerTool): Promise<AssistantMessage> {
+  const callerSignal = options?.signal;
+  if (callerSignal?.aborted) throw abortError(callerSignal);
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), CALL_TIMEOUT_MS);
+  const signal = callerSignal ? AbortSignal.any([callerSignal, timeout.signal]) : timeout.signal;
+  const systemPrompt = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
+  const context = normalizeContext({
+    ...(systemPrompt ? { systemPrompt } : {}),
+    messages: messages
+      .filter((message) => message.role === "user")
+      .map((message) => ({ role: "user" as const, content: message.content, timestamp: Date.now() })),
+    ...(tool ? { tools: [tool] } : {}),
+  });
+  const started = Date.now();
+  let message: AssistantMessage | undefined;
+  try {
+    message = await streamSimple(piModelFor(endpoint), context, {
+      apiKey: endpoint.apiKey,
+      // Attributes protocol spend on OpenRouter apart from the hosted agent's.
+      headers: { "HTTP-Referer": "https://index.network/protocol", "X-Title": "Index Protocol" },
+      ...(endpoint.settings.temperature !== undefined ? { temperature: endpoint.settings.temperature } : {}),
+      ...(endpoint.settings.maxTokens !== undefined ? { maxTokens: endpoint.settings.maxTokens } : {}),
+      maxRetries: HTTP_MAX_RETRIES,
+      signal,
+      onPayload: (payload) => shapePayload(endpoint, payload, !!tool),
+    }).result();
+  } catch (error) {
+    logCall(endpoint, started, undefined, error);
+    throw callerSignal?.aborted ? abortError(callerSignal) : error;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (message.stopReason === "aborted") {
+    logCall(endpoint, started, message, callerSignal?.aborted ? "The request was cancelled." : `LLM call timed out after ${CALL_TIMEOUT_MS}ms`);
+    if (callerSignal?.aborted) throw abortError(callerSignal);
+    throw new Error(`LLM call timed out after ${CALL_TIMEOUT_MS}ms`);
+  }
+  logCall(endpoint, started, message);
+  if (message.stopReason === "error") throw new Error(message.errorMessage ?? "The model call failed.");
+  return message;
+}
+
+/** The text of an answer. */
+function textOf(message: AssistantMessage): string {
+  return message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
+/**
+ * Creates a plain-text model configured for OpenRouter.
+ * @param agent - Key identifying which agent's model settings to use.
+ * @param config - Optional runtime config overrides.
+ */
+export function createModel(agent: ModelAgent, config?: ModelConfig): TextModel {
+  const cfg = getModelConfig(config)[agent] as ModelSettings;
+  return textModel(endpointFor(agent, cfg, config));
+}
+
+function textModel(endpoint: Endpoint): TextModel {
+  return {
+    invoke: async (messages, options) => ({ content: textOf(await request(endpoint, messages, options)) }),
   };
 }
 
@@ -213,89 +314,118 @@ function fallbackModelFor(primaryModel: string): string {
   return primaryModel.includes("pro") ? FALLBACK_MODEL_BY_TIER.pro : FALLBACK_MODEL_BY_TIER.flash;
 }
 
-/**
- * Creates the fallback ChatOpenAI for an agent, or undefined when fallbacks
- * are disabled or the fallback would be the same model as the primary.
- * Reuses the agent's sampling settings but drops `reasoning` kwargs, which are
- * primary-model specific.
- */
-export function createFallbackModel(agent: ModelAgent, config?: ModelConfig): ChatOpenAI | undefined {
+/** The fallback settings for an agent, or undefined when the fallback would be the primary itself. Drops `reasoning`, which is primary-model specific. */
+function fallbackEndpoint(agent: ModelAgent, config?: ModelConfig): Endpoint | undefined {
   const cfg = getModelConfig(config)[agent] as ModelSettings;
   const fallbackModel = fallbackModelFor(cfg.model);
   if (cfg.model === fallbackModel) return undefined;
-  return instantiateModel(agent, { ...cfg, model: fallbackModel, reasoning: undefined }, config);
+  return endpointFor(agent, { ...cfg, model: fallbackModel, reasoning: undefined }, config);
 }
 
 /**
- * Number of attempts (1 = no retry) for runnable-level retries added by
- * `createStructuredModel` / `createResilientModel`. These wrap ChatOpenAI's
- * own HTTP-level `maxRetries` and additionally cover structured-output
- * parse/validation failures.
+ * Creates the fallback model for an agent, or undefined when the fallback
+ * would be the same model as the primary. Reuses the agent's sampling
+ * settings but drops `reasoning`, which is primary-model specific.
  */
-const RUNNABLE_MAX_ATTEMPTS = 2;
+export function createFallbackModel(agent: ModelAgent, config?: ModelConfig): TextModel | undefined {
+  const endpoint = fallbackEndpoint(agent, config);
+  return endpoint ? textModel(endpoint) : undefined;
+}
 
 /**
- * Stops runnable-level retries when the failure was a caller abort —
- * retrying a cancelled request only delays cancellation. Thrown errors from
- * `onFailedAttempt` abort the retry loop.
+ * Number of attempts (1 = no retry) on the primary model before the fallback
+ * runs. Covers transient provider errors and answers that fail the schema.
  */
-function abortAwareFailedAttemptHandler(error: Error): void {
-  if (error?.name === "AbortError" || error?.name === "APIUserAbortError") throw error;
-}
+const MAX_ATTEMPTS = 2;
 
-function withResilience<RunOutput>(
-  primary: Runnable<BaseLanguageModelInput, RunOutput>,
-  fallback: Runnable<BaseLanguageModelInput, RunOutput> | undefined,
-): Runnable<BaseLanguageModelInput, RunOutput> {
-  const attempts = RUNNABLE_MAX_ATTEMPTS;
-  let runnable: Runnable<BaseLanguageModelInput, RunOutput> = attempts > 1
-    ? primary.withRetry({ stopAfterAttempt: attempts, onFailedAttempt: abortAwareFailedAttemptHandler })
-    : primary;
-  if (fallback) runnable = runnable.withFallbacks([fallback]);
-  return runnable;
+function isAbort(error: unknown): boolean {
+  const name = (error as { name?: string } | undefined)?.name;
+  return name === "AbortError" || name === "APIUserAbortError";
 }
 
 /**
- * Creates a structured-output model with runnable-level retry and cross-model
- * fallback. Equivalent to `createModel(agent).withStructuredOutput(schema, options)`
- * plus `.withRetry(...)` and `.withFallbacks([...])`.
+ * Runs the primary up to {@link MAX_ATTEMPTS} times, then the fallback once.
+ * Aborts are never retried and skip the fallback. When everything fails, the
+ * primary's last error is thrown.
+ */
+async function withResilience<T>(
+  primary: (options?: InvokeOptions) => Promise<T>,
+  fallback: ((options?: InvokeOptions) => Promise<T>) | undefined,
+  options?: InvokeOptions,
+): Promise<T> {
+  let primaryError: unknown;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      return await primary(options);
+    } catch (error) {
+      if (isAbort(error) || options?.signal?.aborted) throw error;
+      primaryError = error;
+    }
+  }
+  if (!fallback) throw primaryError;
+  try {
+    return await fallback(options);
+  } catch {
+    throw primaryError;
+  }
+}
+
+/**
+ * Creates a structured-output model with retry and cross-model fallback.
  *
- * Retry covers transient provider errors *and* schema parse/validation
- * failures; the fallback model (see FALLBACK_MODEL_BY_TIER) is bound to the
- * same schema so a provider outage or rate limit degrades to the previous
+ * The answer comes back as one forced tool call whose parameters are the
+ * schema's JSON Schema, and is then parsed with the zod schema itself, so
+ * transforms apply. Retry covers transient provider errors *and* answers that
+ * fail the schema; the fallback model (see FALLBACK_MODEL_BY_TIER) gets the
+ * same schema, so a provider outage or rate limit degrades to the previous
  * generation of the same tier instead of failing the call. Abort signals
- * pass through: aborts are never retried and
- * skip the fallback.
+ * pass through: aborts are never retried and skip the fallback.
  *
  * @param agent - Key identifying which agent's model settings to use.
- * @param outputSchema - Zod schema or JSON-schema response format.
- * @param options - Same options as `withStructuredOutput` (e.g. `{ name }`).
+ * @param outputSchema - Zod schema of the answer.
+ * @param options - `name` names the answer tool (default "extract").
  * @param config - Optional runtime model config overrides.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors ChatOpenAI.withStructuredOutput's constraint; `unknown` rejects zod-inferred interface types
-export function createStructuredModel<RunOutput extends Record<string, any> = Record<string, any>>(
+export function createStructuredModel<T>(
   agent: ModelAgent,
-  outputSchema: InteropZodType<RunOutput> | Record<string, unknown>,
-  options?: StructuredOutputMethodOptions<false>,
+  outputSchema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  options?: { name?: string },
   config?: ModelConfig,
-): Runnable<BaseLanguageModelInput, RunOutput> {
-  const primary = createModel(agent, config).withStructuredOutput<RunOutput>(outputSchema, options);
-  const fallbackModel = createFallbackModel(agent, config);
-  const fallback = fallbackModel?.withStructuredOutput<RunOutput>(outputSchema, options);
-  return withResilience(primary, fallback);
+): StructuredModel<T> {
+  const parameters = zodToJsonSchema(outputSchema);
+  const tool: AnswerTool = {
+    name: options?.name ?? "extract",
+    description: typeof parameters.description === "string" ? parameters.description : "",
+    parameters,
+  };
+  const answer = (endpoint: Endpoint, messages: ChatMessage[]) => async (invokeOptions?: InvokeOptions): Promise<T> => {
+    const message = await request(endpoint, messages, invokeOptions, tool);
+    const call = message.content.find((part) => part.type === "toolCall" && part.name === tool.name);
+    if (call?.type !== "toolCall") throw new Error(`The model answered without ${tool.name}.`);
+    return outputSchema.parse(call.arguments);
+  };
+  const primary = endpointFor(agent, getModelConfig(config)[agent] as ModelSettings, config);
+  const fallback = fallbackEndpoint(agent, config);
+  return {
+    invoke: (messages, invokeOptions) => withResilience(answer(primary, messages), fallback && answer(fallback, messages), invokeOptions),
+  };
 }
 
 /**
- * Creates a plain-completion model with runnable-level retry and cross-model
- * fallback, for call sites that `invoke()` the model directly (no
- * `withStructuredOutput`/`bindTools`/`stream` chaining).
+ * Creates a plain-completion model with retry and cross-model fallback, for
+ * call sites that want text back.
  *
  * @param agent - Key identifying which agent's model settings to use.
  * @param config - Optional runtime model config overrides.
  */
-export function createResilientModel(
-  agent: ModelAgent,
-  config?: ModelConfig,
-): Runnable<BaseLanguageModelInput, AIMessageChunk> {
-  return withResilience(createModel(agent, config), createFallbackModel(agent, config));
+export function createResilientModel(agent: ModelAgent, config?: ModelConfig): TextModel {
+  const primary = createModel(agent, config);
+  const fallback = createFallbackModel(agent, config);
+  return {
+    invoke: (messages, options) => withResilience(
+      (attemptOptions) => primary.invoke(messages, attemptOptions),
+      fallback && ((attemptOptions) => fallback.invoke(messages, attemptOptions)),
+      options,
+    ),
+  };
 }

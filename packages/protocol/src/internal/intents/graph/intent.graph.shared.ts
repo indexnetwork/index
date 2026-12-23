@@ -12,12 +12,13 @@ import { SemanticVerifier } from "../intent.verifier.js";
 import { IntentPreparer } from "../intent.preparer.js";
 import { IntentGraphDatabase } from "../../../platform/database.js";
 import { getAbortSignalConfig } from "../../shared/agent/model-signal.js";
+import type { StateOf } from "../../shared/agent/graph.state.js";
 import type { EmbeddingGenerator } from "../../../platform/discovery/embedder.js";
 import type { IntentFollowUp } from "../../../platform/runtime/follow-up.js";
 import { protocolLogger } from "../../shared/observability/protocol.logger.js";
 
 /** The graph's channel state, as every node sees it. */
-export type IntentState = typeof IntentGraphState.State;
+export type IntentState = StateOf<typeof IntentGraphState>;
 
 /** Everything the intent nodes reach for. Composed once by the factory. */
 export interface IntentGraphDeps {

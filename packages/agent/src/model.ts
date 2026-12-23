@@ -122,6 +122,8 @@ export interface RequestOptions {
   tags?: CallTags;
   /** Force a tool call on this request. pi-ai only names `auto` and `none`, so the field is set on the wire. */
   requireTool?: () => boolean;
+  /** The service OpenRouter traces file the call under. Default: "agent". */
+  service?: string;
 }
 
 /**
@@ -133,7 +135,7 @@ function shapePayload(model: Model, options: RequestOptions, payload: unknown): 
   const body = { ...(payload as Record<string, unknown>) };
   if (options.requireTool?.() && Array.isArray(body.tools) && body.tools.length) body.tool_choice = "required";
   if (!viaOpenRouter(model)) return body;
-  const { tags = {} } = options;
+  const { tags = {}, service = "agent" } = options;
   delete body.reasoning_effort;
   return {
     ...body,
@@ -146,7 +148,7 @@ function shapePayload(model: Model, options: RequestOptions, payload: unknown): 
     },
     ...(tags.user ? { user: tags.user } : {}),
     ...(tags.intent ? { session_id: tags.intent } : {}),
-    ...(tags.op ? { trace: { trace_name: "agent", generation_name: tags.op }, metadata: { service: "agent", operation: tags.op } } : {}),
+    ...(tags.op ? { trace: { trace_name: service, generation_name: tags.op }, metadata: { service, operation: tags.op } } : {}),
   };
 }
 
@@ -157,7 +159,7 @@ function shapePayload(model: Model, options: RequestOptions, payload: unknown): 
  */
 export function logCall(model: Model, tags: CallTags | undefined, started: number, message: AssistantMessage | undefined, error?: unknown): void {
   const failure = error ?? (message?.stopReason === "error" ? message.errorMessage : undefined);
-  console.info(`[llm] ${JSON.stringify({
+  emitModelCall({
     caller: model.headers?.["X-Title"] ?? "unnamed",
     ...tags,
     model: message?.responseModel ?? message?.model,
@@ -167,7 +169,45 @@ export function logCall(model: Model, tags: CallTags | undefined, started: numbe
     cost: message?.usage.cost.total,
     ms: Date.now() - started,
     ...(failure ? { error: (failure instanceof Error ? failure.message : String(failure)).slice(0, 200) } : {}),
-  })}`);
+  });
+}
+
+/** One model call: who it ran for, which model answered, tokens, OpenRouter's cost in USD, and how long it took. */
+export interface ModelCall {
+  /** The caller's `X-Title`, e.g. "Index Hosted Agent". */
+  caller: string;
+  user?: string;
+  intent?: string;
+  op?: string;
+  model?: string;
+  provider?: string;
+  in?: number;
+  cached?: number;
+  out?: number;
+  cost?: number;
+  ms: number;
+  error?: string;
+}
+
+const callListeners = new Set<(call: ModelCall) => void>();
+
+/**
+ * Hear about every model call made through this package, e.g. to store its cost.
+ *
+ * @param listener - Called once per call; what it throws is ignored.
+ * @returns A function that stops listening.
+ */
+export function onModelCall(listener: (call: ModelCall) => void): () => void {
+  callListeners.add(listener);
+  return () => { callListeners.delete(listener); };
+}
+
+/** Write the `[llm]` line and tell every listener. */
+export function emitModelCall(call: ModelCall): void {
+  console.info(`[llm] ${JSON.stringify(call)}`);
+  for (const listener of callListeners) {
+    try { listener(call); } catch { /* a listener never breaks a call */ }
+  }
 }
 
 /**

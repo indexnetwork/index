@@ -22,7 +22,7 @@ import { listOwnersWithHeldOpenings } from '../../adapters/negotiation.database.
 import { isDormant } from '../../adapters/dormancy.database.adapter';
 import { isProfileHeld } from '../../adapters/profile-hold.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../../adapters/question-groups.database.adapter';
-import { createRedisClient, getRedisClient } from '../../adapters/cache.adapter';
+import { createRedisClient } from '../../adapters/cache.adapter';
 import { budgetEnabled } from '../../services/agent-budget.service';
 import { intentService } from '../../services/intent.service';
 import { introducerService } from '../../services/introducer.service';
@@ -31,7 +31,8 @@ import { ackPendingUserEvents, ackUserEvent, ensureUserEventGroup, readUserEvent
 
 import { HostedIndex } from './hosted.index';
 import { DurableStore } from './durable/store';
-import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, type Ensure, type HostedWork } from './durable/tasks';
+import { sweepTasks, type Sweep } from './durable/sweeps';
+import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, recoveryMark, wakeState, type Ensure, type HostedWork } from './durable/tasks';
 import { networkedIntentIds } from './morning.store';
 
 const logger = log.agent.from('IntentAgent');
@@ -42,10 +43,10 @@ const WAKE_GROUP = 'hosted-negotiator';
 const WAKE_BLOCK_MS = 2000;
 /** How long a question waits on its owner, from when they were shown it, before the agent decides without it. */
 const QUESTION_TTL_HOURS = 72;
-/** Shorter than the sweep interval, so one replica takes each sweep and a dead one does not hold the next. */
-const QUESTION_SWEEP_LOCK_SEC = 600;
-/** Shorter than the refill interval, so one replica takes each sweep and a dead one does not hold the next. */
-const REFILL_SWEEP_LOCK_SEC = 540;
+/** How often unanswered questions are checked for their time running out. */
+const QUESTION_SWEEP_MS = 15 * 60_000;
+/** How often free proposal slots are handed to held openings. */
+const REFILL_SWEEP_MS = 10 * 60_000;
 /** Each released negotiation is a model run, so a backlog drains over several sweeps. */
 const QUESTION_SWEEP_INTENTS = 20;
 /** Queued paid turns go out at this UTC hour when no morning brief carries them. */
@@ -70,6 +71,8 @@ export interface IntentAgentOptions {
   environment: string;
   /** Whether a morning brief runs; without one, queued paid turns go out at 08:00 UTC. */
   morningBrief: boolean;
+  /** More timed passes for this process's durable store to run, by name (the morning brief's tick). */
+  sweeps?: Record<string, Sweep>;
 }
 
 /** One frame as this host reads it; every other field is somebody else's business. */
@@ -120,8 +123,10 @@ export class IntentAgent {
       getNegotiation: async (userId, opportunityId) => {
         const record = await new HostedIndex(userId).getNegotiation(opportunityId).catch(() => null);
         if (!record) return null;
-        return { settledAt: record.settledAt, awaitingUserId: record.awaitingUserId };
+        return { settledAt: record.settledAt, awaitingUserId: record.awaitingUserId, turnCount: record.turnCount };
       },
+      wakeState: async (userId, intentId) => wakeState((await new HostedIndex(userId).listNegotiations())
+        .filter((negotiation) => negotiationScope(negotiation.intentId, negotiation.opportunityId) === intentId)),
       runNegotiate: (userId, intent, opportunityId, turnKey, signal) =>
         runNegotiate(new HostedIndex(userId), opportunityId, intent, { ...this.runtime(signal), turnKey }),
       report: (userId, intentId, opportunityId, signal) => this.report(userId, intentId, opportunityId, signal),
@@ -141,8 +146,14 @@ export class IntentAgent {
       verbose: (message, meta) => { logger.verbose(message, meta); },
     };
     this.hosted = hostedTasks(work, this.steer);
+    // Timed passes run as durable tasks too, so they run in this one process and pick up after a deploy.
+    const sweeps = sweepTasks({
+      questions: { everyMs: QUESTION_SWEEP_MS, run: () => this.expireQuestions() },
+      refill: { everyMs: REFILL_SWEEP_MS, run: () => this.refillAll() },
+      ...options.sweeps,
+    }, (line) => { work.onError(line); });
     const registry = createRegistry();
-    registry.install(defineExtension({ name: 'index-hosted', tasks: this.hosted.tasks }));
+    registry.install(defineExtension({ name: 'index-hosted', tasks: [...this.hosted.tasks, ...sweeps.tasks] }));
     this.store = new DurableStore({
       url: options.databaseUrl,
       environment: options.environment,
@@ -155,6 +166,8 @@ export class IntentAgent {
       onOpen: async () => {
         const dropped = await this.store.commit((tx) => forgetDead(tx));
         if (dropped) logger.warn('Dropped dead hosted tasks', { dropped });
+        const started = await this.store.commit((tx) => sweeps.ensureAll(tx));
+        if (started.length) logger.info('Sweeps scheduled', { sweeps: started });
       },
     });
     if (budgetEnabled()) {
@@ -169,8 +182,9 @@ export class IntentAgent {
 
   /** Start reading every owner's event stream. */
   async start(): Promise<void> {
-    await this.store.start();
+    // Running first: sweeps resume the moment the store opens, and they check it.
     this.running = true;
+    await this.store.start();
     this.abort = new AbortController();
     this.reader = createRedisClient();
     void this.follow(this.reader);
@@ -280,7 +294,6 @@ export class IntentAgent {
    */
   async expireQuestions(): Promise<void> {
     if (!this.running) return;
-    if (await getRedisClient().set('hosted:question-sweep', '1', 'EX', QUESTION_SWEEP_LOCK_SEC, 'NX') !== 'OK') return;
     const due = new Map<string, { userId: string; intentId: string; questionIds: Set<string> }>();
     const overdue = [
       ...await QuestionGroupsDatabaseAdapter.overdueQuestionIds(QUESTION_TTL_HOURS),
@@ -316,11 +329,10 @@ export class IntentAgent {
    * Give every owner's free proposal slots to the openings their agent held.
    * Slots free on events (a counterpart answers) and also with time (a
    * proposal left unanswered stops holding one), and nothing fires an event
-   * for the second, so this runs on a timer. One replica takes each sweep.
+   * for the second, so this runs as a sweep.
    */
   async refillAll(): Promise<void> {
     if (!this.running || !this.planner) return;
-    if (await getRedisClient().set('hosted:refill-sweep', '1', 'EX', REFILL_SWEEP_LOCK_SEC, 'NX') !== 'OK') return;
     const owners = await listOwnersWithHeldOpenings();
     for (const userId of owners) {
       if (!this.running) return;
@@ -620,8 +632,8 @@ export class IntentAgent {
    * stall is waiting on, and the turns nothing is holding, on every intent with
    * an open negotiation.
    *
-   * Work a restart already took up today, on the same negotiation state, is
-   * skipped: it ended held (a full inbox, the slot cap, the budget), and
+   * Work already run today on the same negotiation state, by a restart or by
+   * its own event, is skipped: it ended held (a full inbox, the slot cap, the budget), and
    * running it again would pay the model for the same answer. Whatever moves
    * it (a turn, an answer, a freed slot, the next day's budget) reaches it
    * through its own event or sweep.
@@ -637,7 +649,7 @@ export class IntentAgent {
       const intentId = negotiationScope(negotiation.intentId, negotiation.opportunityId);
       byIntent.set(intentId, [...byIntent.get(intentId) ?? [], negotiation]);
     }
-    const day = new Date().toISOString().slice(0, 10);
+    const now = Date.now();
     const items: Ensure[] = [];
     const marks: Record<string, string> = {};
     for (const [intentId, negotiations] of byIntent) {
@@ -648,12 +660,12 @@ export class IntentAgent {
       if (owed.wake) {
         const item = this.hosted.wake(userId, intentId, false);
         items.push(item);
-        marks[item.key] = `${day} ${[...turns].map(([id, count]) => `${id}:${count}`).sort().join(',')}`;
+        marks[item.key] = recoveryMark(now, wakeState(negotiations));
       }
       for (const opportunityId of owed.negotiate) {
         const item = this.hosted.negotiate(userId, intentId, opportunityId);
         items.push(item);
-        marks[item.key] = `${day} ${turns.get(opportunityId) ?? ''}`;
+        marks[item.key] = recoveryMark(now, `${turns.get(opportunityId) ?? ''}`);
       }
     }
     await this.store.commit(async (tx) => {

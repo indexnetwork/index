@@ -1,6 +1,7 @@
 import type { Redis } from 'ioredis';
 
 import { getRedisClient } from '../adapters/cache.adapter';
+import { kickIntroducer } from './introducer-kicks';
 import { log } from './log';
 
 /**
@@ -409,8 +410,11 @@ export async function publishUserInvalidation(
 ): Promise<void> {
   try {
     await publishUserEvent(userId, { type, id: crypto.randomUUID(), title: '', body: '', data: { intentId } });
-    // A waitlisted applicant's intent never joins the network, so the steward hears it here.
     if (intentId && (type === 'intent.created' || type === 'intent.updated')) {
+      // The introducer scores and matches it. Again a little later: its networks may be written just after it.
+      kickIntroducer('match');
+      kickIntroducer('match', 20_000);
+      // A waitlisted applicant's intent never joins the network, so the steward hears it here.
       // Dynamic import: breaks the cycle with steward-events and keeps this module free of DB imports.
       void import('./steward/steward-events')
         .then((m) => m.publishWaitlistedApplicantIntent(userId, intentId))

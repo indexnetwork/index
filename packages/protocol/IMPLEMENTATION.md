@@ -118,7 +118,7 @@ All interfaces are exported from the package root — import them with `import t
 
 ### 3. Compile the graphs
 
-Intent/network graph factories take the adapters above and return compiled LangGraphs.
+Intent/network graph factories take the adapters above and return runners: plain async functions with an `invoke(input)` that returns the final state.
 Opportunity read and lifecycle operations are plain async functions. The database ports
 `updateOpportunityStatus(id, status, acceptedBy?)` and
 `stampOpportunityActorAction(id, actorUserId, status, acceptedBy?)` do not capture

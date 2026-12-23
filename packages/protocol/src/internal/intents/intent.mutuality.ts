@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 
 import { createStructuredModel } from "../shared/agent/model.config.js";
 
@@ -30,8 +29,8 @@ export async function sideIsInterested(side: MutualitySide): Promise<boolean> {
     ? side.privateIntents.map((text) => `- ${text}`).join("\n")
     : "(none)";
   const result = await model.invoke([
-    new SystemMessage(SYSTEM),
-    new HumanMessage(`This side wants:\n${side.statement}\n\nThis side's private intents:\n${rules}\n\nThe other side's statement:\n${side.otherStatement}\n\nDoes the other statement satisfy what this side wants?`),
+    { role: "system", content: SYSTEM },
+    { role: "user", content: `This side wants:\n${side.statement}\n\nThis side's private intents:\n${rules}\n\nThe other side's statement:\n${side.otherStatement}\n\nDoes the other statement satisfy what this side wants?` },
   ]);
   return result.yes === true;
 }

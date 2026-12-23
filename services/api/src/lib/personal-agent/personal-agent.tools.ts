@@ -1,5 +1,5 @@
 import type { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
-import { jsonSchema, tool, type JSONSchema7, type ToolSet } from 'ai';
+import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { z } from 'zod-v4';
 
 import { registerMcpTools } from '../mcp/mcp.tools';
@@ -56,9 +56,9 @@ function recordMcpTools(principal: McpPrincipal): RecordedTool[] {
 }
 
 /** A tool's input as JSON Schema for the model; anything zod can't express is left open. */
-function toJsonSchema(schema?: z.ZodType): JSONSchema7 {
+function toJsonSchema(schema?: z.ZodType): Record<string, unknown> {
   if (!schema) return { type: 'object', properties: {} };
-  const { $schema: _ignored, ...rest } = z.toJSONSchema(schema, { io: 'input', target: 'draft-7', unrepresentable: 'any' }) as JSONSchema7 & { $schema?: string };
+  const { $schema: _ignored, ...rest } = z.toJSONSchema(schema, { io: 'input', target: 'draft-7', unrepresentable: 'any' }) as Record<string, unknown>;
   return rest;
 }
 
@@ -71,14 +71,19 @@ function resultText(result: CallToolResult): string {
   return result.isError ? `ERROR: ${text}` : text;
 }
 
+/** A tool's text as the model reads it; an error is flagged as one. */
+function textResult(text: string, isError: boolean) {
+  return { content: [{ type: 'text' as const, text }], details: undefined, ...(isError ? { isError: true } : {}) };
+}
+
 export interface PersonalAgentTools {
-  tools: ToolSet;
+  tools: AgentTool[];
   /** Names of tools that changed something, in call order. */
   changed: string[];
 }
 
 /**
- * The Index MCP tools as AI SDK tools for one owner's personal agent.
+ * The Index MCP tools as pi-agent-core tools for one owner's personal agent.
  *
  * Tools whose description starts "Agent tool" are for scheduled agent work
  * (the MCP instructions say never to call them on a person's request), so the
@@ -90,19 +95,23 @@ export interface PersonalAgentTools {
 export function personalAgentTools(userId: string): PersonalAgentTools {
   const principal: McpPrincipal = { userId, authKind: 'session' };
   const changed: string[] = [];
-  const tools: ToolSet = {};
+  const tools: AgentTool[] = [];
   for (const entry of recordMcpTools(principal)) {
     if (entry.description.startsWith('Agent tool')) continue;
-    tools[entry.name] = tool({
+    tools.push({
+      name: entry.name,
+      label: entry.name,
       description: entry.description,
-      inputSchema: jsonSchema(toJsonSchema(entry.inputSchema)),
-      execute: async (raw: unknown, options?: { abortSignal?: AbortSignal }) => {
+      parameters: toJsonSchema(entry.inputSchema),
+      // One call at a time: a change must land before the lookup after it.
+      executionMode: 'sequential',
+      execute: async (_callId, raw: unknown, signal?: AbortSignal) => {
         // The MCP server validates before calling a handler; so does this.
         const parsed = entry.inputSchema ? entry.inputSchema.safeParse(raw ?? {}) : { success: true as const, data: raw ?? {} };
-        if (!parsed.success) return `ERROR: invalid input for ${entry.name}: ${parsed.error.message}`;
-        const result = await entry.handler(parsed.data, inProcessContext(options?.abortSignal));
+        if (!parsed.success) return textResult(`ERROR: invalid input for ${entry.name}: ${parsed.error.message}`, true);
+        const result = await entry.handler(parsed.data, inProcessContext(signal));
         if (!entry.readOnly && !result.isError) changed.push(entry.name);
-        return resultText(result);
+        return textResult(resultText(result), result.isError === true);
       },
     });
   }

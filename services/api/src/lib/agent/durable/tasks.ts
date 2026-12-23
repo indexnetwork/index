@@ -71,8 +71,10 @@ export const QueueDoc = defineDocFamily<{ turns: Record<string, JsonObject>; spe
  * What a restart's catch-up last took up for an owner, by task key: the day
  * and the negotiation state the work stood on. A restart skips what has not
  * moved since, so a turn held by a full inbox or the budget is not run
- * through the model again on every deploy. A run that never reached the
- * model forgets its mark, so the next restart tries it again.
+ * through the model again on every deploy. A run that ends held writes the
+ * mark too, so work its own event already ran is not run again either. A
+ * run that never reached the model forgets its mark, so the next restart
+ * tries it again.
  */
 export const RecoveredDoc = defineDocFamily<{ marks: Record<string, string> }, null>({
   family: true,
@@ -82,6 +84,29 @@ export const RecoveredDoc = defineDocFamily<{ marks: Record<string, string> }, n
   initial: () => ({ marks: {} }),
   checkpointWhen,
 });
+
+/**
+ * @param now - The clock, in ms.
+ * @param state - The negotiation state the work stood on.
+ * @returns The mark a restart compares: the UTC day, so everything is tried once a day, and the state.
+ */
+export function recoveryMark(now: number, state: string): string {
+  return `${new Date(now).toISOString().slice(0, 10)} ${state}`;
+}
+
+/**
+ * @param negotiations - One intent's negotiations.
+ * @returns What a wake on that intent stands on: each negotiation's turn count.
+ */
+export function wakeState(negotiations: readonly { opportunityId: string; turnCount: number }[]): string {
+  return negotiations.map((negotiation) => `${negotiation.opportunityId}:${negotiation.turnCount}`).sort().join(',');
+}
+
+/** Tell the next restart this key already ran on this state. */
+async function rememberRecovered(tx: Tx, userId: string, key: string, mark: string): Promise<void> {
+  const seen = await tx.doc(RecoveredDoc, userId, null);
+  if (seen.marks[key] !== mark) seen.marks[key] = mark;
+}
 
 /** Let the next restart take this key up again. */
 async function forgetRecovered(tx: Tx, userId: string, key: string): Promise<void> {
@@ -93,6 +118,7 @@ async function forgetRecovered(tx: Tx, userId: string, key: string): Promise<voi
 export interface NegotiationSeat {
   settledAt: string | null;
   awaitingUserId: string | null;
+  turnCount: number;
 }
 
 /** What the tasks ask the process for. Every call reads Index fresh. */
@@ -104,6 +130,8 @@ export interface HostedWork {
   notify(userId: string, intentId: string, text: string): Promise<void>;
   closeInitiation(userId: string, intent: Intent, signal: AbortSignal): Promise<'pending' | 'idle' | 'done'>;
   getNegotiation(userId: string, opportunityId: string): Promise<NegotiationSeat | null>;
+  /** What a wake on this intent stands on now (see {@link wakeState}). */
+  wakeState(userId: string, intentId: string): Promise<string>;
   /** `turnKey` makes a rerun of the same turn idempotent at Index. */
   runNegotiate(userId: string, intent: Intent, opportunityId: string, turnKey: string, signal: AbortSignal): Promise<NegotiateRun>;
   report(userId: string, intentId: string, opportunityId: string, signal: AbortSignal): Promise<void>;
@@ -292,8 +320,10 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
           return runtime.sleepUntil(runtime.now() + delay, { ...task.state.checkpoint, attempt: next }, ctx);
         }
         // A message no step read, because the wake was done with its last one, gets a run of its own.
-        const ran = reached;
-        return finish(runtime, key, again, ran ? undefined : (tx) => forgetRecovered(tx, userId, key), () => {
+        // What this wake left standing is what a restart would wake on again.
+        const stood = reached ? await work.wakeState(userId, intentId).catch(() => null) : null;
+        const mark = stood === null ? null : recoveryMark(runtime.now(), stood);
+        return finish(runtime, key, again, (tx) => mark === null ? forgetRecovered(tx, userId, key) : rememberRecovered(tx, userId, key, mark), () => {
           const unread = (steer.get(inbox)?.length ?? 0) > 0;
           if (!unread) steer.delete(inbox);
           return unread;
@@ -355,6 +385,7 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
         const { userId, intentId, opportunityId } = task.input;
         const stall = keys.unread(userId, opportunityId);
         let outcome = 'none' as 'none' | 'turn' | 'held' | 'stall' | 'failed';
+        let turnCount = 0;
         await guarded(runtime, 'Hosted negotiation failed', async () => {
           if (!await work.holdsSeat(userId)) return;
           const intent = await work.activeIntent(userId, intentId);
@@ -362,6 +393,7 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
           // A turn that hit the limit without settling still reaches here with nobody awaiting.
           const record = await work.getNegotiation(userId, opportunityId);
           if (!record || record.settledAt || record.awaitingUserId !== userId) return;
+          turnCount = record.turnCount;
           outcome = 'failed';
           const result = await work.runNegotiate(userId, intent, opportunityId, `${runtime.taskId}`, runtime.signal);
           outcome = 'turn' in result ? 'turn' : 'held' in result ? 'held' : 'stall';
@@ -370,6 +402,8 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
         const key = keys.negotiate(userId, opportunityId);
         return finish(runtime, key, again, async (tx) => {
           if (ran === 'none' || ran === 'failed') await forgetRecovered(tx, userId, key);
+          // Held or stalled at this turn: a restart that finds it still here has nothing new to run.
+          if (ran === 'held' || ran === 'stall') await rememberRecovered(tx, userId, key, recoveryMark(runtime.now(), `${turnCount}`));
           const state = await tx.doc(HostedDoc);
           if (ran === 'turn') delete state.unread[stall];
           if (ran === 'stall') state.unread[stall] = intentId;

@@ -1,9 +1,8 @@
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 
 import { log } from "../shared/observability/log.js";
 import { Timed } from "../shared/observability/performance.js";
-import { createStructuredModel } from "../shared/agent/model.config.js";
+import { createStructuredModel, type ChatMessage } from "../shared/agent/model.config.js";
 import { invokeWithAbortSignal } from "../shared/agent/model-signal.js";
 
 // ─── Response schema ───────────────────────────────────────────────────────────
@@ -67,7 +66,7 @@ OUTPUT RULES:
  * LLM-based agent that ranks public communities against a user's profile.
  * Used during onboarding step 6 to surface the most relevant communities first.
  *
- * Follows the shared agent pattern: `withStructuredOutput`, `invokeWithAbortSignal`,
+ * Follows the shared agent pattern: `createStructuredModel`, `invokeWithAbortSignal`,
  * null-on-error fallback.  `createStructuredModel` is called inside the constructor
  * (not at module level) so that importing this module does not require
  * OPENROUTER_API_KEY to be set — tests that import the communities capability without a
@@ -104,9 +103,9 @@ export class NetworkRecommender {
 
     const prompt = `## User Context\n${userSection}\n\n## Communities to Rank\n${networkList}`;
 
-    const messages = [
-      new SystemMessage(systemPrompt),
-      new HumanMessage(prompt),
+    const messages: ChatMessage[] = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: prompt },
     ];
 
     try {

@@ -3,7 +3,7 @@ import { userDatabaseAdapter } from '../../adapters/database.adapter';
 import { ConversationService } from '../../services/conversation.service';
 import { escapeHtml } from '../escapeHtml';
 import { log } from '../log';
-import { MAX_TURN_TEXT, takePersonalTurn } from '../personal-agent/turn';
+import { MAX_TURN_TEXT, queueEmailTurn, type TurnEmail } from '../personal-agent/turn';
 
 import { bareAddress, fetchReceivedEmail, isAutomatedReply, replyText, senderAuthenticated, type ReceivedEmail, type ReceivedEmailEvent } from './inbound-email';
 import { readReplyAddress, replyAddress } from './reply-address';
@@ -133,24 +133,18 @@ export class EmailReplyService {
     return 'accepted';
   }
 
-  /** Run the owner's turn and email the agent's answer back in the same thread. */
+  /** Queue the owner's turn; its task emails the agent's answer back in the same thread. */
   private async answer(owner: { id: string; name: string; email: string }, email: ReceivedEmail, text: string): Promise<void> {
-    const turn = await takePersonalTurn(this.conversations, { userId: owner.id, userName: owner.name, text, source: 'email' });
-    if (!turn.ok) logger.error('Personal agent turn from email failed', { userId: owner.id, error: turn.error });
-    const said = turn.ok ? turn.text : "I couldn't finish that just now. Try again in a moment, or open our chat on Index.";
-
-    const reply = agentReplyTemplate({ text: said, subject: email.subject, chatUrl: WEB_APP_URL });
     const references = [email.headers.references, email.messageId].filter(Boolean).join(' ').trim();
-    await executeSendEmail({
-      to: owner.email,
-      from: AGENT_FROM,
-      replyTo: replyAddress(owner.id) ?? undefined,
-      kind: 'agent_reply',
+    await queueEmailTurn(this.conversations, {
       userId: owner.id,
-      ...reply,
-      headers: {
-        ...(email.messageId ? { 'In-Reply-To': email.messageId } : {}),
-        ...(references ? { References: references } : {}),
+      userName: owner.name,
+      text,
+      email: {
+        to: owner.email,
+        subject: email.subject,
+        ...(email.messageId ? { messageId: email.messageId } : {}),
+        ...(references ? { references } : {}),
       },
     });
   }
@@ -174,3 +168,26 @@ export class EmailReplyService {
 }
 
 export const emailReplyService = new EmailReplyService();
+
+/**
+ * Email the agent's answer to an emailed message, in the same thread.
+ *
+ * @param userId - The owner.
+ * @param email - Where the owner wrote from, and the thread to answer in.
+ * @param text - The agent's answer.
+ */
+export async function emailAgentAnswer(userId: string, email: TurnEmail, text: string): Promise<void> {
+  const reply = agentReplyTemplate({ text, subject: email.subject, chatUrl: WEB_APP_URL });
+  await executeSendEmail({
+    to: email.to,
+    from: AGENT_FROM,
+    replyTo: replyAddress(userId) ?? undefined,
+    kind: 'agent_reply',
+    userId,
+    ...reply,
+    headers: {
+      ...(email.messageId ? { 'In-Reply-To': email.messageId } : {}),
+      ...(email.references ? { References: email.references } : {}),
+    },
+  });
+}

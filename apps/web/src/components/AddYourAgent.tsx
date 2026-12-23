@@ -8,7 +8,7 @@ import { agentPrompt } from "@/lib/agent-prompt";
 const btn: CSSProperties = { textDecoration: "none", color: "inherit", cursor: "pointer" };
 const title_: CSSProperties = { fontFamily: "'IBM Plex Sans', sans-serif", fontSize: 15, fontWeight: 600, color: "#000" };
 const blurb: CSSProperties = { fontFamily: "'IBM Plex Sans', sans-serif", fontSize: 13, lineHeight: 1.45, color: "#5a5548" };
-const code: CSSProperties = { fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: 11, lineHeight: 1.5, color: "#000", background: "#f7f7f5", borderRadius: 2 };
+const code: CSSProperties = { fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: 11, lineHeight: 1.5, color: "#000", background: "var(--ag-inset, #f7f7f5)", borderRadius: 2 };
 
 function Choice({ title, detail, action }: { title: string; detail: ReactNode; action: ReactNode }) {
   return (

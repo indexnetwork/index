@@ -5,6 +5,7 @@ import { applyOpportunityEvent } from '../lib/opportunity/opportunity.command';
 import * as schema from '../schemas/database.schema';
 import type { IntroducerReportSetting, OpportunityProposalActor, OpportunityProposalStatus } from '../schemas/database.schema';
 import { allowsSeatSql } from '../lib/intent/allowed-seats';
+import { kickIntroducer } from '../lib/introducer-kicks';
 
 const { contacts, users, opportunityProposals, introducerExclusions } = schema;
 
@@ -862,6 +863,8 @@ export class IntroducerDatabaseAdapter {
       metadata: { introducer: { userId: r.introducerUserId, context: r.draft }, card: { member: r.intentLine, contact: r.contactLine } },
       status: 'checking' as const,
     }))).onConflictDoNothing();
+    // New checking pairs: research their contacts.
+    kickIntroducer('research');
   }
 
   // ─── the desk ──────────────────────────────────────────────────────────────
@@ -1479,6 +1482,22 @@ export class IntroducerDatabaseAdapter {
    * research (skipping ones tried 3 times or within 30 minutes), ones already
    * found not to exist online, and ones already found (judged, not researched, at most every 30 minutes).
    */
+  /** Whether any checking pair is left for research to settle, due now or after its backoff. */
+  async hasChecking(): Promise<boolean> {
+    const result = await db.execute(sql`
+      select 1
+      from opportunity_proposals p
+      join intents i on i.id = p.intent_id
+      join users u on u.id = i.user_id
+      join contacts c on c.id = p.contact_id
+      left join contact_research r on r.email = lower(c.email)
+      where p.status = 'checking' and ${VISIBLE_MEMBER_SIDE} and ${OPEN_CONTACT_SIDE} and ${IN_POOL}
+        and (r.status in ('not_found', 'found') or (r.status is null and (r.email is null or r.attempts < 3)))
+      limit 1
+    `);
+    return rowsOf(result).length > 0;
+  }
+
   async checkingDue(limit: number): Promise<{ email: string; contact: ContactCard }[]> {
     const result = await db.execute(sql`
       select * from (
@@ -1894,6 +1913,15 @@ export class IntroducerDatabaseAdapter {
    * this on does not email old matches.
    */
   async ghostInviteDue(limit: number, since: Date): Promise<GhostInviteRow[]> {
+    return this.ghostInvites(limit, since, false);
+  }
+
+  /** Whether an invitation waits out its person's one-a-day cap, so the step knows to look again later. */
+  async ghostInviteHeld(since: Date): Promise<boolean> {
+    return (await this.ghostInvites(1, since, true)).length > 0;
+  }
+
+  private async ghostInvites(limit: number, since: Date, held: boolean): Promise<GhostInviteRow[]> {
     const result = await db.execute(sql`
       select * from (
         select distinct on (g.id)
@@ -1922,7 +1950,7 @@ export class IntroducerDatabaseAdapter {
           )
           and g.email like '%@%.%' and g.email not like '%.invalid'
           and not exists (select 1 from do_not_contact dnc where dnc.email = lower(g.email))
-          and not exists (
+          and ${held ? sql`exists` : sql`not exists`} (
             select 1 from opportunities o2
             where o2.actors @> jsonb_build_array(jsonb_build_object('userId', g.id))
               and (o2.metadata->>'ghostInvitedAt')::timestamptz > now() - interval '1 day'

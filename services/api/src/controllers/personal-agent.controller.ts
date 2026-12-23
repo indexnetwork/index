@@ -37,7 +37,7 @@ export class PersonalAgentController {
       const resolved = await this.conversationService.resolveId(AGENT_DM_ID, user.id);
       if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
       const messages = await this.conversationService.getMessages(resolved.id, { userId: user.id, scope: PERSONAL_SCOPE, limit: PAGE });
-      return Response.json({ messages, busy: isTurnRunning(user.id) });
+      return Response.json({ messages, busy: await isTurnRunning(user.id) });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       logger.error('getMessages failed', { userId: user.id, error: message });
@@ -66,7 +66,7 @@ export class PersonalAgentController {
   @Post('/new')
   @UseGuards(SessionOnlyGuard)
   async newChat(_req: Request, user: AuthenticatedUser) {
-    if (isTurnRunning(user.id)) return Response.json({ error: 'Your agent is still working on your last message.' }, { status: 409 });
+    if (await isTurnRunning(user.id)) return Response.json({ error: 'Your agent is still working on your last message.' }, { status: 409 });
     try {
       const resolved = await this.conversationService.resolveId(AGENT_DM_ID, user.id);
       if ('error' in resolved) return Response.json({ error: resolved.error }, { status: resolved.status });
@@ -136,7 +136,7 @@ export class PersonalAgentController {
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if (!text) return Response.json({ error: 'text is required' }, { status: 400 });
     if (text.length > MAX_TEXT) return Response.json({ error: `text must be at most ${MAX_TEXT} characters` }, { status: 400 });
-    if (isTurnRunning(user.id)) return Response.json({ error: 'Your agent is still working on your last message.' }, { status: 409 });
+    if (await isTurnRunning(user.id)) return Response.json({ error: 'Your agent is still working on your last message.' }, { status: 409 });
 
     try {
       const turn = await takePersonalTurn(this.conversationService, { userId: user.id, userName: user.name, text });

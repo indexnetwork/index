@@ -2,7 +2,7 @@ import { requestContext } from "../observability/request-context.js";
 
 /**
  * Combines an explicit per-call AbortSignal with the current request signal.
- * Either signal aborting should cancel the downstream LangChain/OpenAI call.
+ * Either signal aborting should cancel the downstream model call.
  */
 function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
   if (signals.length === 1) return signals[0];
@@ -24,7 +24,7 @@ function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
 }
 
 /**
- * Returns a LangChain RunnableConfig carrying the active AbortSignal(s),
+ * Returns call options carrying the active AbortSignal(s),
  * when the host installed one in AsyncLocalStorage or a caller
  * supplied an explicit signal.
  */
@@ -35,7 +35,7 @@ export function getAbortSignalConfig(signal?: AbortSignal): { signal: AbortSigna
   return signals.length > 0 ? { signal: combineAbortSignals(signals) } : undefined;
 }
 
-/** Invokes a LangChain runnable with the current request AbortSignal when present. */
+/** Invokes a model with the current request AbortSignal when present. */
 export async function invokeWithAbortSignal<TInput, TOutput>(
   runnable: { invoke(input: TInput, config?: { signal?: AbortSignal; metadata?: Record<string, unknown>; tags?: string[] }): Promise<TOutput> },
   input: TInput,

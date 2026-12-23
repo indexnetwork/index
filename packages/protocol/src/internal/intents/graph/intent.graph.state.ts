@@ -1,6 +1,5 @@
-import { Annotation } from "@langchain/langgraph";
-import { BaseMessage } from "@langchain/core/messages";
-import { InferredIntent } from "../intent.inferrer.js";
+import { field } from "../../shared/agent/graph.state.js";
+import type { ConversationMessage, InferredIntent } from "../intent.inferrer.js";
 import { SemanticVerifierOutput } from "../intent.verifier.js";
 import type { IntentSemanticMetadata } from "../intent.admission.js";
 import type { PreparedIntent, PrepareResult } from "../intent.preparer.js";
@@ -74,34 +73,34 @@ export type TransitionOutcome =
   | { kind: 'enqueue_failed'; id: string; status: IntentLifecycleStatus; lifecycleVersionMs: number };
 
 /**
- * The Graph State using LangGraph Annotations.
+ * The graph state: one field per value, each with its update rule.
  * This acts as the central bus for data flowing through our graph.
  */
-export const IntentGraphState = Annotation.Root({
+export const IntentGraphState = {
   // --- Inputs (Required at start) ---
 
   /**
    * The unique identifier of the user whose intents are being processed.
    * Required for database operations.
    */
-  userId: Annotation<string>,
+  userId: field<string>(),
 
   /**
    * The user's profile context (Identity, Narrative, etc.)
    */
-  userProfile: Annotation<string>,
+  userProfile: field<string>(),
 
   /**
    * Explicit input content (e.g., user message).
    * Omitted for read, archive, and status operations.
    */
-  inputContent: Annotation<string | undefined>,
+  inputContent: field<string | undefined>(),
 
   /** Host-authorized preparation, reused without admission. Null metadata means the final text was edited. Never pass client-supplied objects here. */
-  preparation: Annotation<PreparedIntent | undefined>,
+  preparation: field<PreparedIntent | undefined>(),
 
   /** The full preparation outcome for an unprepared create, including repairable feedback. */
-  preparationResult: Annotation<PrepareResult | undefined>,
+  preparationResult: field<PrepareResult | undefined>(),
 
   /**
    * Conversation history for context-aware intent inference.
@@ -109,7 +108,7 @@ export const IntentGraphState = Annotation.Root({
    * Limited to recent messages (typically last 10) for token efficiency.
    * Optional - if not provided, intent inference uses only inputContent.
    */
-  conversationContext: Annotation<BaseMessage[] | undefined>({
+  conversationContext: field<ConversationMessage[] | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
@@ -123,19 +122,19 @@ export const IntentGraphState = Annotation.Root({
    * - none of the above → read (query fast path)
    * Exactly one of {content, archive, status} may be set per invoke.
    */
-  targetIntentIds: Annotation<string[] | undefined>({
+  targetIntentIds: field<string[] | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
 
   /** Archive route: expire every id in `targetIntentIds`. Requires `targetIntentIds`. */
-  archive: Annotation<boolean>({
+  archive: field<boolean>({
     reducer: (curr, next) => next ?? curr,
     default: () => false,
   }),
 
   /** Transition route: pause/resume the single id in `targetIntentIds`. Requires `targetIntentIds`. */
-  status: Annotation<'active' | 'paused' | undefined>({
+  status: field<'active' | 'paused' | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
@@ -144,23 +143,23 @@ export const IntentGraphState = Annotation.Root({
    * Optional material compare-and-set guard used only by recovery-answer
    * updates. The database rechecks it while holding the final intent row lock.
    */
-  expectedIntentFingerprint: Annotation<string | undefined>({
+  expectedIntentFingerprint: field<string | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
 
   /** Client-owned label written on create or update. Undefined leaves it; null clears it. */
-  sourceType: Annotation<string | null | undefined>,
+  sourceType: field<string | null | undefined>(),
 
   /** Client-owned reference written on create or update. Undefined leaves it; null clears it. */
-  sourceId: Annotation<string | null | undefined>,
+  sourceId: field<string | null | undefined>(),
 
   /**
    * Optional network scope (network ID) for read operations. Prep always
    * fetches ALL user intents via getActiveIntents(userId) regardless of network
    * scope (for explicit update ownership).
    */
-  networkId: Annotation<string | undefined>({
+  networkId: field<string | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
@@ -170,31 +169,31 @@ export const IntentGraphState = Annotation.Root({
    * this list is written to `intent_networks`, each one membership-checked;
    * nothing is inferred or scored. An empty list creates an unlinked intent.
    */
-  networkIds: Annotation<string[] | undefined>({
+  networkIds: field<string[] | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
 
   /** Applied to every network this create links. Omitted means networks_only. */
-  visibility: Annotation<'networks_only' | 'mutuals_only' | undefined>({
+  visibility: field<'networks_only' | 'mutuals_only' | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
 
   /** Only the owner's agent reads this intent. Skips admission when set on create. */
-  isPrivate: Annotation<boolean | undefined>({
+  isPrivate: field<boolean | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
 
   /** Focused request scope type for write-side assignment and follow-up queues. */
-  scopeType: Annotation<ScopeType | undefined>({
+  scopeType: field<ScopeType | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
 
   /** Focused request scope id. When scopeType is `network`, this is the focused network id. */
-  scopeId: Annotation<string | undefined>({
+  scopeId: field<string | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
@@ -202,7 +201,7 @@ export const IntentGraphState = Annotation.Root({
   // --- Populated by Graph (Prep Node) ---
 
   /** IDs of active intents owned by the graph user, used to fail closed on explicit updates. */
-  activeIntentIds: Annotation<string[]>({
+  activeIntentIds: field<string[]>({
     reducer: (curr, next) => next,
     default: () => [],
   }),
@@ -212,7 +211,7 @@ export const IntentGraphState = Annotation.Root({
   /**
    * List of raw intents extracted from text.
    */
-  inferredIntents: Annotation<InferredIntent[]>({
+  inferredIntents: field<InferredIntent[]>({
     reducer: (curr, next) => next, // Overwrite with new inference
     default: () => [],
   }),
@@ -221,13 +220,13 @@ export const IntentGraphState = Annotation.Root({
    * List of intents that have passed semantic verification.
    * Invalid intents are filtered out before reaching this state.
    */
-  verifiedIntents: Annotation<VerifiedIntent[]>({
+  verifiedIntents: field<VerifiedIntent[]>({
     reducer: (curr, next) => next,
     default: () => [],
   }),
 
   /** Structured reasons for candidates rejected before persistence. */
-  validationFailures: Annotation<IntentValidationFailure[]>({
+  validationFailures: field<IntentValidationFailure[]>({
     reducer: (curr, next) => next,
     default: () => [],
   }),
@@ -237,7 +236,7 @@ export const IntentGraphState = Annotation.Root({
   /**
    * Final actions to be performed on the DB (Create, Update, Expire, Transition).
    */
-  actions: Annotation<IntentGraphAction[]>({
+  actions: field<IntentGraphAction[]>({
     reducer: (curr, next) => next,
     default: () => [],
   }),
@@ -246,13 +245,13 @@ export const IntentGraphState = Annotation.Root({
    * Results of executing actions against the database.
    * Populated by executorNode after actions are persisted.
    */
-  executionResults: Annotation<ExecutionResult[]>({
+  executionResults: field<ExecutionResult[]>({
     reducer: (curr, next) => next,
     default: () => [],
   }),
 
   /** Detailed outcome of a `transition` action, for host-side status mapping. */
-  transitionResult: Annotation<TransitionOutcome | undefined>({
+  transitionResult: field<TransitionOutcome | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
@@ -263,7 +262,7 @@ export const IntentGraphState = Annotation.Root({
    * If set, indicates a fatal error that should short-circuit the graph to END.
    * Populated by prep when a precondition fails (e.g. missing profile).
    */
-  error: Annotation<string | undefined>({
+  error: field<string | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
@@ -275,13 +274,13 @@ export const IntentGraphState = Annotation.Root({
    * Used for observability: surfaces internal processing steps (inference,
    * verification with Felicity scores, reconciliation) to the frontend.
    */
-  trace: Annotation<Array<{ node: string; detail?: string; data?: Record<string, unknown> }>>({
+  trace: field<Array<{ node: string; detail?: string; data?: Record<string, unknown> }>>({
     reducer: (curr, next) => [...curr, ...(next || [])],
     default: () => [],
   }),
 
   /** Timing records for each agent invocation within this graph run. */
-  agentTimings: Annotation<DebugMetaAgent[]>({
+  agentTimings: field<DebugMetaAgent[]>({
     reducer: (acc, val) => [...acc, ...val],
     default: () => [],
   }),
@@ -294,7 +293,7 @@ export const IntentGraphState = Annotation.Root({
    * returns the caller's own intents across all networks in this set (scope-aware
    * default path). Derived by the host from the scope envelope plus memberships.
    */
-  networkScope: Annotation<string[] | undefined>({
+  networkScope: field<string[] | undefined>({
     reducer: (_curr, next) => next,
     default: () => undefined,
   }),
@@ -303,7 +302,7 @@ export const IntentGraphState = Annotation.Root({
    * For read mode: filter intents by a specific user when reading in a network.
    * When omitted and network-scoped, returns all intents in the network.
    */
-  queryUserId: Annotation<string | undefined>({
+  queryUserId: field<string | undefined>({
     reducer: (curr, next) => next ?? curr,
     default: () => undefined,
   }),
@@ -312,7 +311,7 @@ export const IntentGraphState = Annotation.Root({
    * For read mode: when true, return all of the current user's intents
    * ignoring network scope. Used when the caller requests a global list.
    */
-  allUserIntents: Annotation<boolean>({
+  allUserIntents: field<boolean>({
     reducer: (curr, next) => next ?? curr,
     default: () => false,
   }),
@@ -320,7 +319,7 @@ export const IntentGraphState = Annotation.Root({
   /**
    * Output of read mode: queried intents with count and optional metadata.
    */
-  readResult: Annotation<{
+  readResult: field<{
     count: number;
     intents: Array<{
       id: string;
@@ -336,4 +335,4 @@ export const IntentGraphState = Annotation.Root({
     reducer: (curr, next) => next,
     default: () => undefined,
   }),
-});
+};

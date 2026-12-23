@@ -1,6 +1,5 @@
-import { createModel, type Model } from '../lib/ai/model';
+import { answer, createModel, type Model } from '../lib/ai/model';
 import { decideNegotiationOpening, identityPairKeyOf } from '@indexnetwork/protocol';
-import { generateText, jsonSchema, Output } from 'ai';
 
 import { auth } from '../lib/betterauth/auth.instance';
 import { executeSendEmail } from '../lib/email/transport.helper';
@@ -94,7 +93,7 @@ interface ScreenResult {
   pairs: { i: number; member: string; contact: string; intro: string }[];
 }
 
-const screenSchema = jsonSchema<ScreenResult>({
+const screenSchema = {
   type: 'object',
   properties: {
     pairs: {
@@ -114,7 +113,7 @@ const screenSchema = jsonSchema<ScreenResult>({
   },
   required: ['pairs'],
   additionalProperties: false,
-});
+};
 
 export type ImportOutcome =
   | { kind: 'ok'; total: number; onIndex: number }
@@ -530,9 +529,9 @@ export class IntroducerService {
    * would help. One that clears the threshold is matched to introducers at
    * once, since it may be older than the sweep's cursor; the rest are never
    * shown to them. A failed judgment leaves the intent for the next pass.
-   * @returns How many were scored.
+   * @returns How many were scored, of how many were read.
    */
-  async scoreIntents(limit: number): Promise<number> {
+  async scoreIntents(limit: number): Promise<{ scored: number; seen: number }> {
     const pending = await this.adapter.unscoredIntents(limit);
     let scored = 0;
     for (let i = 0; i < pending.length; i += SCORE_CONCURRENCY) {
@@ -547,7 +546,7 @@ export class IntroducerService {
       }));
     }
     if (scored) logger.info('Scored introduction potential', { scored });
-    return scored;
+    return { scored, seen: pending.length };
   }
 
   /** A new public intent: find who, among the members who can see it, knows someone for it. */
@@ -575,9 +574,8 @@ export class IntroducerService {
   private async screen(batch: MatchCandidate[]) {
     const list = batch.map((c, i) =>
       `${i}. ${firstName(c.member.name)} wants: ${clip(c.member.intentText, 300)}\n   Contact: ${cardText(c.contact)}`).join('\n');
-    const { output } = await generateText({
-      model: introModel(),
-      output: Output.object({ schema: screenSchema }),
+    const output = await answer<ScreenResult | undefined>(introModel(), {
+      schema: screenSchema,
       prompt: [
         'Someone is deciding which people from their address book to introduce to members of their network.',
         'Each numbered item is a member and what they want, then one of the introducer\'s contacts as their address book has them: name, role, company, email domain.',
@@ -607,39 +605,61 @@ export class IntroducerService {
       });
   }
 
-  private sweepCursor = new Date(Date.now() - 60 * 60_000);
-  private sweeping = false;
   private researching = false;
 
   /**
-   * The background pass, every few minutes: embed contact cards still
-   * missing one, match public intents created since the last pass, start
-   * researching contacts with new pairs beside the pass, and email contacts
-   * a member said yes to. Every step is idempotent, so a missed or repeated
+   * Match step, woken when an intent is written: embed contact cards still
+   * missing one, score intents nobody has scored, and match public intents
+   * created since the last pass. Every part is idempotent, so a repeated
    * pass is harmless.
+   *
+   * @param since - Where the last pass stopped matching intents. Default: an hour back.
+   * @returns Where this pass stopped, whether more is due now, and whether a scoring failed and waits for a retry.
    */
-  async sweep(): Promise<void> {
-    if (this.sweeping) return;
-    this.sweeping = true;
-    try {
-      await this.embedContacts(500);
-      const retired = await this.adapter.retireStaleChecking(FAILURES.not_visible);
-      if (retired) logger.info('Retired checking pairs nothing can work on', { retired });
-      await this.scoreIntents(SCORE_BATCH);
-      const fresh = await this.adapter.publicIntentsSince(this.sweepCursor, 100);
-      for (const intent of fresh) {
-        await this.matchIntent(intent.id).catch((error) => logger.warn('Matching an intent failed', { intentId: intent.id, error: String(error) }));
-        this.sweepCursor = intent.createdAt;
-      }
-      // Research makes slow paid calls: it runs on its own, never holding up matching or outreach.
-      void this.researchStep().catch((error) => logger.warn('Contact research step failed', { error: String(error) }));
-      await this.outreach();
-      await this.memberIntros();
-      await this.answered();
-      await this.ghostInvites();
-    } finally {
-      this.sweeping = false;
+  async matchStep(since?: Date): Promise<{ cursor: Date; more: boolean; failed: boolean }> {
+    let cursor = since ?? new Date(Date.now() - 60 * 60_000);
+    const embedded = await this.embedContacts(500);
+    const scoring = await this.scoreIntents(SCORE_BATCH);
+    const fresh = await this.adapter.publicIntentsSince(cursor, 100);
+    for (const intent of fresh) {
+      await this.matchIntent(intent.id).catch((error) => logger.warn('Matching an intent failed', { intentId: intent.id, error: String(error) }));
+      cursor = intent.createdAt;
     }
+    return {
+      cursor,
+      more: embedded.length >= 500 || (scoring.seen >= SCORE_BATCH && scoring.scored > 0) || fresh.length >= 100,
+      failed: scoring.scored < scoring.seen,
+    };
+  }
+
+  /**
+   * Research step, woken when checking pairs are made: settle checking pairs
+   * nothing can work on, then research the contacts that are due.
+   *
+   * @returns Whether more is due now, and whether pairs are left checking (a contact in its backoff).
+   */
+  async researchPass(): Promise<{ more: boolean; waiting: boolean }> {
+    const retired = await this.adapter.retireStaleChecking(FAILURES.not_visible);
+    if (retired) logger.info('Retired checking pairs nothing can work on', { retired });
+    const researched = await this.researchStep();
+    return { more: researched >= RESEARCH_PER_SWEEP, waiting: this.researchOn() && await this.adapter.hasChecking() };
+  }
+
+  private researchOn(): boolean {
+    return CONTACT_RESEARCH_ENABLED && !!process.env.PARALLELS_API_KEY;
+  }
+
+  /**
+   * Email step, woken when an opportunity moves: email contacts a member said
+   * yes to, introduced members, members whose contact said yes, and people
+   * not on Index a member said yes to.
+   *
+   * @returns Whether more is due now, and whether a send failed or an invitation waits out its daily cap.
+   */
+  async emailsStep(): Promise<{ more: boolean; waiting: boolean }> {
+    const results = [await this.outreach(), await this.memberIntros(), await this.answered(), await this.ghostInvites()];
+    const held = await this.adapter.ghostInviteHeld(GHOST_INVITES_SINCE);
+    return { more: results.some((r) => r.full), waiting: held || results.some((r) => r.failed) };
   }
 
   // ─── research ──────────────────────────────────────────────────────────────
@@ -648,9 +668,10 @@ export class IntroducerService {
    * Research each contact with a checking pair once per email: make the
    * identity-only seat, or settle the pairs when there is no one to find.
    * At most 10 emails per pass, 3 at a time; a pass still running skips the next.
+   * @returns How many emails were due, or 0 with research off.
    */
-  async researchStep(): Promise<void> {
-    if (!CONTACT_RESEARCH_ENABLED || this.researching || !process.env.PARALLELS_API_KEY) return;
+  async researchStep(): Promise<number> {
+    if (!this.researchOn() || this.researching) return 0;
     this.researching = true;
     try {
       const due = await this.adapter.checkingDue(RESEARCH_PER_SWEEP);
@@ -662,6 +683,7 @@ export class IntroducerService {
         }
       };
       await Promise.all(Array.from({ length: Math.min(RESEARCH_CONCURRENCY, due.length) }, worker));
+      return due.length;
     } finally {
       this.researching = false;
     }
@@ -1337,8 +1359,11 @@ export class IntroducerService {
   }
 
   /** The agents agreed: tell the contact, as the introducer, once. The member's yes is not waited for. */
-  private async outreach(): Promise<void> {
-    for (const row of await this.adapter.outreachDue(20)) {
+  private async outreach(): Promise<EmailPass> {
+    let failed = false;
+    let sent = 0;
+    const due = await this.adapter.outreachDue(20);
+    for (const row of due) {
       try {
         const off = introductionsOffLink(row.email);
         const result = await executeSendEmail({
@@ -1349,11 +1374,15 @@ export class IntroducerService {
         }) as { skipped?: boolean };
         if (result.skipped) continue;
         await this.adapter.markOpportunity(row.opportunityId, 'introOutreachAt');
+        sent += 1;
         logger.info('Introduced contact emailed', { opportunityId: row.opportunityId });
       } catch (error) {
+        failed = true;
         logger.error('Introduction email failed', { opportunityId: row.opportunityId, error: String(error) });
       }
     }
+    // A full batch only asks for more when it moved: rows skipped or failed stay due and must not spin.
+    return { full: due.length >= 20 && sent > 0, failed };
   }
 
   /**
@@ -1361,8 +1390,11 @@ export class IntroducerService {
    * is emailed the introducer's note, once. Someone who turned these emails
    * off is counted as told.
    */
-  private async memberIntros(): Promise<void> {
-    for (const row of await this.adapter.memberIntrosDue(20)) {
+  private async memberIntros(): Promise<EmailPass> {
+    let failed = false;
+    let sent = 0;
+    const due = await this.adapter.memberIntrosDue(20);
+    for (const row of due) {
       try {
         if (row.wantsEmail) {
           const result = await executeSendEmail({
@@ -1373,11 +1405,15 @@ export class IntroducerService {
           if (result.skipped) continue;
         }
         await this.adapter.markMemberIntroEmailed(row.opportunityId, row.userId);
+        sent += 1;
         logger.info('Introduced member emailed', { opportunityId: row.opportunityId, sent: row.wantsEmail });
       } catch (error) {
+        failed = true;
         logger.error('Member introduction email failed', { opportunityId: row.opportunityId, error: String(error) });
       }
     }
+    // A full batch only asks for more when it moved: rows skipped or failed stay due and must not spin.
+    return { full: due.length >= 20 && sent > 0, failed };
   }
 
   /**
@@ -1385,8 +1421,11 @@ export class IntroducerService {
    * emails them the invitation, once per match and at most once a day per
    * person. Signing in with that address makes the profile theirs.
    */
-  private async ghostInvites(): Promise<void> {
-    for (const row of await this.adapter.ghostInviteDue(20, GHOST_INVITES_SINCE)) {
+  private async ghostInvites(): Promise<EmailPass> {
+    let failed = false;
+    let sent = 0;
+    const due = await this.adapter.ghostInviteDue(20, GHOST_INVITES_SINCE);
+    for (const row of due) {
       try {
         const off = introductionsOffLink(row.email);
         const result = await executeSendEmail({
@@ -1397,19 +1436,26 @@ export class IntroducerService {
         }) as { skipped?: boolean };
         if (result.skipped) continue;
         await this.adapter.markOpportunity(row.opportunityId, 'ghostInvitedAt');
+        sent += 1;
         logger.info('Invited someone not on Index', { opportunityId: row.opportunityId });
       } catch (error) {
+        failed = true;
         logger.error('Invitation email failed', { opportunityId: row.opportunityId, error: String(error) });
       }
     }
+    // A full batch only asks for more when it moved: rows skipped or failed stay due and must not spin.
+    return { full: due.length >= 20 && sent > 0, failed };
   }
 
   /** The contact said yes: tell the member, once. */
-  private async answered(): Promise<void> {
-    for (const row of await this.adapter.answeredDue(20)) {
+  private async answered(): Promise<EmailPass> {
+    let failed = false;
+    let sent = 0;
+    const due = await this.adapter.answeredDue(20);
+    for (const row of due) {
       try {
         // Turned off in settings: counted as told, so it isn't picked up again.
-        if (!row.wantsEmail) { await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt'); continue; }
+        if (!row.wantsEmail) { await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt'); sent += 1; continue; }
         const result = await executeSendEmail({
           to: row.memberEmail, ...answeredEmail(row), userId: row.memberId,
           // A reply goes to the member's own agent on Index, which takes it from there.
@@ -1417,11 +1463,15 @@ export class IntroducerService {
         }) as { skipped?: boolean };
         if (result.skipped) continue;
         await this.adapter.markOpportunity(row.opportunityId, 'introAnsweredAt');
+        sent += 1;
         logger.info('Member told the contact said yes', { opportunityId: row.opportunityId });
       } catch (error) {
+        failed = true;
         logger.error('Contact-said-yes email failed', { opportunityId: row.opportunityId, error: String(error) });
       }
     }
+    // A full batch only asks for more when it moved: rows skipped or failed stay due and must not spin.
+    return { full: due.length >= 20 && sent > 0, failed };
   }
 
   /**
@@ -1777,6 +1827,9 @@ ${off}: ${settings}`,
  * Yeses before this are never emailed: invitations started with this change,
  * and older matches should not all land at once on the first run.
  */
+/** One email pass: a full batch (more may be due), and whether a send failed. */
+interface EmailPass { full: boolean; failed: boolean }
+
 const GHOST_INVITES_SINCE = new Date('2026-12-21T02:30:00Z');
 
 /**

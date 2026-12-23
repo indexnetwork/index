@@ -1016,6 +1016,38 @@ export const agentSpend = pgTable('agent_spend', {
   agentCreatedIdx: index('agent_spend_user_agent_created_idx').on(table.userId, table.agentId, table.createdAt),
 }));
 
+/**
+ * One model call and what it cost Index, as OpenRouter billed it. Written by
+ * the API and the hosted agents for every call they make, so spend can be
+ * read per owner, operation and caller. No foreign keys: a call outlives the
+ * owner it ran for, and nothing joins through this table to change data.
+ */
+export const llmCalls = pgTable('llm_calls', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  /** Who made the call: the caller's `X-Title` (e.g. "Index Hosted Agent"), or `protocol/<agent>`. */
+  caller: text('caller').notNull(),
+  /** The owner the call ran for, when the caller said. */
+  userId: text('user_id'),
+  /** The intent (or scope) the call ran for, when the caller said. */
+  intentId: text('intent_id'),
+  /** The operation, e.g. `wake`, `negotiate`, `turn`. */
+  op: text('op'),
+  /** The model that answered. */
+  model: text('model'),
+  inputTokens: integer('input_tokens'),
+  cachedTokens: integer('cached_tokens'),
+  outputTokens: integer('output_tokens'),
+  /** In US dollars. */
+  costUsd: doublePrecision('cost_usd'),
+  durationMs: integer('duration_ms').notNull(),
+  /** Set when the call failed. */
+  error: text('error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  createdIdx: index('llm_calls_created_idx').on(table.createdAt),
+  userCreatedIdx: index('llm_calls_user_created_idx').on(table.userId, table.createdAt),
+}));
+
 export type QuestionGroup = typeof questionGroups.$inferSelect;
 export type QuestionGroupMember = typeof questionGroupMembers.$inferSelect;
 
