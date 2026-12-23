@@ -45,6 +45,6 @@ export function grokSeatPrompt() {
     `Use a connector at exactly that URL, even if you already have another Index connector; an existing one may point at a different server.`,
     `Once it's connected and I've signed in, call get_negotiator_setup on it and follow it.`,
     `If that connector has no get_negotiator_setup tool, you're on the wrong server: tell me to add a custom connector with that exact URL in Grok's connector settings, and stop.`,
-    NO_WEB_SEARCH("/use/grok-negotiator"),
+    NO_WEB_SEARCH("/use/grok-bot"),
   ].join("\n");
 }
