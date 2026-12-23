@@ -1,10 +1,8 @@
 /**
- * Stored opportunity pages: who has shared it, its share code, and the notes
- * and files the two people added.
- * Sharing is a single jsonb update, so two people acting at once never
- * overwrite each other.
+ * Stored opportunity pages: the two people, the link's share code, and the
+ * notes and files they added.
  */
-import { and, asc, db, eq, isNull, schema, sql } from './database.shared';
+import { and, asc, db, eq, isNull, schema } from './database.shared';
 
 import type { OpportunityPage, OpportunityPageContent, OpportunityPageItem } from '../schemas/database.schema';
 
@@ -27,27 +25,12 @@ export class OpportunityPageDatabaseAdapter {
   async ensure(opportunityId: string, parties: [string, string], shareCode: string): Promise<OpportunityPage> {
     const content: OpportunityPageContent = { parties };
     await db.insert(opportunityPages)
-      .values({ opportunityId, content, sourceKey: 'v2', shareCode })
+      .values({ opportunityId, content, shareCode })
       .onConflictDoNothing({ target: opportunityPages.opportunityId });
     const row = await this.get(opportunityId);
     if (!row) throw new Error('Opportunity page row missing after insert');
     return row;
   }
-
-  /** Shares the page from one person's side, or stops sharing it from their side. */
-  async setConsent(opportunityId: string, userId: string, agree: boolean): Promise<OpportunityPage | null> {
-    const [row] = await db.update(opportunityPages)
-      .set({
-        consents: agree
-          ? sql`${opportunityPages.consents} || jsonb_build_object(${userId}::text, ${new Date().toISOString()}::text)`
-          : sql`${opportunityPages.consents} - ${userId}::text`,
-        updatedAt: new Date(),
-      })
-      .where(eq(opportunityPages.opportunityId, opportunityId))
-      .returning();
-    return row ?? null;
-  }
-
 
   /** The notes and files on a page, oldest first, without removed ones. */
   async listItems(opportunityId: string): Promise<OpportunityPageItem[]> {

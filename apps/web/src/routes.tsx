@@ -8,6 +8,7 @@ import { DiscoveryFilterProvider } from "@/contexts/DiscoveryFilterContext";
 import ClientWrapper from "@/components/ClientWrapper";
 import { RouteErrorBoundary } from "@/components/RouteErrorBoundary";
 import { lazyRoute } from "@/lib/lazy-route-recovery";
+import { OPPORTUNITY_PAGE } from "@/lib/features";
 
 /**
  * Root layout that wraps all routes with the provider tree and app shell.
@@ -163,14 +164,17 @@ export const router = createBrowserRouter([
         path: "/o/:id",
         lazy: lazyRoute("/o/:id", () => import("@/app/o/[id]/page")),
       },
-      {
-        path: "/o/:id/page",
-        lazy: lazyRoute("/o/:id/page", () => import("@/app/o/[id]/page/page")),
-      },
-      {
-        path: "/op/:code",
-        lazy: lazyRoute("/op/:code", () => import("@/app/op/[code]/page")),
-      },
+      // Behind a switch: off, these paths fall through to not-found.
+      ...(OPPORTUNITY_PAGE ? [
+        {
+          path: "/o/:id/page",
+          lazy: lazyRoute("/o/:id/page", () => import("@/app/o/[id]/page/page")),
+        },
+        {
+          path: "/op/:code",
+          lazy: lazyRoute("/op/:code", () => import("@/app/op/[code]/page")),
+        },
+      ] : []),
       {
         // The Get Index page is gone; its links were shared, so they open sign-in.
         path: "/setup",

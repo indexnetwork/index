@@ -67,6 +67,28 @@ export const QueueDoc = defineDocFamily<{ turns: Record<string, JsonObject>; spe
   checkpointWhen,
 });
 
+/**
+ * What a restart's catch-up last took up for an owner, by task key: the day
+ * and the negotiation state the work stood on. A restart skips what has not
+ * moved since, so a turn held by a full inbox or the budget is not run
+ * through the model again on every deploy. A run that never reached the
+ * model forgets its mark, so the next restart tries it again.
+ */
+export const RecoveredDoc = defineDocFamily<{ marks: Record<string, string> }, null>({
+  family: true,
+  kind: 'index.hosted.recovered',
+  version: 1,
+  scope: 'session',
+  initial: () => ({ marks: {} }),
+  checkpointWhen,
+});
+
+/** Let the next restart take this key up again. */
+async function forgetRecovered(tx: Tx, userId: string, key: string): Promise<void> {
+  const seen = await tx.doc(RecoveredDoc, userId, null);
+  if (key in seen.marks) delete seen.marks[key];
+}
+
 /** The negotiation row a turn needs. Null when it cannot be read. */
 export interface NegotiationSeat {
   settledAt: string | null;
@@ -249,10 +271,12 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
           }
           return undefined;
         }, ctx);
+        let reached = false;
         const failed = await guarded(runtime, 'Hosted wake failed', async () => {
           if (!await work.holdsSeat(userId)) return;
           const intent = await work.activeIntent(userId, intentId);
           if (!intent) return;
+          reached = true;
           await work.runWake(userId, intent, () => steer.get(inbox)?.splice(0) ?? [], runtime.signal);
         });
         if (failed) {
@@ -260,7 +284,7 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
           if (next > WAKE_RETRIES) {
             await guarded(runtime, 'Hosted notify failed', () => work.notify(userId, intentId, "Couldn't finish. I'll try again on your next message."));
             steer.delete(inbox);
-            return finish(runtime, key, again);
+            return finish(runtime, key, again, (tx) => forgetRecovered(tx, userId, key));
           }
           const delay = WAKE_RETRY_MS * next;
           work.verbose('Hosted wake retry scheduled', { intentId, attempt: next });
@@ -268,7 +292,8 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
           return runtime.sleepUntil(runtime.now() + delay, { ...task.state.checkpoint, attempt: next }, ctx);
         }
         // A message no step read, because the wake was done with its last one, gets a run of its own.
-        return finish(runtime, key, again, undefined, () => {
+        const ran = reached;
+        return finish(runtime, key, again, ran ? undefined : (tx) => forgetRecovered(tx, userId, key), () => {
           const unread = (steer.get(inbox)?.length ?? 0) > 0;
           if (!unread) steer.delete(inbox);
           return unread;
@@ -342,7 +367,9 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
           outcome = 'turn' in result ? 'turn' : 'held' in result ? 'held' : 'stall';
         });
         const ran = outcome;
-        return finish(runtime, keys.negotiate(userId, opportunityId), again, async (tx) => {
+        const key = keys.negotiate(userId, opportunityId);
+        return finish(runtime, key, again, async (tx) => {
+          if (ran === 'none' || ran === 'failed') await forgetRecovered(tx, userId, key);
           const state = await tx.doc(HostedDoc);
           if (ran === 'turn') delete state.unread[stall];
           if (ran === 'stall') state.unread[stall] = intentId;

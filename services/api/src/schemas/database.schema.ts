@@ -582,24 +582,19 @@ export const opportunityEvents = pgTable('opportunity_events', {
 
 /** What an opportunity page row stores about its two people. */
 export interface OpportunityPageContent {
-  /** The two people the page is about. Older rows also carry agent-written text, which is no longer read. */
+  /** The two people the page is about. Older rows also carry agent-written text, which is never read. */
   parties: [string, string];
 }
 
 /**
- * The page for one opportunity: a shared space for its two people. Once
- * either person shares it (`consents`), anyone with `shareCode` sees who the
- * two are and the items marked for anyone with the link.
+ * The page for one opportunity: a shared space for its two people. Anyone
+ * with `shareCode` sees the items marked for anyone with the link.
  */
 export const opportunityPages = pgTable('opportunity_pages', {
   opportunityId: text('opportunity_id').primaryKey().references(() => opportunities.id, { onDelete: 'cascade' }),
   content: jsonb('content').$type<OpportunityPageContent>().notNull(),
-  /** Legacy: what agent-written content came from. Unused now. */
-  sourceKey: text('source_key').notNull(),
+  /** The link: /op/:shareCode shows the items marked for anyone with the link. */
   shareCode: text('share_code').notNull(),
-  /** When each person shared the page, by user id. One is enough to make it public. */
-  consents: jsonb('consents').$type<Record<string, string>>().notNull().default({}),
-  generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
@@ -611,8 +606,7 @@ export type OpportunityPage = typeof opportunityPages.$inferSelect;
 /**
  * Context one of the two people added to an opportunity page: a note or a
  * file (a deck, a one-pager). Both people see every item; an item marked
- * `public` also shows on the page's public copy once the page is shared.
- * Notes feed the next rewrite of the page.
+ * `public` also shows at the page's link.
  */
 export const opportunityPageItems = pgTable('opportunity_page_items', {
   id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -625,7 +619,7 @@ export const opportunityPageItems = pgTable('opportunity_page_items', {
   fileName: text('file_name'),
   mimeType: text('mime_type'),
   sizeBytes: integer('size_bytes'),
-  /** Also on the public copy, when the page is shared. */
+  /** Also shown at the page's link. */
   public: boolean('public').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),

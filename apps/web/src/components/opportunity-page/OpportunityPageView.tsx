@@ -20,25 +20,6 @@ function Section({ heading, vis, children }: { heading: string; vis?: ReactNode;
   );
 }
 
-type Person = { id?: string; name: string; avatar: string | null; bio: string; location: string };
-
-/** Both faces and both names: the page is about two people, not a deal. */
-function Head({ people, title }: { people: Person[]; title: string }) {
-  return (
-    <>
-      <div className="op-pair">
-        {people.map((p, i) => (
-          <span key={p.name + i} style={{ display: "contents" }}>
-            {i > 0 && <span className="and">×</span>}
-            <UserAvatar id={p.id} name={p.name} avatar={p.avatar} size={32} />
-          </span>
-        ))}
-      </div>
-      <h1 className="op-title">{title}</h1>
-    </>
-  );
-}
-
 const first = (name: string) => name.split(" ")[0] || name;
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -131,8 +112,8 @@ function Composer({ them, actions }: { them: string; actions: ItemActions }) {
       </div>
       <p className="op-chint">
         {isPublic
-          ? "anyone with the link sees it once either of you shares the page."
-          : `only you and ${first(them)} see it, even when the page is shared.`}
+          ? "anyone with the page's link can see it."
+          : `only you and ${first(them)} see it.`}
       </p>
     </div>
   );
@@ -175,7 +156,7 @@ export function OpportunityPageBody({ page, card, hasChat, actions }: { page: Pa
       )}
       {card?.introducer && <div className="op-introducer"><IntroducedBy introducer={card.introducer} /></div>}
 
-      <Section heading="shared here" vis={<span className="op-vis">you and {first(them.name)} can add</span>}>
+      <Section heading="shared here">
         {page.items.length > 0 ? (
           <ul className="op-items">{page.items.map((item) => <ItemRow key={item.id} item={item} them={them.name} actions={actions} />)}</ul>
         ) : (
@@ -193,29 +174,23 @@ export function OpportunityPageBody({ page, card, hasChat, actions }: { page: Pa
   );
 }
 
-/** The shared copy: the two people, and the items marked for anyone with the link. */
+/** What the link shows: the items marked for anyone with the link, each with who added it. */
 export function SharedOpportunityPageBody({ page, code }: { page: SharedOpportunityPage; code: string }) {
-  const people: Person[] = page.parties;
   return (
     <div className="op-art">
-      <Head people={people} title={people.map((p) => p.name).join(" and ")} />
-      {page.items.length > 0 && (
-        <Section heading="shared here">
-          <ul className="op-items">
-            {page.items.map((item) => (
-              <li key={item.id} className="op-item">
-                {item.kind === "file" && (
-                  <a className="op-file" href={sharedOpportunityFileUrl(code, item.id)} rel="noopener">
-                    {item.fileName}<small>{size(item.sizeBytes)}</small>
-                  </a>
-                )}
-                {item.text && <p className="op-note">{item.text}</p>}
-                <div className="op-meta"><span>{item.byName} · {day(item.createdAt)}</span></div>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
+      <ul className="op-items op-public-items">
+        {page.items.map((item) => (
+          <li key={item.id} className="op-item">
+            <div className="op-by"><UserAvatar name={item.byName} avatar={item.byAvatar} size={18} />{item.byName}<span>· {day(item.createdAt)}</span></div>
+            {item.kind === "file" && (
+              <a className="op-file" href={sharedOpportunityFileUrl(code, item.id)} rel="noopener">
+                {item.fileName}<small>{size(item.sizeBytes)}</small>
+              </a>
+            )}
+            {item.text && <p className="op-note">{item.text}</p>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -302,6 +302,13 @@
       "when": 1797990850929,
       "tag": "0042_add_opportunity_page_items",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797997340850,
+      "tag": "0043_drop_opportunity_page_sharing",
+      "breakpoints": true
     }
   ]
 }

@@ -73,3 +73,6 @@
 .op-introducer { margin-top: 14px; }
 .op-log { padding: 0; }
 .op-introducer p.sv-inote { margin: 0; padding: 6px 0 0 22px; font-size: 13.5px; line-height: 1.5; color: var(--sv-ink2); white-space: pre-line; }
+.op-by { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; font: 500 11px var(--sv-mono); color: var(--sv-ink2); }
+.op-by span { color: var(--sv-dim); font-weight: 400; }
+.op-public-items { margin-top: 8px; }
