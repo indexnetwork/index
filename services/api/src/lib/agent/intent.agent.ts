@@ -31,7 +31,7 @@ import { ackPendingUserEvents, ackUserEvent, ensureUserEventGroup, readUserEvent
 
 import { HostedIndex } from './hosted.index';
 import { DurableStore } from './durable/store';
-import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, type Ensure, type HostedWork } from './durable/tasks';
+import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, type Ensure, type HostedWork } from './durable/tasks';
 import { networkedIntentIds } from './morning.store';
 
 const logger = log.agent.from('IntentAgent');
@@ -536,7 +536,8 @@ export class IntentAgent {
       .filter((item) => item.status === 'active' && !item.isPrivate && networks.has(item.id));
     logger.info('Owner is back; waking their intents', { userId, intents: intents.length });
     this.enqueue(intents.map((item) => this.hosted.wake(userId, item.id)));
-    await this.recover(userId);
+    // Their return is the change: what was held while they were away is due now.
+    await this.recover(userId, true);
   }
 
   /**
@@ -619,20 +620,49 @@ export class IntentAgent {
    * stall is waiting on, and the turns nothing is holding, on every intent with
    * an open negotiation.
    *
+   * Work a restart already took up today, on the same negotiation state, is
+   * skipped: it ended held (a full inbox, the slot cap, the budget), and
+   * running it again would pay the model for the same answer. Whatever moves
+   * it (a turn, an answer, a freed slot, the next day's budget) reaches it
+   * through its own event or sweep.
+   *
    * @param userId - The owner.
+   * @param fresh - Take everything up, whatever an earlier restart did.
    */
-  private async recover(userId: string): Promise<void> {
+  private async recover(userId: string, fresh = false): Promise<void> {
     if (!await this.holdsSeat(userId)) return;
     const index = new HostedIndex(userId);
-    const open = await index.listNegotiations();
-    for (const intentId of new Set(open.map((negotiation) => negotiationScope(negotiation.intentId, negotiation.opportunityId)))) {
+    const byIntent = new Map<string, { opportunityId: string; turnCount: number }[]>();
+    for (const negotiation of await index.listNegotiations()) {
+      const intentId = negotiationScope(negotiation.intentId, negotiation.opportunityId);
+      byIntent.set(intentId, [...byIntent.get(intentId) ?? [], negotiation]);
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const items: Ensure[] = [];
+    const marks: Record<string, string> = {};
+    for (const [intentId, negotiations] of byIntent) {
       const intent = await this.activeIntent(userId, intentId);
       if (!intent) continue;
       const owed = await owedWork(index, intent);
-      this.enqueue([
-        ...owed.wake ? [this.hosted.wake(userId, intentId, false)] : [],
-        ...owed.negotiate.map((opportunityId) => this.hosted.negotiate(userId, intentId, opportunityId)),
-      ]);
+      const turns = new Map(negotiations.map((negotiation) => [negotiation.opportunityId, negotiation.turnCount]));
+      if (owed.wake) {
+        const item = this.hosted.wake(userId, intentId, false);
+        items.push(item);
+        marks[item.key] = `${day} ${[...turns].map(([id, count]) => `${id}:${count}`).sort().join(',')}`;
+      }
+      for (const opportunityId of owed.negotiate) {
+        const item = this.hosted.negotiate(userId, intentId, opportunityId);
+        items.push(item);
+        marks[item.key] = `${day} ${turns.get(opportunityId) ?? ''}`;
+      }
     }
+    await this.store.commit(async (tx) => {
+      const seen = await tx.doc(RecoveredDoc, userId, null);
+      const due = fresh ? items : items.filter((item) => seen.marks[item.key] !== marks[item.key]);
+      // What is no longer owed needs no mark.
+      for (const key of Object.keys(seen.marks)) if (!(key in marks)) delete seen.marks[key];
+      for (const item of due) seen.marks[item.key] = marks[item.key];
+      if (due.length) await ensure(tx, due);
+    });
   }
 }
