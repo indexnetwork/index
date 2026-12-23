@@ -12,6 +12,7 @@
     "packages/claude-plugin",
     "packages/hermes-plugin",
     "packages/agent",
+    "packages/pi-durable-postgres",
     "packages/agent-tui",
     "packages/client"
   ],

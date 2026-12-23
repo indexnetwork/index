@@ -1,4 +1,4 @@
-import { createModel, type Model } from '@indexnetwork/agent';
+import { createModel, type Model } from '../ai/model';
 import { generateText, jsonSchema, Output } from 'ai';
 
 import { log } from '../log';

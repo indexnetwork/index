@@ -1,4 +1,4 @@
-import { createModel, type Model } from '@indexnetwork/agent';
+import { createModel, type Model } from '../lib/ai/model';
 import { decideNegotiationOpening, identityPairKeyOf } from '@indexnetwork/protocol';
 import { generateText, jsonSchema, Output } from 'ai';
 

@@ -25,11 +25,9 @@
     "check": "bun run typecheck && bun run build"
   },
   "dependencies": {
-    "@indexnetwork/client": "workspace:*",
-    "@mastra/core": "1.91.0",
-    "@openrouter/ai-sdk-provider": "3.1.0",
-    "ai": "7.0.141",
-    "zod": "4.6.7"
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@indexnetwork/client": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.3.14",

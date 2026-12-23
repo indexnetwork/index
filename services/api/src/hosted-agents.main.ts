@@ -7,7 +7,6 @@ import cron from 'node-cron';
 import { createDecide, createModel } from '@indexnetwork/agent';
 
 import { IntentAgent } from './lib/agent/intent.agent';
-import { budgetEnabled } from './services/agent-budget.service';
 import { startMorningBrief } from './lib/agent/morning.job';
 import { log } from './lib/log';
 import { McpEventDispatcher } from './lib/mcp/mcp-events.dispatcher';
@@ -19,25 +18,22 @@ const headers = { 'HTTP-Referer': 'https://index.network/hosted-agent', 'X-Title
 
 // The default seat for owners without an external negotiator.
 const apiKey = process.env.OPENROUTER_API_KEY!;
-const intentAgent = new IntentAgent(createModel({ apiKey, headers }), createDecide({ apiKey, headers }));
-void intentAgent.start();
 const morningDisabled = process.env.DISABLE_MORNING_BRIEF === 'true';
+const intentAgent = new IntentAgent(createModel({ apiKey, headers }), createDecide({ apiKey, headers }), {
+  // pi holds a session lock on its connection, which a transaction pooler would break.
+  databaseUrl: process.env.PI_DURABLE_DATABASE_URL || process.env.DATABASE_URL!,
+  environment: process.env.RAILWAY_ENVIRONMENT_NAME || 'local',
+  morningBrief: !morningDisabled,
+});
+// Opening waits for the process this deploy replaces to release the durable store.
+await intentAgent.start();
 const morning = morningDisabled
   ? { stop() {} }
   : startMorningBrief({
       wake: (userId, intent, since) => intentAgent.morningWake(userId, intent, since),
     });
 if (morningDisabled) logger.info('Morning brief disabled (DISABLE_MORNING_BRIEF)');
-// The budget's queued accepts go out each morning. With no morning brief to
-// carry them, a daily sweep does it instead.
-const spendSweep = morningDisabled && budgetEnabled()
-  ? cron.schedule('0 8 * * *', () => {
-      void intentAgent.spendAllQueued().catch((error: unknown) => {
-        logger.error('Queued spend sweep failed', { error: error instanceof Error ? error.message : String(error) });
-      });
-    }, { timezone: 'UTC' })
-  : null;
-if (spendSweep) logger.info('Budget spend sweep scheduled (08:00 UTC daily)');
+// With no morning brief, queued paid turns go out at 08:00 UTC from their own durable task.
 const questionSweep = cron.schedule('*/15 * * * *', () => {
   void intentAgent.expireQuestions().catch((error: unknown) => {
     logger.error('Question sweep failed', { error: error instanceof Error ? error.message : String(error) });
@@ -55,12 +51,13 @@ logger.info('Hosted agents running');
 
 const shutdown = async () => {
   logger.info('Shutting down...');
+  await intentAgent.stop();
   morning.stop();
-  spendSweep?.stop();
   questionSweep.stop();
   refillSweep.stop();
   await mcpEventDispatcher.stop();
-  await intentAgent.stop();
+  // Running tasks stop where they are; the next process resumes them.
+  await intentAgent.close();
   await Sentry.close(2000);
   process.exit(0);
 };

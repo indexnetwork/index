@@ -17,17 +17,19 @@ export { report } from "./report.ts";
 // One run each, against whatever implements Index: read what the run needs,
 // call it, publish what it produced.
 export { closeInitiation, encodeActions, expireUnanswered, owedWork, readConversation, runMorning, runNegotiate, runReport, runWake } from "./host.ts";
+export { unansweredPrincipalMessage } from "./wake.ts";
+export { uuidFromKey } from "./ids.ts";
 export type { NegotiateHook, Runtime } from "./host.ts";
 
-export { createModel } from "./model.ts";
-// The agent budget: pace a monthly budget and judge each accept against it, as a Mastra workflow.
-export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, QUEUE_MORNINGS } from "./budget/gate.ts";
-export type { BudgetGateOptions, BudgetPlanner } from "./budget/gate.ts";
+export { answerWith, createModel, toPiModel } from "./model.ts";
+// The agent budget: pace a monthly budget and judge each accept against it.
+export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, memoryQueue, QUEUE_MORNINGS } from "./budget/gate.ts";
+export type { BudgetGateOptions, BudgetPlanner, QueuedTurn, QueueStore } from "./budget/gate.ts";
 export { pace, inboxFull, proposalsFull, verdictFor, FLOOR, STRETCH_BAR, CEILING, INBOX_DAYS } from "./budget/pace.ts";
 export type { Pace, Verdict } from "./budget/pace.ts";
 export { createDecide, decideWith } from "./decide.ts";
 export type { Decide, DecideClientOptions } from "./decide.ts";
-export type { Model, ModelClientOptions } from "./model.ts";
+export type { CallTags, Model, ModelClientOptions, ToolAnswer } from "./model.ts";
 
 export type {
   BriefInput,

@@ -1,5 +1,7 @@
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { wrapLanguageModel, type LanguageModel } from "ai";
+import { normalizeContext, type Api, type AssistantMessage, type Model as PiModel, type SimpleStreamOptions, type StreamFunction, type TranscriptContext } from "@earendil-works/pi-ai";
+import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 
 /**
  * Ordered defaults; OpenRouter handles provider and model failover. The last
@@ -15,13 +17,19 @@ const DEFAULT_MODELS: readonly string[] = Object.freeze([
 /** Gemini 3 requires reasoning. Low matches the protocol agents, and the text stays out of the transcript. */
 const REASONING = { effort: "low", exclude: true } as const;
 
-/** The model capability the caller supplies: any AI SDK language model. */
-export type Model = LanguageModel;
+const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 
-export interface ModelClientOptions {
-  apiKey?: string;
-  /** One to three ordered OpenRouter models. Replaces the defaults. */
-  models?: readonly string[];
+/**
+ * The model capability the caller supplies: which models to ask and how to
+ * reach them. Plain data, so a run can be described, logged and resumed
+ * without holding a client. Requests go through pi-ai.
+ */
+export interface Model {
+  /** One to three ordered model ids. On OpenRouter the rest are fallbacks the router tries in order. */
+  models: readonly string[];
+  apiKey: string;
+  /** Any OpenAI-compatible chat endpoint. Default: OpenRouter. */
+  baseUrl?: string;
   /** Sent on every request, e.g. `HTTP-Referer` and `X-Title` so OpenRouter attributes spend to this caller. */
   headers?: Record<string, string>;
   /**
@@ -29,6 +37,18 @@ export interface ModelClientOptions {
    * on them (OpenRouter's zero data retention). Required wherever a prompt
    * carries Google user data.
    */
+  zeroRetention?: boolean;
+  /** Replaces `fetch` for this endpoint, e.g. to retry a local bridge. */
+  fetch?: typeof globalThis.fetch;
+  /** Replaces the transport altogether, e.g. pi-ai's faux provider (`createFauxCore().streamSimple`) in tests. */
+  stream?: StreamFunction<string, SimpleStreamOptions>;
+}
+
+export interface ModelClientOptions {
+  apiKey?: string;
+  /** One to three ordered OpenRouter models. Replaces the defaults. */
+  models?: readonly string[];
+  headers?: Record<string, string>;
   zeroRetention?: boolean;
 }
 
@@ -46,17 +66,88 @@ export function createModel(options: ModelClientOptions = {}): Model {
   if (!models.length || models.length > 3 || models.some((model) => !model.trim())) {
     throw new Error("Provide one to three nonempty OpenRouter model IDs.");
   }
-  const model = createOpenRouter({ apiKey, ...(options.headers ? { headers: options.headers } : {}) }).chat(models[0]!, { models, reasoning: REASONING, usage: { include: true }, provider: {
-    require_parameters: true,
-    ...(options.zeroRetention ? { zdr: true, data_collection: "deny" as const } : {}),
-  } });
-  return wrapLanguageModel({ model, middleware: usageLog(options.headers?.["X-Title"] ?? "unnamed") });
+  return {
+    models,
+    apiKey,
+    ...(options.headers ? { headers: options.headers } : {}),
+    ...(options.zeroRetention ? { zeroRetention: true } : {}),
+  };
 }
 
-/** What one call cost, as OpenRouter reports it. */
-interface CallUsage {
-  inputTokens?: { total?: number; cacheRead?: number };
-  outputTokens?: { total?: number };
+/** pi-ai's catalog: model limits, and the decision models OpenRouter serves. */
+export const catalog = createModels();
+catalog.setProvider(openrouterProvider());
+
+/** @returns Whether this model is reached through OpenRouter, which takes the routing fields below. */
+export function viaOpenRouter(model: Model): boolean {
+  return !model.baseUrl || model.baseUrl.startsWith(OPENROUTER_URL);
+}
+
+/**
+ * The first model as pi-ai describes it. The catalog supplies its limits when
+ * it knows the model; any other id still works, on the plain chat protocol.
+ *
+ * @param model - Which models to ask.
+ * @returns A pi-ai chat model on the OpenAI-compatible protocol.
+ */
+export function toPiModel(model: Model): PiModel<"openai-completions"> {
+  const id = model.models[0]!;
+  const known = viaOpenRouter(model) ? catalog.getModel("openrouter", id) : undefined;
+  const base: PiModel<"openai-completions"> = known?.api === "openai-completions"
+    ? known as PiModel<"openai-completions">
+    : {
+      id,
+      name: id,
+      api: "openai-completions",
+      provider: viaOpenRouter(model) ? "openrouter" : "custom",
+      baseUrl: model.baseUrl ?? OPENROUTER_URL,
+      reasoning: viaOpenRouter(model),
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+      maxTokens: 65_536,
+    };
+  return { ...base, baseUrl: model.baseUrl ?? base.baseUrl };
+}
+
+/** Which owner, intent and operation a call ran for. OpenRouter traces carry it, and the `[llm]` line repeats it. */
+export interface CallTags {
+  user?: string;
+  intent?: string;
+  op?: string;
+}
+
+/** Per-request choices on top of the model. */
+export interface RequestOptions {
+  tags?: CallTags;
+  /** Force a tool call on this request. pi-ai only names `auto` and `none`, so the field is set on the wire. */
+  requireTool?: () => boolean;
+}
+
+/**
+ * OpenRouter's fields on one request: model fallbacks, reasoning, provider
+ * routing, and who the call is for. Other endpoints get the payload as pi-ai
+ * built it, plus a forced tool call when asked.
+ */
+function shapePayload(model: Model, options: RequestOptions, payload: unknown): unknown {
+  const body = { ...(payload as Record<string, unknown>) };
+  if (options.requireTool?.() && Array.isArray(body.tools) && body.tools.length) body.tool_choice = "required";
+  if (!viaOpenRouter(model)) return body;
+  const { tags = {} } = options;
+  delete body.reasoning_effort;
+  return {
+    ...body,
+    models: [...model.models],
+    reasoning: REASONING,
+    usage: { include: true },
+    provider: {
+      require_parameters: true,
+      ...(model.zeroRetention ? { zdr: true, data_collection: "deny" } : {}),
+    },
+    ...(tags.user ? { user: tags.user } : {}),
+    ...(tags.intent ? { session_id: tags.intent } : {}),
+    ...(tags.op ? { trace: { trace_name: "agent", generation_name: tags.op }, metadata: { service: "agent", operation: tags.op } } : {}),
+  };
 }
 
 /**
@@ -64,59 +155,78 @@ interface CallUsage {
  * tokens and OpenRouter's cost. Railway keeps stdout, so spend can be traced
  * to the feature behind it without a dashboard.
  */
-/** Which owner, intent and operation a call ran for, as the run told OpenRouter (see loop.ts). */
-type Who = { user?: string; intent?: string; op?: string };
-
-function whoOf(providerOptions: unknown): Who {
-  const openrouter = (providerOptions as { openrouter?: { user?: unknown; session_id?: unknown; trace?: { generation_name?: unknown } } } | undefined)?.openrouter;
-  const text = (value: unknown) => (typeof value === "string" ? value : undefined);
-  return { user: text(openrouter?.user), intent: text(openrouter?.session_id), op: text(openrouter?.trace?.generation_name) };
+export function logCall(model: Model, tags: CallTags | undefined, started: number, message: AssistantMessage | undefined, error?: unknown): void {
+  const failure = error ?? (message?.stopReason === "error" ? message.errorMessage : undefined);
+  console.info(`[llm] ${JSON.stringify({
+    caller: model.headers?.["X-Title"] ?? "unnamed",
+    ...tags,
+    model: message?.responseModel ?? message?.model,
+    in: message?.usage.input,
+    cached: message?.usage.cacheRead,
+    out: message?.usage.output,
+    cost: message?.usage.cost.total,
+    ms: Date.now() - started,
+    ...(failure ? { error: (failure instanceof Error ? failure.message : String(failure)).slice(0, 200) } : {}),
+  })}`);
 }
 
-function usageLog(caller: string): Parameters<typeof wrapLanguageModel>[0]["middleware"] {
-  const write = (started: number, who: Who, modelId: string | undefined, usage: CallUsage | undefined, metadata: unknown, error?: unknown) => {
-    const openrouter = (metadata as { openrouter?: { provider?: string; usage?: { cost?: number } } } | undefined)?.openrouter;
-    console.info(`[llm] ${JSON.stringify({
-      caller,
-      ...who,
-      model: modelId,
-      provider: openrouter?.provider,
-      in: usage?.inputTokens?.total,
-      cached: usage?.inputTokens?.cacheRead,
-      out: usage?.outputTokens?.total,
-      cost: openrouter?.usage?.cost,
-      ms: Date.now() - started,
-      ...(error ? { error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) } : {}),
-    })}`);
-  };
-  return {
-    specificationVersion: "v4",
-    wrapGenerate: async ({ doGenerate, params }) => {
-      const started = Date.now();
-      const who = whoOf(params.providerOptions);
-      try {
-        const result = await doGenerate();
-        write(started, who, result.response?.modelId, result.usage, result.providerMetadata);
-        return result;
-      } catch (error) {
-        write(started, who, undefined, undefined, undefined, error);
-        throw error;
-      }
-    },
-    wrapStream: async ({ doStream, params }) => {
-      const started = Date.now();
-      const who = whoOf(params.providerOptions);
-      const result = await doStream();
-      let modelId: string | undefined;
-      const stream = result.stream.pipeThrough(new TransformStream({
-        transform(part, controller) {
-          if (part.type === "response-metadata") modelId = part.modelId ?? modelId;
-          if (part.type === "finish") write(started, who, modelId, part.usage, part.providerMetadata);
-          if (part.type === "error") write(started, who, modelId, undefined, undefined, part.error);
-          controller.enqueue(part);
-        },
-      }));
-      return { ...result, stream };
-    },
-  };
+/**
+ * The stream function every request takes: pi-ai's OpenAI-compatible
+ * protocol, with the key, headers and routing this model carries.
+ *
+ * @param model - Which models to ask and how to reach them.
+ * @param options - Tags for the trace, and whether to force a tool call.
+ * @returns A stream function for pi-agent-core's loop, or for one completion.
+ */
+export function streamFor(model: Model, options: RequestOptions = {}) {
+  const send = model.stream ?? streamSimple;
+  return (piModel: PiModel<Api>, context: TranscriptContext, extra: SimpleStreamOptions = {}) => send(piModel as PiModel<"openai-completions">, context, {
+    ...extra,
+    apiKey: model.apiKey,
+    ...(model.headers ? { headers: { ...extra.headers, ...model.headers } } : {}),
+    ...(model.fetch ? { fetch: model.fetch } : {}),
+    onPayload: (payload) => shapePayload(model, options, payload),
+  });
+}
+
+/** One forced tool call's arguments, for a structured answer. */
+export interface ToolAnswer {
+  name: string;
+  description: string;
+  /** JSON Schema of the answer. */
+  parameters: Record<string, unknown>;
+}
+
+/**
+ * One request whose answer is a single tool call: a structured answer, on any
+ * chat model. Retries once when the model answers without it.
+ *
+ * @param model - Which models to ask.
+ * @param input - Instructions, prompt, and the answer's shape.
+ * @returns The tool call's arguments.
+ * @throws When the model call fails or it never calls the tool.
+ */
+export async function answerWith<T>(model: Model, input: { instructions?: string; prompt: string; answer: ToolAnswer; tags?: CallTags; maxTokens?: number; signal?: AbortSignal; retries?: number }): Promise<T> {
+  const stream = streamFor(model, { ...(input.tags ? { tags: input.tags } : {}), requireTool: () => true });
+  const piModel = toPiModel(model);
+  const context = normalizeContext({
+    ...(input.instructions ? { systemPrompt: input.instructions } : {}),
+    messages: [{ role: "user", content: input.prompt, timestamp: Date.now() }],
+    tools: [input.answer],
+  });
+  let last: unknown;
+  for (let attempt = 0; attempt <= (input.retries ?? 1); attempt++) {
+    const started = Date.now();
+    const message = await stream(piModel, context, {
+      maxTokens: input.maxTokens ?? 2048,
+      maxRetries: 0,
+      ...(input.signal ? { signal: input.signal } : {}),
+    }).result();
+    logCall(model, input.tags, started, message);
+    if (message.stopReason === "aborted") throw input.signal?.reason ?? new Error("The request was cancelled.");
+    const call = message.content.find((part) => part.type === "toolCall" && part.name === input.answer.name);
+    if (call?.type === "toolCall") return call.arguments as T;
+    last = message.stopReason === "error" ? new Error(message.errorMessage ?? "The model call failed.") : new Error(`The model answered without ${input.answer.name}.`);
+  }
+  throw last;
 }

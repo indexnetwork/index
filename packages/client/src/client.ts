@@ -320,7 +320,7 @@ export interface Index {
    */
   submitTurn(
     id: string,
-    turn: { action: NegotiationAction; message: string },
+    turn: { action: NegotiationAction; message: string; clientTurnId?: string },
   ): Promise<NegotiationDetail>;
   /**
    * Take the first turn of a new round on a negotiation paused with nobody to

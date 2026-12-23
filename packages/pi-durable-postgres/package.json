@@ -1,0 +1,34 @@
+{
+  "name": "@indexnetwork/pi-durable-postgres",
+  "version": "0.1.0",
+  "description": "PostgreSQL storage for @earendil-works/pi-durable, vendored from @gscode1/pi-durable-postgres 0.4.0 and ported to pi 1.11.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target node --format esm --packages external && tsc --project tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "for f in test/*.test.ts; do bun test --timeout 60000 \"$f\" || exit 1; done"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.11.0",
+    "@types/bun": "1.3.14",
+    "@types/pg": "8.15.5",
+    "typescript": "5.9.3"
+  }
+}

@@ -2,6 +2,7 @@ import { negotiationScope } from '@indexnetwork/client';
 import type { ConversationMessage, Index, MatchReference, Negotiation, NegotiationDetail, PrincipalMessage } from "@indexnetwork/client";
 
 import { briefIfMissing, screens } from "./brief.ts";
+import { uuidFromKey } from "./ids.ts";
 import type { Decide } from "./decide.ts";
 import type { Model } from "./model.ts";
 import { negotiate } from "./negotiate.ts";
@@ -46,6 +47,8 @@ export interface Runtime {
   steer?: () => string[];
   /** When set, decides the turn instead of the built-in negotiator, unless it calls `next`. */
   negotiate?: NegotiateHook;
+  /** Names this run for Index, so the same run repeated after a restart takes each turn at most once. */
+  turnKey?: string;
 }
 
 const TO_ASK = "\n\nTo ask: ";
@@ -746,7 +749,9 @@ export async function runNegotiate(
   if ("held" in result) return result;
   if ("turn" in result) {
     try {
-      await client.submitTurn(opportunityId, result.turn);
+      // Keyed by the run and the turn it answers, so a run repeated after a restart takes this turn at most once.
+      const clientTurnId = runtime.turnKey ? uuidFromKey(`${runtime.turnKey}:${detail.turnCount}`) : undefined;
+      await client.submitTurn(opportunityId, { ...result.turn, ...(clientTurnId ? { clientTurnId } : {}) });
     } catch (error) {
       // The cap is Index's to enforce; an accept it refused waits for the budget like a deferred one.
       if (budgetRefused(error)) return { held: "Index refused the accept: the monthly budget cannot cover it." };
