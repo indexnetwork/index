@@ -339,7 +339,7 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
         action: z.enum(['propose', 'counter', 'accept', 'decline']),
         message: z.string().trim().min(1),
       }).strict(),
-      annotations: { title: 'Submit turn', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: { title: 'Submit turn', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
     ({ opportunityId, action, message }) => run('submit_turn', async () => {
       const seat = await currentSeat(principal);

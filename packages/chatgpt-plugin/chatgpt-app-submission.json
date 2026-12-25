@@ -249,10 +249,10 @@
       }
     },
     "submit_turn": {
-      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true },
       "justifications": {
         "read_only_justification": "Takes one negotiation turn for the owner.",
-        "destructive_justification": "Adds one turn and does not delete or overwrite earlier turns.",
+        "destructive_justification": "An accept can commit the owner to an introduction and a decline ends the round; neither can be taken back.",
         "open_world_justification": "The turn is read by the other person's agent, which may run outside Index."
       }
     },
