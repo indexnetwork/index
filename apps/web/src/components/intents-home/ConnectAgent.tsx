@@ -179,33 +179,18 @@ function ConnectDialog({ onClose, load }: {
   );
 }
 
-/** Above the sidebar's menu: a warning while no agent of yours is connected; gone once one is. */
+/** Above the sidebar's menu: "connect your agent". */
 export default function ConnectAgent() {
   const load = useLoadAgents();
   const [open, setOpen] = useState(false);
-  const [connected, setConnected] = useState<boolean | null>(null);
-
-  const check = useCallback(() => {
-    void load().then((list) => setConnected(list.agents.length + list.connections.length > 0));
-  }, [load]);
-
-  useEffect(() => { check(); }, [check]);
-
-  // Unknown or connected: nothing to warn about (the dialog stays mounted until it closes).
-  if (connected !== false && !open) return null;
 
   return (
     <>
-      {connected === false && (
-        <button type="button" className="ca-strip ca-warn" onClick={() => setOpen(true)}>
-          <span className="ca-warn-mark" aria-hidden>!</span>
-          <span className="ca-warn-text">
-            <span className="ca-strip-label">no agent connected</span>
-            <span className="ca-warn-how">connect yours to act for you ›</span>
-          </span>
-        </button>
-      )}
-      {open && <ConnectDialog load={load} onClose={() => { setOpen(false); check(); }} />}
+      <button type="button" className="ca-strip" onClick={() => setOpen(true)}>
+        <span className="ca-strip-label">connect your agent</span>
+        <span className="ca-strip-go" aria-hidden>›</span>
+      </button>
+      {open && <ConnectDialog load={load} onClose={() => setOpen(false)} />}
     </>
   );
 }

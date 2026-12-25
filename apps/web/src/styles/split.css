@@ -296,11 +296,6 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .ih .ih-rail .ca-strip:hover { background: #f3f2ee; }
 .ih .ih-rail .ca-strip-label { flex: none; font: 600 13px "IBM Plex Sans", sans-serif; }
 .ih .ih-rail .ca-strip-go { font: 600 13px "IBM Plex Sans", sans-serif; color: #000; }
-.ih .ih-rail .ca-strip.ca-warn { justify-content: flex-start; align-items: flex-start; gap: 10px; background: #fff1d6; }
-.ih .ih-rail .ca-strip.ca-warn:hover { background: #ffe4b0; }
-.ih .ih-rail .ca-warn-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border: 1px solid #000; background: #ff8a00; font: 700 12px/1 "JetBrains Mono", ui-monospace, monospace; color: #000; }
-.ih .ih-rail .ca-warn-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ih .ih-rail .ca-warn-how { font: 400 12px "IBM Plex Sans", sans-serif; color: #865000; text-decoration: underline; text-underline-offset: 2px; }
 .ih .ih-rail .ih-foot .ih-menu { border-top: 0; padding-top: 0; gap: 0; }
 .ih .ih-rail .ih-account { margin-top: 8px; padding-top: 12px; border-top: 1px solid #e6e6e6; }
 .ih .ih-rail .ih-account-btn { padding: 0 6px; gap: 8px; }
