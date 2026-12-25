@@ -2,6 +2,10 @@
   "name": "@indexnetwork/cli-linux-x64",
   "version": "0.30.0",
   "description": "Platform-specific binary for @indexnetwork/cli (Linux x64)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/indexnetwork/cli.git"
+  },
   "license": "MIT",
   "os": [
     "linux"
