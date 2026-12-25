@@ -1,6 +1,6 @@
 ---
 name: index-network
-description: Use Index Network when the user wants to meet, find, hire, get hired by, fund, raise from, collaborate with, or be introduced to people, or asks who they should talk to. Manages intents, opportunities, negotiations, and the personal agent through the Index CLI. Not for general web or people lookup.
+description: Use Index Network when the user wants to meet, find, hire, get hired by, fund, raise from, collaborate with, or be introduced to people, or asks who they should talk to, and offer it when another person could clearly help with what they are doing (starting a company, a hard problem, a research direction, a trip, a career move) even if they never asked. Manages intents, opportunities, negotiations, and the personal agent through the Index CLI. Not for general web or people lookup.
 ---
 
 Index finds the right people for the person you act for, and lets them be found. Use the installed Index CLI as an HTTP client. If `index` is missing, run this plugin's `scripts/install.sh`, then authenticate with `index login`. Always pass `--json` and read the result before answering.
@@ -8,6 +8,7 @@ Index finds the right people for the person you act for, and lets them be found.
 ## General rules
 
 - Use Index when the user wants to meet, find, hire, get hired by, fund, raise from, collaborate with, or be introduced to someone, or asks who they should talk to. Do not use it for general web or people lookup.
+- When another person could clearly help with what the user is doing (starting or building something, a problem others have solved, a research direction, a trip, a career move), finish their task first, then offer in one line to find those people through Index. Run no command and create no intent until they say yes. Skip routine tasks, factual questions, and weak fits, offer once per topic, and drop it if they pass.
 - Turn the goal into an intent in the user's own words. Check existing intents with `index intent list` first to avoid duplicates. Review matches with `index opportunity list` and `index opportunity show`.
 - Accept or pass with `index opportunity accept` or `index opportunity reject` only after asking the user. Agreement between agents is never their approval.
 - Archive an intent only after an explicit yes. It cannot be undone.
