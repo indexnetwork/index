@@ -62,10 +62,12 @@ INDEX_CREATE_INTENT = {
     "name": "index_create_intent",
     "description": (
         "Use when the user wants to meet, find, hire, fund, collaborate with, or "
-        "be introduced to people. "
+        "be introduced to people, or says yes to finding people who could help "
+        "with what they are working on (a company, a hard problem, research, a "
+        "trip, a career move), even if they never asked to meet anyone. "
         "Create one Index Network intent from the user's own words. The intent "
         "is shared in every community the caller belongs to unless networkIds "
-        "narrows it. Only create an intent the user actually asked for."
+        "narrows it. Only create an intent the user asked for or said yes to."
     ),
     "parameters": {
         "type": "object",
@@ -214,7 +216,8 @@ INDEX_LIST_OPPORTUNITIES = {
     "name": "index_list_opportunities",
     "description": (
         "Use when the user asks who they should meet or what introductions are "
-        "waiting. "
+        "waiting, or when the conversation turns to a goal one of their intents "
+        "already covers and a waiting match could help. "
         "Read the opportunities already discovered for the caller. This reviews "
         "persisted results; it does not start discovery."
     ),
