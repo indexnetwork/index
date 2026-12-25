@@ -25,6 +25,7 @@ export type Id<T extends string = string> = string & { readonly __table?: T };
  * one through finds the first one's negotiation instead of opening a second.
  */
 export interface CreateIntentCounterpartyData {
+  expiresAt?: Date;
   pairKey: string;
   networkId: Id<'networks'>;
   intentA: Id<'intents'>;
@@ -496,6 +497,8 @@ export interface Opportunity {
   createdAt: Date;
   updatedAt: Date;
   expiresAt: Date | null;
+  /** Saved deadline for an open opportunity; null when none was set. */
+  effectiveExpiresAt?: Date | null;
   metadata?: Record<string, unknown> | null;
 }
 

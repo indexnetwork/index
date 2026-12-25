@@ -150,6 +150,7 @@ export async function reach(
   queries: string[],
   since?: string,
   keep?: (candidate: Counterparty) => Promise<Screen>,
+  expiresAt?: string,
 ): Promise<{ found: number; picked: number; opened: string[] }> {
   // Each angle asks for as many as one call may open, so a single query is
   // never the reason only a handful are reached.
@@ -177,7 +178,7 @@ export async function reach(
   }
   const picks: CounterpartyPick[] = ranked
     .filter((_, i) => screened[i] === "reach")
-    .map((counterparty) => ({ intentId: counterparty.intentId, networkId: counterparty.networkId }));
+    .map((counterparty) => ({ intentId: counterparty.intentId, networkId: counterparty.networkId, ...(expiresAt ? { expiresAt } : {}) }));
   if (!picks.length) return { found: found.size, picked: 0, opened: [] };
 
   const created = await client.createOpportunities(intent.id, picks);
@@ -534,6 +535,7 @@ export async function wake(input: WakeInput): Promise<WakeResult> {
         type: "object",
         additionalProperties: false,
         properties: {
+          expiresAt: { type: "string", description: "Choose a future ISO 8601 deadline for the opportunities created by this call, based on the intent timing. Both agents see this same fixed deadline; turns and acceptance do not extend it. Allow time for both people to respond." },
           plan: { type: "string", minLength: 1 },
           queries: {
             type: "array",
@@ -542,9 +544,9 @@ export async function wake(input: WakeInput): Promise<WakeResult> {
             items: { type: "string", minLength: 1 },
           },
         },
-        required: ["plan", "queries"],
+        required: ["plan", "queries", "expiresAt"],
       },
-      run: async ({ plan, queries }: { plan: string; queries: string[] }) => {
+      run: async ({ plan, queries, expiresAt }: { plan: string; queries: string[]; expiresAt: string }) => {
         // The call itself is the loading line. The plan follows once people
         // are found. A failure is kept for the caller, same as the counted write.
         try {
@@ -560,7 +562,7 @@ export async function wake(input: WakeInput): Promise<WakeResult> {
           }
         };
         discovered = true;
-        const { found, picked, opened } = await reach(client, intent, queries, undefined, (candidate) => screens(screen, candidate));
+        const { found, picked, opened } = await reach(client, intent, queries, undefined, (candidate) => screens(screen, candidate), expiresAt);
         await report(found, opened.length);
         if (!picked) {
           return found

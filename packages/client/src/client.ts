@@ -28,6 +28,8 @@ export interface Negotiation {
   awaitingUserId: string | null;
   outcome: NegotiationOutcome | null;
   settledAt: string | null;
+  /** Fixed opportunity deadline, shared by both seats. */
+  expiresAt?: string | null;
   turnCount: number;
   createdAt: string;
   updatedAt: string;
@@ -92,6 +94,8 @@ export interface Counterparty {
 
 /** One counterparty an agent picked to turn into an opportunity. */
 export interface CounterpartyPick {
+  /** Fixed ISO deadline shared by both agents. */
+  expiresAt?: string;
   intentId: string;
   networkId: string;
 }
@@ -611,6 +615,7 @@ export class IndexClient implements Index {
     networkId: string;
     intents: [string, string];
     context: string;
+    expiresAt?: string;
   }): Promise<{ opportunityId: string }> {
     return this.request("POST", "/opportunities", input);
   }

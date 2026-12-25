@@ -21,6 +21,7 @@ const PRESENTATION_CONCURRENCY = 50;
 export interface OpportunityCard {
   opportunityId: string;
   createdAt?: string;
+  expiresAt?: string | null;
   /** When the opportunity last changed: arrived, committed, accepted, or closed. Stamped live on every read. */
   updatedAt?: string;
   /** Lifecycle status of the underlying opportunity at render time. */
@@ -182,6 +183,7 @@ export async function presentOpportunityCard(
   if (!counterpart) return null;
 
   const viewerCommitted = viewerHasCommitted(opportunity, viewerId);
+  const expiresAt = (opportunity.effectiveExpiresAt !== undefined ? opportunity.effectiveExpiresAt : opportunity.expiresAt)?.toISOString() ?? null;
   const peerContext = options.peerContext
     ?? (await loadPeerContext(database, viewerId, [opportunity])).get(opportunity.id)!;
   const cacheable = opportunity.status !== 'negotiating';
@@ -190,7 +192,7 @@ export async function presentOpportunityCard(
     try {
       const hit = await deps.cache.get<OpportunityCard>(cacheKey);
       if (cachedCardFits(hit, opportunity, viewerId, peerContext)) {
-        return stampPeerContext(stampViewerCommitted({ ...hit, status: opportunity.status, updatedAt: opportunity.updatedAt.toISOString() }, viewerCommitted), peerContext);
+        return stampPeerContext(stampViewerCommitted({ ...hit, expiresAt, status: opportunity.status, updatedAt: opportunity.updatedAt.toISOString() }, viewerCommitted), peerContext);
       }
     } catch (error) {
       logger.warn('card cache read failed, presenting', { opportunityId: opportunity.id, error });
@@ -208,6 +210,7 @@ export async function presentOpportunityCard(
   const identity = {
     opportunityId: opportunity.id,
     createdAt: opportunity.createdAt.toISOString(),
+    expiresAt,
     updatedAt: opportunity.updatedAt.toISOString(),
     status: opportunity.status,
     userId: counterpart.userId,

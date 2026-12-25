@@ -59,6 +59,7 @@ export interface ConversationEntry {
 
 /** One opportunity as the host assembled it: Index's record plus the latest brief and decision. */
 export interface Opportunity {
+  expiresAt?: string | null;
   id: string;
   counterpart: string;
   status: string;

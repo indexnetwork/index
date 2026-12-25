@@ -105,3 +105,17 @@ The introducer owns neither seat. The initiating intent must be active and visib
 Negotiation and human acceptance follow the existing flow. The recipient's `intentId` is `null`; their conversation scope is `opportunity:<opportunity UUID>`. Pass that scope to the existing conversation `intentId` parameter and negotiation-list filter. Turn events also provide `scopeId`. The client exports `negotiationScope(intentId, opportunityId)` to resolve either kind of seat. Profile facts are evidence, not a statement of willingness.
 
 `GET /api/opportunities?identityOnly=true` lists the viewer's opportunities without an attached intent. Use the unscoped opportunity status and start-chat routes for them.
+
+### Expiration
+
+Pass an optional `expiresAt` future ISO 8601 timestamp when creating an introduction
+with `POST /api/opportunities`, or on each counterparty in
+`POST /api/intents/:id/opportunities`. The creating agent chooses this deadline;
+both seats receive it in their negotiation read, and opportunity cards show it.
+It is fixed at creation: turns, pauses, agreement, and repeated creation calls do
+not extend it. Omitted deadlines default to 96 hours from creation. A one-time migration saves legacy deadlines using their original activity and
+agreement timestamps. Paused legacy negotiations without a deadline remain unset.
+After migration, reads and expiration use only the saved `expiresAt`. Accepted and rejected opportunities do
+not expire.
+
+Expiration is applied by a background sweep every 15 minutes.
