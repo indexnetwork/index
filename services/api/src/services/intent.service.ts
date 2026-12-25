@@ -11,6 +11,7 @@ import { negotiationDatabaseAdapter } from '../adapters/negotiation.database.ada
 import { intentIndexing } from '../lib/intent/indexing';
 import { scheduleMutualCheck } from '../lib/intent/mutual-check';
 import { issuePreparationReceipt, readPreparationReceipt } from '../lib/intent/intent.preparation';
+import { publishUserInvalidation } from '../lib/user-events';
 import { IntentEvents } from '../events/intent.event';
 import { normalizeSeats, type Seat } from '../lib/intent/allowed-seats';
 
@@ -269,7 +270,7 @@ export class IntentService {
         allowedSeats,
       });
       for (const networkId of networkIds) await this.adapter.assignIntentToNetwork(created.id, networkId);
-      this.emitCreated(created.id, userId);
+      await this.notifyCreated(created.id, userId);
       return { id: created.id, networkIds };
     }
 
@@ -317,9 +318,18 @@ export class IntentService {
       throw new IntentNetworkMembershipError(missing[0]);
     }
 
-    if (allowedSeats !== undefined) await this.adapter.updateIntent(created.intentId, { allowedSeats });
-    this.emitCreated(created.intentId, userId);
+    if (allowedSeats !== undefined) {
+      const updated = await this.adapter.updateIntent(created.intentId, { allowedSeats });
+      if (!updated) throw new Error('Failed to save allowed seats');
+    }
+    await this.notifyCreated(created.intentId, userId);
     return { id: created.intentId, networkIds: linked };
+  }
+
+  // A subscriber can start discovery immediately. Publish only after all assignment writes finish.
+  private async notifyCreated(intentId: string, userId: string): Promise<void> {
+    await publishUserInvalidation(userId, 'intent.created', intentId);
+    this.emitCreated(intentId, userId);
   }
 
   /**
