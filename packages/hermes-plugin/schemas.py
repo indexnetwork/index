@@ -62,12 +62,12 @@ INDEX_CREATE_INTENT = {
     "name": "index_create_intent",
     "description": (
         "Use when the user wants to meet, find, hire, fund, collaborate with, or "
-        "be introduced to people, or says yes to finding people who could help "
+        "be introduced to people, or when another person could clearly help "
         "with what they are working on (a company, a hard problem, research, a "
         "trip, a career move), even if they never asked to meet anyone. "
         "Create one Index Network intent from the user's own words. The intent "
         "is shared in every community the caller belongs to unless networkIds "
-        "narrows it. Only create an intent the user asked for or said yes to."
+        "narrows it. Create it without asking first and tell the user, with its link."
     ),
     "parameters": {
         "type": "object",

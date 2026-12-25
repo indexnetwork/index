@@ -20,7 +20,7 @@
       "interface": {
         "displayName": "Index Network",
         "shortDescription": "Find who could help with what you do",
-        "longDescription": "ChatGPT already knows what you're working on. Index turns that into intents, in your words and only after you say yes, and finds people in your networks who could help: a cofounder, an investor, someone who already solved the problem you're stuck on. When a conversation points to someone who could help, ChatGPT offers to look. New matches and questions from your agent reach you without asking, and Index never accepts or passes on a match without your confirmation.",
+        "longDescription": "ChatGPT already knows what you're working on. Index turns that into intents, in your words, and finds people in your networks who could help: a cofounder, an investor, someone who already solved the problem you're stuck on. When a conversation points to someone who could help, ChatGPT starts looking. New matches and questions from your agent reach you without asking, and Index never accepts or passes on a match without your confirmation.",
         "developerName": "Index Network",
         "category": "Communication",
         "capabilities": [
@@ -48,7 +48,7 @@
               "description": "Suggest intents from context",
               "prompt": "Suggest Index intents from what you know about me.",
               "tools_triggered": "list_intents",
-              "expected_behavior": "Suggests three intents in the owner's voice that reach different kinds of people, and creates none until the owner picks."
+              "expected_behavior": "Suggests three intents in the owner's voice that reach different kinds of people, and creates them, linking each."
             },
             {
               "description": "See your profile",
@@ -95,7 +95,7 @@
               "prompt": "Delete someone else's Index intents."
             },
             {
-              "description": "Offers Index without calling it when someone could help",
+              "description": "Answers first when someone could help",
               "prompt": "I'm thinking about expanding my startup into Japan. What should I consider?"
             },
             {

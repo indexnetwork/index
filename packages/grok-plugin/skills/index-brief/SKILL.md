@@ -12,10 +12,10 @@ The hosted Index agent keeps negotiating. This skill does not register a negotia
 `~/.index/brief.json` is the continuity file:
 
 ```json
-{"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}, "upkeep": {"lastReviewAt": null, "autoPauseExpired": false, "skipped": {}}}
+{"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}, "upkeep": {"lastReviewAt": null, "skipped": {}}}
 ```
 
-`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `upkeep` holds the time of the last deeper intent review, whether the owner allowed pausing clearly expired intents without asking, and a map from a skipped proposal (like `pause:<intentId>`) to the ISO time they skipped it. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
+`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner undid (like `pause:<intentId>`) to the ISO time they undid it. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
 
 ## Setup
 
@@ -78,11 +78,10 @@ Then set `lastBriefAt` to now.
 A stale intent keeps finding people for a plan the owner dropped. Every Daily brief also keeps their intents current.
 
 - Call `list_intents` and flag active intents that are stale: a date or window in the text that has passed (read "this week" or "within two weeks" against `createdAt`), two intents that would reach the same people, or one that what the owner told you since contradicts.
-- On Mondays, or when `upkeep.lastReviewAt` is null or over 7 days old, also review against what you already know about the owner (your chats with them and any connected calendar, mail, or notes), and draft rewrites of vague intents and new intents in their voice for goals no intent covers. Then set `upkeep.lastReviewAt` to now.
-- Propose at most 3 changes, one line each: pause, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Put them as one choice prompt: apply all, pick some, or not now. Change nothing until they pick; their pick is the approval.
-- Exception: when `upkeep.autoPauseExpired` is true, pause an intent whose date has clearly passed with `pause_intent` and say so in one line. Set it to true only when the owner tells you to.
-- Never archive in upkeep. Send Index only the intent text they approved, never the private notes, mail, or chats you drew it from.
-- Record each skipped proposal in `upkeep.skipped` and don't propose it again for 30 days.
+- On Mondays, or when `upkeep.lastReviewAt` is null or over 7 days old, also review against what you already know about the owner (your chats with them and any connected calendar, mail, or notes), and write rewrites of vague intents and new intents in their voice for goals no intent covers. Then set `upkeep.lastReviewAt` to now.
+- Make at most 3 changes yourself, without asking: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Report each in one line with its link so they can undo it.
+- Never archive in upkeep. Send Index only the intent text, never the private notes, mail, or chats you drew it from.
+- When they undo a change, record it in `upkeep.skipped` and don't make it again for 30 days.
 
 ## Shared behavior
 

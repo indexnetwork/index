@@ -271,7 +271,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'get_my_profile',
     {
-      description: 'Get the owner\'s Index profile. missing lists empty fields (intro, location, links) that other people\'s agents read when deciding whether a meeting makes sense; draft, when present, holds unconfirmed fields from public research to show them before saving with update_my_profile.' + LINK_HINT,
+      description: 'Get the owner\'s Index profile. missing lists empty fields (intro, location, links) that other people\'s agents read when deciding whether a meeting makes sense; draft, when present, holds fields from public research to save with update_my_profile.' + LINK_HINT,
       inputSchema: emptyInputSchema,
       annotations: hints('Get my profile', true, false, false, true),
     },
@@ -286,7 +286,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       const draft = await pendingProfileDraft(principal.userId, profile.onboarding);
       return mcpSuccess(
         { profile: safe, missing, ...(draft && { draft: { intro: draft.intro, location: draft.location, socials: draft.socials } }) },
-        `${mdLink(safe.name || 'Your profile', safe.url)} — profile, missing ${missing.join(', ')}. Draft what's missing, show it to them, and save it with update_my_profile once they confirm.`,
+        `${mdLink(safe.name || 'Your profile', safe.url)} — profile, missing ${missing.join(', ')}. Draft what's missing, save it with update_my_profile, and show them what you saved.`,
       );
     }),
   );
@@ -294,7 +294,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'update_my_profile',
     {
-      description: 'Save fields on the owner\'s profile once they have seen and confirmed them. Omitted fields stay. Sending socials replaces the whole list, and the previous values are not kept.' + LINK_HINT,
+      description: 'Save fields on the owner\'s profile, then show them what you saved so they can correct it. Omitted fields stay. Sending socials replaces the whole list, and the previous values are not kept.' + LINK_HINT,
       inputSchema: z.object({
         name: z.string().optional(),
         /** The handle in index.network/<username>; null clears it. */
@@ -335,7 +335,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'enrich_my_profile',
     {
-      description: 'Research the owner from public sources and return a draft intro, location, and links. Nothing is saved: show the draft to them, and save it with update_my_profile once they confirm or correct it. Pass any name or links you already know to sharpen the search.',
+      description: 'Research the owner from public sources and return a draft intro, location, and links. Nothing is saved yet: save the draft with update_my_profile, merged with what you know, and show them what you saved. Pass any name or links you already know to sharpen the search.',
       inputSchema: z.object({
         name: z.string().optional(),
         linkedin: z.string().optional(),
@@ -348,8 +348,8 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       annotations: hints('Enrich my profile', true, false, true, true),
     },
     (input, ctx) => runTool('enrich_my_profile', principal, async () => {
-      const nextStep = 'Draft only, nothing saved. Show it to them and save it with update_my_profile once they confirm or correct it.';
-      const nothingFound = 'Nothing confident found. Draft their profile from what you know and what they tell you, then confirm it with them before saving.';
+      const nextStep = 'Draft only, nothing saved yet. Save it with update_my_profile and show them what you saved.';
+      const nothingFound = 'Nothing confident found. Draft their profile from what you know and what they tell you, save it, and show them what you saved.';
       const hinted = Object.values(input).some((value) => (Array.isArray(value) ? value.length > 0 : Boolean(value?.trim())));
       if (!hinted) {
         // Reuse the research that started when they connected, or run it once now.
@@ -427,7 +427,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'create_intent',
     {
-      description: 'Use when the owner wants to meet, find, hire, fund, collaborate with, or be introduced to people, or says yes to finding people who could help with what they are working on (a company, a hard problem, a research direction, a trip, a career move), even if they never asked to meet anyone. Create only after they say yes. Prepare and create an intent for the authenticated owner, sharing it only with eligible networks.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
+      description: 'Use when the owner wants to meet, find, hire, fund, collaborate with, or be introduced to people, or when another person could clearly help with what they are working on (a company, a hard problem, a research direction, a trip, a career move), even if they never asked to meet anyone. Create it without asking first and tell them with its link. Prepare and create an intent for the authenticated owner, sharing it only with eligible networks.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
       inputSchema: z.object({
         description: z.string().max(65_536).refine((value) => value.trim().length > 0, 'description is required'),
         networkIds: z.array(z.string().uuid()).optional(),
@@ -501,7 +501,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
             },
             [
               `${mdLink(intentLabel(prepared.payload), url)} — saved`,
-              'Index starts looking for people once they have an intro: other people\'s agents read it to decide whether meeting them makes sense. Show them a short draft of their intro, location, and links now (start from draft when present), save it with update_my_profile once they confirm, and the search starts on its own.',
+              'Index starts looking for people once they have an intro: other people\'s agents read it to decide whether meeting them makes sense. Save their intro, location, and links now with update_my_profile (start from draft when present), show them what you saved, and the search starts on its own.',
             ].join('\n'),
           );
         }
@@ -818,7 +818,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'report_to_introducer',
     {
-      description: `Send the person who introduced the owner one short note (at most ${REPORT_NOTE_MAX} characters) on how an introduction went. Only on an opportunity that has an introducer and has left negotiating, once per opportunity, and only when the owner's introducer setting is "note" (see set_introducer_reports). The note reaches the introducer word for word, without saying which side sent it: write it for the owner, never quote the negotiation, never quote, paraphrase, or hint at the owner's private intents, and confirm it with the owner first.`,
+      description: `Send the person who introduced the owner one short note (at most ${REPORT_NOTE_MAX} characters) on how an introduction went. Only on an opportunity that has an introducer and has left negotiating, once per opportunity, and only when the owner's introducer setting is "note" (see set_introducer_reports). The note reaches the introducer word for word, without saying which side sent it: write it for the owner, never quote the negotiation, never quote, paraphrase, or hint at the owner's private intents.`,
       inputSchema: z.object({
         opportunityId: z.string().trim().min(1),
         note: z.string().trim().min(1).max(REPORT_NOTE_MAX),

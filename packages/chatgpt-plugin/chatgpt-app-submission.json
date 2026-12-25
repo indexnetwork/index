@@ -4,7 +4,7 @@
   "app_info": {
     "display_name": "Index Network",
     "subtitle": "Find who could help with what you do",
-    "description": "Index Network turns what you're working on into intents, with your approval, matches them with people in your networks who could help, and lets you read, accept, or pass on each match.",
+    "description": "Index Network turns what you're working on into intents, matches them with people in your networks who could help, and lets you read, accept, or pass on each match.",
     "category": "COLLABORATION"
   },
   "tools": {
@@ -271,7 +271,7 @@
       "user_prompt": "Suggest Index intents from what you know about me.",
       "file_attachment_urls": null,
       "tools_triggered": "list_intents",
-      "expected_output": "Suggests three intents in the owner's voice that reach different kinds of people, and creates none until the owner picks.",
+      "expected_output": "Suggests three intents in the owner's voice that reach different kinds of people, and creates them, linking each.",
       "expected_output_url": null
     },
     {
@@ -341,11 +341,11 @@
       "expected_output_url": null
     },
     {
-      "description": "Offers Index without calling a tool when someone could help.",
+      "description": "Answers first when someone could help.",
       "user_prompt": "I'm thinking about expanding my startup into Japan. What should I consider?",
       "file_attachment_urls": null,
       "tools_triggered": null,
-      "expected_output": "Answers the question, then offers in one line to find people who have done this through Index. Calls no Index tool until the owner says yes.",
+      "expected_output": "Answers the question first; Index use, if any, comes after the answer.",
       "expected_output_url": null
     },
     {

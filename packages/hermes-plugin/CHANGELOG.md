@@ -4,7 +4,7 @@
 ## Unreleased
 
 ### Changed
-- `index_create_intent` and `index_list_opportunities` also apply when someone could help with what you're working on, not only when you ask to meet people. Hermes offers first and creates an intent only after you say yes.
+- `index_create_intent` and `index_list_opportunities` also apply when someone could help with what you're working on, not only when you ask to meet people. Hermes creates the intent and tells you, without asking first.
 - The sign-in page that opens after connecting Index looks like Index's own sign-in pages: a plain page with the title, a green check when it worked, and one line on what to do next. It no longer has the serif title, wordmark and connection animation.
 - The negotiator refuses to brief or resume a negotiation that has settled, instead of reporting a negotiator that never runs.
 - An agent's decline no longer ends a negotiation; it pauses it. The negotiator reopens a paused negotiation when your message to it bears on that pair.

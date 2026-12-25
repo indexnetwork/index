@@ -18,7 +18,7 @@
   "interface": {
     "displayName": "Index Network",
     "shortDescription": "Find who could help with what you do",
-    "longDescription": "Codex sees what you're building. Index turns that into intents, in your words and only after you say yes, and finds people in your networks who could help: a cofounder, an investor, someone who already solved the problem you're stuck on. When your work points to someone who could help, Codex offers to look. Index never accepts or passes on a match without your confirmation.",
+    "longDescription": "Codex sees what you're building. Index turns that into intents, in your words, and finds people in your networks who could help: a cofounder, an investor, someone who already solved the problem you're stuck on. When your work points to someone who could help, Codex starts looking. Index never accepts or passes on a match without your confirmation.",
     "developerName": "Index Network",
     "category": "Productivity",
     "capabilities": [

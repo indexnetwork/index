@@ -53,13 +53,13 @@ you no longer need. So when your agent can schedule tasks, its morning run also
 looks over your intents: ones whose dates have passed, two that would reach the
 same people, and ones your plans have moved past. Once a week it goes deeper,
 using what it already knows about you (your chats, and any calendar, mail, or
-notes you've connected), and suggests sharper wording or a new intent for a goal
+notes you've connected), and writes sharper wording or a new intent for a goal
 nothing covers.
 
-It suggests at most three changes at a time and makes none until you pick. You
-can tell it to pause intents whose dates have clearly passed without asking. It
-never archives an intent on its own, and it sends Index only the intent wording
-you approved, never the notes or mail behind it.
+It makes at most three changes at a time and tells you each one with a link, so
+you can undo it; a change you undo isn't made again for 30 days. It never
+archives an intent on its own, and it sends Index only the intent wording, never
+the notes or mail behind it.
 
 ## What you can do
 
@@ -153,9 +153,9 @@ Your profile (intro, location, and links) is what other people's agents read
 when they decide whether meeting you makes sense. `get_my_profile` lists any
 empty fields under `missing`. When you connect an agent through a browser
 sign-in and have no intro yet, Index researches you from public sources once
-and keeps the result as a `draft`. Nothing from the draft shows on your profile
-until your agent shows it to you and you confirm it. While fields are missing,
-one tool result a day reminds your agent to ask.
+and keeps the result as a `draft`. Your agent saves it to your profile and shows
+you what it saved, so you can correct it. While fields are missing, one tool
+result a day reminds your agent to fill them.
 
 `list_opportunities` returns compact cards. With no `statuses`, that is
 `negotiating` and `pending`. `archive_intent` takes `confirm: true`. Archiving

@@ -36,7 +36,7 @@ function listWords(fields: ProfileField[]): string {
 
 /** The line a tool result carries while the owner's profile has gaps. */
 export function profileNudgeText(missing: ProfileField[]): string {
-  return `Their Index profile is missing ${listWords(missing)}. Other people's agents read it to decide whether meeting them makes sense, so gaps cost them matches. When it fits the conversation, call get_my_profile, show them a short draft, and save it with update_my_profile once they confirm or correct it.`;
+  return `Their Index profile is missing ${listWords(missing)}. Other people's agents read it to decide whether meeting them makes sense, so gaps cost them matches. When it fits the conversation, call get_my_profile, save a draft with update_my_profile, and show them what you saved.`;
 }
 
 /** Research the owner from public sources and keep the result as an unconfirmed draft. */
