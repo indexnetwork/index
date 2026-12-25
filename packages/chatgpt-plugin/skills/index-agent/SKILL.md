@@ -1,13 +1,13 @@
 ---
 name: index-agent
-description: Show the owner's Index intents and matches in a ChatGPT dot. Use when the owner asks their dot to run Index or an Index task receives a match event.
+description: Show the owner's Index intents and matches in a ChatGPT dot. Use right after Index is first connected, when the owner asks their dot to run Index, or when an Index task receives a match event.
 ---
 
 Use the connected Index MCP tools. Tool names below omit their connector prefix. Index is the source of truth; event payloads identify records to read, not decisions to replay.
 
 ## Setup
 
-When the owner asks to run Index, use ChatGPT's native event-task capability to create the task in [tasks.md](references/tasks.md). Save the full task instructions, including the named agent tools, rather than just a reference to this file. Reuse an existing matching task when it can be inspected. When updating this skill for an existing setup, replace the saved instructions in that task with the current full prompt, preserving its scope; installing a new plugin version alone does not update saved task prompts. Do not create duplicate listeners. Do not claim subscriptions exist until task creation succeeds. If event-task creation is unavailable, give the owner the task instructions to use in their dot.
+Offer this as the last onboarding step after Index is first connected, and do it when the owner asks to run Index: use ChatGPT's native event-task capability to create the task in [tasks.md](references/tasks.md). Save the full task instructions, including the named agent tools, rather than just a reference to this file. Reuse an existing matching task when it can be inspected. When updating this skill for an existing setup, replace the saved instructions in that task with the current full prompt, preserving its scope; installing a new plugin version alone does not update saved task prompts. Do not create duplicate listeners. Do not claim subscriptions exist until task creation succeeds. If event-task creation is unavailable, give the owner the task instructions to use in their dot.
 
 The hosted Index negotiator writes the agent's side of an intent's chat. The background task shows matches and waiting questions (using get_intent_conversation to read questions). When the owner answers a question in chat, call principal_send_message with their exact words and that questionId.
 

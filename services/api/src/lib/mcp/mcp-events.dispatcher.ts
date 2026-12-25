@@ -178,7 +178,16 @@ export async function sweepSeats(now = Date.now()): Promise<number> {
       const selected = await agentDatabaseAdapter.getSelectedNegotiator(userId);
       if (!selected) continue;
       const subscriptions = seatSubscriptions(await listSubscriptions(userId), selected.id);
-      if (!subscriptions.length || await redis.exists(seatWokeKey(userId))) continue;
+      if (!subscriptions.length) {
+        // An MCP Events subscription the host stopped refreshing expires on its
+        // own; with no wake left, the seat would stall. Hand it back.
+        if (typeof selected.metadata?.mcpClientId === 'string') {
+          await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: null, disableTargetAgentId: selected.id });
+          logger.info('Seat handed back to Index: its wake expired', { userId, agentId: selected.id });
+        }
+        continue;
+      }
+      if (await redis.exists(seatWokeKey(userId))) continue;
       const due = (await negotiationService.list(userId, { open: true }))
         .filter((view) => view.awaitingUserId === userId && !view.outcome && now - view.updatedAt.getTime() > SEAT_STALE_MS);
       const held = due.some((view) => view.turnCount === 0) ? await openingsHeld(userId, selected.id) : null;

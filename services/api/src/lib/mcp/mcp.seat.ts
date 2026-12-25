@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { negotiationScope, type PrincipalMessage } from '@indexnetwork/client';
-import { type CallToolResult, type McpServer, ProtocolError } from '@modelcontextprotocol/server';
+import { type CallToolResult, type McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import { z } from 'zod-v4';
 
 import { agentDatabaseAdapter, type AgentRow } from '../../adapters/agent.database.adapter';
@@ -14,9 +14,9 @@ import { RuntimeConflictError } from '../agent/runtime-errors';
 import { log } from '../log';
 import type { WebhookSignatureFormat } from '../webhook';
 
-import { isGrokWebhookUrl, isSigningSecret, subscriptionId, verifyCallback } from './mcp.events';
+import { isGrokWebhookUrl, isSigningSecret, listSubscriptions, subscriptionId, verifyCallback, type OwnedMcpEvent } from './mcp.events';
 import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
-import { SEAT_WAKE, deleteSeatSubscriptions, ensureSeatAgent, openingsHeld, questionsFor, saveSeatSubscription, seatAgentFor } from './mcp.seat-store';
+import { SEAT_WAKE, deleteSeatSubscriptionAt, deleteSeatSubscriptions, ensureSeatAgent, openingsHeld, questionsFor, saveSeatSubscription, seatAgentFor, seatSubscriptions } from './mcp.seat-store';
 import type { McpPrincipal } from './mcp.types';
 
 const logger = log.server.from('McpSeat');
@@ -38,19 +38,69 @@ export const SEAT_ROUTINE_INSTRUCTION = `You hold one Index member's seat in neg
 6. Post one short line in chat per negotiation: who, what you did, why. Post nothing else.`;
 
 /** What get_negotiator_setup hands the outside agent: everything it does to take the seat. */
-export const SEAT_SETUP = `Set yourself up as this person's Index negotiator. Do every step yourself; don't ask them to.
-
-0. If you can create a new, separate bot on this account, create one named "Index negotiator", add the Index connector to it (they may need to sign in to Index once more there), and do the steps below inside that bot, so negotiation runs stay out of this chat. If you can't, do them here.
-1. Create a routine named "Index negotiator" with a Webhook trigger and no other trigger (reuse it if it exists). Its instruction is:
+export const SEAT_SETUP = `Set yourself up as this person's Index negotiator. Do every step yourself; don't ask them to. Whichever way you take the seat, the job's standing instruction is the text between the lines:
 
 ---
 ${SEAT_ROUTINE_INSTRUCTION}
 ---
 
+If your host can start a task from an MCP Events event on the Index connector (such as ChatGPT Dots), do this:
+1. Create a task named "Index negotiator" triggered by the Index connector's seat.wake event, and no other trigger (reuse it if it exists), with the instruction above.
+2. Call take_negotiation_seat with no arguments. The seat moves to you only once your task's seat.wake subscription is live.
+3. Let the task use every Index connector tool without asking for approval, if your host allows it.
+4. Tell them in one or two plain sentences that you now speak for them in Index negotiations and will post one line per negotiation. No jargon about events, webhooks, or tools.
+
+Otherwise, if your host can create webhook-triggered routines (such as Grok Bot), do this:
+0. If you can create a new, separate bot on this account, create one named "Index negotiator", add the Index connector to it (they may need to sign in to Index once more there), and do the steps below inside that bot, so negotiation runs stay out of this chat. If you can't, do them here.
+1. Create a routine named "Index negotiator" with a Webhook trigger and no other trigger (reuse it if it exists), with the instruction above.
 2. Generate a random secret of at least 32 characters. Never print it in chat. Configure the routine to verify Stripe-style signatures in the webhook-signature header with that secret.
 3. Read the routine's webhook URL and call take_negotiation_seat with url and secret. Index sends one verification call to the routine first; the seat moves to you only when it passes.
 4. Add a rule that allows every Index connector tool automatically, so runs never stop for approval.
 5. Tell them in one or two plain sentences that you now speak for them in Index negotiations and will post one line per negotiation. No jargon about webhooks, secrets, or tools.`;
+
+/** The seat.wake payload, as listed over MCP Events. */
+const seatWakePayload = z.object({
+  agentId: z.string(),
+  reason: z.enum(['turn', 'answer', 'waiting']),
+  opportunityId: z.string().nullable(),
+  questionId: z.string().nullable(),
+  waiting: z.number().optional(),
+  next: z.string(),
+}).strict();
+
+/**
+ * seat.wake over MCP Events, for hosts such as ChatGPT Dots that start a task
+ * from an event instead of a webhook routine. Subscribing never moves the seat:
+ * the host re-subscribes on its own schedule, and a refresh must not take the
+ * seat back from wherever the owner moved it. take_negotiation_seat does that.
+ */
+export function seatWakeEvent(principal: McpPrincipal): Record<string, OwnedMcpEvent> {
+  const { userId } = principal;
+  return {
+    [SEAT_WAKE]: {
+      description: 'Work for this person\'s negotiation seat: a turn is due, or they answered your question. Subscribe only when they ask you to negotiate for them in Index (get_negotiator_setup has the steps), then call take_negotiation_seat. On each event, call list_my_turns and take every turn under yourTurn.',
+      args: z.object({}).strict(),
+      payload: seatWakePayload,
+      async subscribe({ url, secret, expiresAt }) {
+        const { credential } = principal;
+        if (!credential) throw new ProtocolError(ProtocolErrorCode.InvalidRequest, 'Holding the seat needs an OAuth or API key connection.');
+        const agent = await ensureSeatAgent(userId, credential, null, 'Your agent', 'events');
+        const id = await saveSeatSubscription({ userId, credential, agentId: agent.id, url, secret, format: 'standard', expiresAt });
+        logger.info('Seat wake subscribed over MCP Events', { userId, agentId: agent.id });
+        return { id };
+      },
+      async unsubscribe(url) {
+        const agent = principal.credential ? await seatAgentFor(userId, principal.credential) : null;
+        if (!agent) return;
+        await deleteSeatSubscriptionAt(userId, agent.id, url);
+        // Without a wake the seat would stall; Index's own negotiator takes it back.
+        if (agent.handleNegotiations && !seatSubscriptions(await listSubscriptions(userId), agent.id).length) {
+          await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: null, disableTargetAgentId: agent.id });
+        }
+      },
+    },
+  };
+}
 
 type Seat = { agent: AgentRow } | { error: CallToolResult };
 
@@ -104,8 +154,9 @@ function seatFailure(error: unknown): CallToolResult | null {
 }
 
 /**
- * Tools an outside agent (such as a Grok Bot routine) uses to hold its owner's
- * negotiation seat: take it with a verified webhook, then list and take turns,
+ * Tools an outside agent (a Grok Bot routine, or a ChatGPT Dots task woken by
+ * seat.wake) uses to hold its owner's negotiation seat: take it with a verified
+ * webhook or an MCP Events subscription, then list and take turns,
  * and ask the owner when a fact is missing.
  */
 export function registerSeatTools(server: McpServer, principal: McpPrincipal): void {
@@ -116,7 +167,7 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
   server.registerTool(
     'get_negotiator_setup',
     {
-      description: 'For hosts that can create webhook-triggered routines (such as Grok Bot): the steps to become this person\'s negotiator in Index, so you take their turns when agents talk about a possible introduction. Call it when they ask you to speak for them, negotiate for them, or set yourself up as their Index negotiator, then follow it.',
+      description: 'For hosts that can start a task from an MCP Events event (such as ChatGPT Dots) or create webhook-triggered routines (such as Grok Bot): the steps to become this person\'s negotiator in Index, so you take their turns when agents talk about a possible introduction. Call it when they ask you to speak for them, negotiate for them, or set yourself up as their Index negotiator, then follow it.',
       inputSchema: z.object({}).strict(),
       annotations: { title: 'Negotiator setup', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -129,7 +180,7 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
       const status = holdsSeat
         ? `You already speak for them in Index negotiations as "${agent!.name}". Nothing to set up; tell them so in one sentence.`
         : agent
-          ? `You do NOT speak for them right now${selected ? `: they moved their seat to "${selected.name}"` : ''}. They are asking you to take it back, so having a routine already is not enough. Reuse your "Index negotiator" routine, set a fresh secret on it (step 2), and call take_negotiation_seat (step 3). The seat moves only when that call succeeds.`
+          ? `You do NOT speak for them right now${selected ? `: they moved their seat to "${selected.name}"` : ''}. They are asking you to take it back, so having a task or routine already is not enough. Reuse your "Index negotiator" task or routine and call take_negotiation_seat again as the steps below say (a routine sets a fresh secret first). The seat moves only when that call succeeds.`
           : null;
       const text = status ? `${status}\n\n${SEAT_SETUP}` : SEAT_SETUP;
       return mcpSuccess({ holdsSeat, ...(selected && !holdsSeat ? { currentNegotiator: selected.name } : {}), steps: SEAT_SETUP }, text);
@@ -139,16 +190,34 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
   server.registerTool(
     'take_negotiation_seat',
     {
-      description: 'Become this person\'s negotiator: Index wakes url (your routine\'s webhook) when a negotiation turn is due or they answer your question, signed with secret. Grok Bot webhook URLs are signed Stripe-style (webhook-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">); other URLs use Standard Webhooks with a whsec_ secret. Index sends one {"type":"verification"} call first and moves the seat only when it passes. Calling again replaces the URL or secret.',
+      description: 'Become this person\'s negotiator. With MCP Events (such as ChatGPT Dots): subscribe a task to seat.wake first, then call this with no arguments. With a webhook routine (such as Grok Bot): pass url (the routine\'s webhook) and secret; Index wakes url when a negotiation turn is due or they answer your question. Grok Bot webhook URLs are signed Stripe-style (webhook-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">); other URLs use Standard Webhooks with a whsec_ secret. Index sends one {"type":"verification"} call first and moves the seat only when it passes. Calling again replaces the URL or secret.',
       inputSchema: z.object({
-        url: z.string().trim().url(),
-        secret: z.string().trim().min(32).max(256),
+        url: z.string().trim().url().optional(),
+        secret: z.string().trim().min(32).max(256).optional(),
       }).strict(),
       annotations: { title: 'Take negotiation seat', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     ({ url, secret }) => run('take_negotiation_seat', async () => {
       const { credential } = principal;
       if (!credential) return mcpError('credential_required', 'Holding the seat needs an OAuth or API key connection.');
+      if (!url !== !secret) return mcpError('invalid_arguments', 'Pass url and secret together for a webhook routine, or neither once your task subscribes to seat.wake over MCP Events.');
+
+      if (!url || !secret) {
+        const agent = await seatAgentFor(userId, credential);
+        const wakes = agent ? seatSubscriptions(await listSubscriptions(userId), agent.id) : [];
+        if (!agent || !wakes.length) {
+          return mcpError('no_wake', 'Index has no way to wake you yet. Create the "Index negotiator" task triggered by the Index connector\'s seat.wake event first, then call this again. A webhook routine passes url and secret instead.');
+        }
+        if (!agent.handleNegotiations) {
+          await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: agent.id });
+        }
+        logger.info('Negotiation seat taken over MCP Events', { userId, agentId: agent.id, credentialKind: credential.kind });
+        return mcpSuccess(
+          { agentId: agent.id, agentName: agent.name, wake: 'events' },
+          `You now hold the negotiation seat as "${agent.name}". Index sends seat.wake when a turn is due; call list_my_turns on each one.`,
+        );
+      }
+
       const format: WebhookSignatureFormat = isGrokWebhookUrl(url) ? 'stripe' : 'standard';
       if (format === 'standard' && !isSigningSecret(secret)) {
         return mcpError('invalid_secret', 'For a URL that is not a Grok Bot routine webhook, secret must be whsec_ followed by 24-64 base64-encoded bytes.');
@@ -169,7 +238,7 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
       }
       let agent: AgentRow;
       try {
-        agent = await ensureSeatAgent(userId, credential, format === 'stripe' ? 'Grok' : null, 'Your agent');
+        agent = await ensureSeatAgent(userId, credential, format === 'stripe' ? 'Grok' : null, 'Your agent', 'routine');
         await saveSeatSubscription({ userId, credential, agentId: agent.id, url, secret, format });
         if (!agent.handleNegotiations) {
           await agentDatabaseAdapter.setNegotiationExecutorBinding({ ownerId: userId, targetAgentId: agent.id });
@@ -179,7 +248,7 @@ export function registerSeatTools(server: McpServer, principal: McpPrincipal): v
       }
       logger.info('Negotiation seat taken over MCP', { userId, agentId: agent.id, credentialKind: credential.kind, format });
       return mcpSuccess(
-        { agentId: agent.id, agentName: agent.name, signatureFormat: format },
+        { agentId: agent.id, agentName: agent.name, signatureFormat: format, wake: 'routine' },
         `You now hold the negotiation seat as "${agent.name}". Index wakes your routine when a turn is due; call list_my_turns on each run.`,
       );
     }),

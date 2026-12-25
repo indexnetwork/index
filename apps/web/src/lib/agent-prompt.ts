@@ -31,12 +31,13 @@ export function agentPrompt(invite?: { networkTitle: string; inviteUrl: string }
 }
 
 /**
- * What to paste into Grok Bot so it becomes the owner's negotiator. The
- * server's get_negotiator_setup tool carries the routine and webhook steps.
+ * What to paste into Grok Bot or a ChatGPT Dot so it becomes the owner's
+ * negotiator. The server's get_negotiator_setup tool carries the steps for
+ * either host (a webhook routine, or a task woken by the seat.wake event).
  */
-export function grokSeatPrompt() {
+export function seatPrompt(host: "grok" | "dots") {
   return [
-    `Speak for me in Index negotiations. Add Index as an MCP server: ${mcpServerUrl()}`,
+    `Speak for me in Index negotiations. Add Index as ${host === "dots" ? "a connector" : "an MCP server"}: ${mcpServerUrl()}`,
     `Once it's connected and I've signed in, call get_negotiator_setup on it and follow it.`,
   ].join("\n");
 }

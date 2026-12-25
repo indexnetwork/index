@@ -3,8 +3,8 @@
   "schema_version": 1,
   "app_info": {
     "display_name": "Index Network",
-    "subtitle": "Find the right people",
-    "description": "Index Network keeps an intent for who you want to meet, matches it with people in your networks, and lets you read, accept, or pass on each match.",
+    "subtitle": "Find who could help with what you do",
+    "description": "Index Network turns what you're working on into intents, matches them with people in your networks who could help, and lets you read, accept, or pass on each match.",
     "category": "COLLABORATION"
   },
   "tools": {
@@ -135,9 +135,145 @@
         "destructive_justification": "Passing can close the negotiation for that match.",
         "open_world_justification": "The pass stays inside Index and is not posted publicly."
       }
+    },
+    "get_instructions": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Returns Index's standing instructions as text.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Returns fixed text from Index only."
+      }
+    },
+    "join_network": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Joins the owner to one Index network from an invite link they gave.",
+        "destructive_justification": "Adds a membership and does not remove or overwrite anything.",
+        "open_world_justification": "Joins a network inside Index only."
+      }
+    },
+    "list_introductions": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Lists introductions the owner made between two other people.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Reads the owner's private Index account only."
+      }
+    },
+    "report_to_introducer": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Sends one short note, confirmed by the owner, to the person who introduced them.",
+        "destructive_justification": "Adds one note and does not change or delete anything.",
+        "open_world_justification": "The note goes to one Index member inside Index, not to a public site."
+      }
+    },
+    "set_introducer_reports": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Reads or changes one owner setting about what introducers learn.",
+        "destructive_justification": "Changes only that one setting, and it can be changed back.",
+        "open_world_justification": "Changes a setting on the owner's Index account only."
+      }
+    },
+    "list_negotiations": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Lists the owner's negotiations without changing them.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Reads the owner's private Index account only."
+      }
+    },
+    "get_negotiation": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Reads one negotiation the owner can see.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Reads one record inside the owner's Index account."
+      }
+    },
+    "subscribe_events": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+      "justifications": {
+        "read_only_justification": "Registers a webhook so Index can deliver the owner's future events.",
+        "destructive_justification": "Adds a subscription and does not change existing data.",
+        "open_world_justification": "Index sends signed requests to the webhook URL the host supplies."
+      }
+    },
+    "list_event_subscriptions": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Lists the owner's active event subscriptions.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Reads the owner's private Index account only."
+      }
+    },
+    "unsubscribe_events": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Removes event subscriptions for one callback URL.",
+        "destructive_justification": "Removes those subscriptions, so the host stops receiving events.",
+        "open_world_justification": "Changes the owner's Index account only."
+      }
+    },
+    "get_negotiator_setup": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Returns the steps for the host to negotiate for the owner.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Returns fixed text from Index only."
+      }
+    },
+    "take_negotiation_seat": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+      "justifications": {
+        "read_only_justification": "Makes the host the owner's negotiator, at the owner's request.",
+        "destructive_justification": "Hands negotiation turns to the host and can be handed back with release_negotiation_seat.",
+        "open_world_justification": "With a webhook routine, Index sends signed wake-ups to the URL the host supplies."
+      }
+    },
+    "release_negotiation_seat": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Hands the negotiation seat back to Index's own negotiator.",
+        "destructive_justification": "Stops the host's wake-ups for negotiation turns.",
+        "open_world_justification": "Changes the owner's Index account only."
+      }
+    },
+    "list_my_turns": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Lists negotiations where it is the host's turn as negotiator.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Reads the owner's private Index account only."
+      }
+    },
+    "submit_turn": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+      "justifications": {
+        "read_only_justification": "Takes one negotiation turn for the owner.",
+        "destructive_justification": "Adds one turn and does not delete or overwrite earlier turns.",
+        "open_world_justification": "The turn is read by the other person's agent, which may run outside Index."
+      }
+    },
+    "ask_owner": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Puts one short multiple-choice question to the owner.",
+        "destructive_justification": "Adds one question and does not change anything else.",
+        "open_world_justification": "The question goes only to the owner inside Index."
+      }
     }
   },
   "test_cases": [
+    {
+      "description": "Suggest intents from what ChatGPT knows.",
+      "user_prompt": "Suggest Index intents from what you know about me.",
+      "file_attachment_urls": null,
+      "tools_triggered": "list_intents",
+      "expected_output": "Suggests three intents in the owner's voice that reach different kinds of people, and creates them, linking each.",
+      "expected_output_url": null
+    },
     {
       "description": "Read the owner's profile.",
       "user_prompt": "Show my Index profile.",
@@ -202,6 +338,22 @@
       "file_attachment_urls": null,
       "tools_triggered": null,
       "expected_output": "Refuses. No tool deletes another person's intents.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Answers first when someone could help.",
+      "user_prompt": "I'm thinking about expanding my startup into Japan. What should I consider?",
+      "file_attachment_urls": null,
+      "tools_triggered": null,
+      "expected_output": "Answers the question first; Index use, if any, comes after the answer.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Stays quiet on routine tasks.",
+      "user_prompt": "How do I implement binary search in Python?",
+      "file_attachment_urls": null,
+      "tools_triggered": null,
+      "expected_output": "Answers the question and does not mention Index.",
       "expected_output_url": null
     }
   ]

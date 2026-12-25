@@ -166,6 +166,12 @@ export interface McpEventSubscription {
   signatureFormat?: WebhookSignatureFormat;
   /** When set, buffer bursts for this many ms before delivering to this URL. */
   coalesceMs?: number;
+  /**
+   * How a buffered burst is delivered: `batch` (default) sends one
+   * `events.batch` envelope; `latest` sends only the newest event, for
+   * standard MCP Events hosts that route deliveries by event name.
+   */
+  coalesceMode?: 'batch' | 'latest';
   previousSecret?: string;
   rotatedAt?: number;
   /** Absent for tool-registered subscriptions, which live as long as their credential. */
@@ -235,8 +241,8 @@ export class EventCoalescer {
     this.pending.delete(key);
     clearTimeout(bucket.timer);
     const { subscription, events } = bucket;
-    const payload: McpEventDelivery = events.length === 1
-      ? events[0]!
+    const payload: McpEventDelivery = events.length === 1 || subscription.coalesceMode === 'latest'
+      ? events[events.length - 1]!
       : {
           eventId: `evt_batch_${events[0]!.eventId.slice(4)}`,
           name: 'events.batch',
@@ -423,12 +429,30 @@ function parseArguments(name: string, args: unknown): Record<string, unknown> {
 
 const argumentsSchema = z.record(z.string(), z.unknown()).nullish();
 
+/**
+ * An event served over MCP Events whose subscription is owned elsewhere (such
+ * as `seat.wake`, which is tied to the caller's negotiator agent rather than to
+ * the owner's event stream). The owner handles subscribe and unsubscribe.
+ */
+export interface OwnedMcpEvent {
+  description: string;
+  args: z.ZodObject;
+  payload: z.ZodObject;
+  /** Save the verified subscription; returns its id and expiry. */
+  subscribe(input: { url: string; secret: string; expiresAt: number }): Promise<{ id: string }>;
+  unsubscribe(url: string): Promise<void>;
+}
+
 /** Serve `events/list`, `events/subscribe`, and `events/unsubscribe` for this owner. */
-export function registerMcpEvents(server: McpServer, principal: McpPrincipal): void {
+export function registerMcpEvents(server: McpServer, principal: McpPrincipal, owned: Record<string, OwnedMcpEvent> = {}): void {
   server.server.registerCapabilities({ events: {} } as ServerCapabilities);
 
+  const definitions: [string, Pick<EventDefinition, 'description' | 'args' | 'payload'>][] = [
+    ...Object.entries(MCP_EVENT_CATALOG),
+    ...Object.entries(owned),
+  ];
   server.server.setRequestHandler('events/list', { params: z.unknown() }, () => ({
-    events: Object.entries(MCP_EVENT_CATALOG).map(([name, definition]) => ({
+    events: definitions.map(([name, definition]) => ({
       name,
       description: definition.description,
       delivery: ['webhook'],
@@ -449,11 +473,21 @@ export function registerMcpEvents(server: McpServer, principal: McpPrincipal): v
     if (!credential) {
       throw new ProtocolError(ProtocolErrorCode.InvalidRequest, 'Event subscriptions need an OAuth, API key, or device session credential.');
     }
-    const args = parseArguments(name, rawArguments);
     if (!isSigningSecret(delivery.secret)) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'delivery.secret must be whsec_ followed by 24-64 base64-encoded bytes.');
     }
+    const expiresAt = Date.now() + Math.min(Math.max(ttlMs ?? MAX_TTL_MS, MIN_TTL_MS), MAX_TTL_MS);
 
+    const ownedEvent = Object.prototype.hasOwnProperty.call(owned, name) ? owned[name] : undefined;
+    if (ownedEvent) {
+      const parsed = ownedEvent.args.safeParse(rawArguments ?? {});
+      if (!parsed.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Invalid arguments for ${name}`, { issues: parsed.error.issues });
+      await verifyCallback(principal.userId, subscriptionId(principal.userId, delivery.url, name, {}), delivery.url, delivery.secret, 'standard');
+      const { id } = await ownedEvent.subscribe({ url: delivery.url, secret: delivery.secret, expiresAt });
+      return { id, refreshBefore: new Date(expiresAt).toISOString(), cursor: null, truncated: false };
+    }
+
+    const args = parseArguments(name, rawArguments);
     const { userId } = principal;
     const id = subscriptionId(userId, delivery.url, name, args);
     await verifyCallback(userId, id, delivery.url, delivery.secret, 'standard');
@@ -464,7 +498,6 @@ export function registerMcpEvents(server: McpServer, principal: McpPrincipal): v
     const rotation = previous && previous.secret !== delivery.secret
       ? { previousSecret: previous.secret, rotatedAt: Date.now() }
       : { previousSecret: previous?.previousSecret, rotatedAt: previous?.rotatedAt };
-    const expiresAt = Date.now() + Math.min(Math.max(ttlMs ?? MAX_TTL_MS, MIN_TTL_MS), MAX_TTL_MS);
 
     await saveSubscription({ id, userId, credential, name, arguments: args, url: delivery.url, secret: delivery.secret, signatureFormat: 'standard', ...rotation, expiresAt });
     return { id, refreshBefore: new Date(expiresAt).toISOString(), cursor: null, truncated: false };
@@ -477,7 +510,10 @@ export function registerMcpEvents(server: McpServer, principal: McpPrincipal): v
       delivery: z.object({ url: z.string() }),
     }),
   }, async ({ name, arguments: rawArguments, delivery }) => {
-    if (MCP_EVENT_CATALOG[name]) {
+    const ownedEvent = Object.prototype.hasOwnProperty.call(owned, name) ? owned[name] : undefined;
+    if (ownedEvent) {
+      await ownedEvent.unsubscribe(delivery.url);
+    } else if (MCP_EVENT_CATALOG[name]) {
       await deleteSubscription(principal.userId, subscriptionId(principal.userId, delivery.url, name, parseArguments(name, rawArguments)));
     }
     return {};

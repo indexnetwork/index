@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "index-network",
-  "version": "1.2.4",
-  "description": "Index Network - find the right people and let them find you.",
+  "version": "1.3.0",
+  "description": "Index Network - find who could help with what you do, and let the right people find you.",
   "author": {
     "name": "Index Network",
     "url": "https://index.network"
@@ -19,20 +19,22 @@
     "com.openai": {
       "interface": {
         "displayName": "Index Network",
-        "shortDescription": "Find the right people",
-        "longDescription": "Index Network matches you with the right people. Tell ChatGPT who you're looking for in your own words, from a hire to an investor and beyond. Index keeps it as an intent, matches it with people in your networks who fit, and you review, accept, or pass on each match. Index acts only on your own account and never accepts or passes on a match without your confirmation.",
+        "shortDescription": "Find who could help with what you do",
+        "longDescription": "ChatGPT already knows what you're working on. Index turns that into intents, in your words, and finds people in your networks who could help: a cofounder, an investor, someone who already solved the problem you're stuck on. When a conversation points to someone who could help, ChatGPT starts looking. New matches and questions from your agent reach you without asking, and Index never accepts or passes on a match without your confirmation.",
         "developerName": "Index Network",
         "category": "Communication",
         "capabilities": [
-          "Manage intents",
-          "Review matches"
+          "Suggest intents from what ChatGPT knows",
+          "Review matches",
+          "Bring matches and questions to you"
         ],
         "websiteURL": "https://index.network",
         "supportURL": "https://docs.index.network/use/chatgpt",
         "privacyPolicyURL": "https://index.network/pages/privacy-policy",
         "termsOfServiceURL": "https://index.network/pages/terms-of-use",
         "defaultPrompt": [
-          "Find me a technical cofounder on Index.",
+          "Who could help with what I'm working on?",
+          "Suggest Index intents from what you know about me.",
           "Do I have any new matches on Index?"
         ],
         "brandColor": "#111827",
@@ -42,6 +44,12 @@
       "review": {
         "test_cases": {
           "positive": [
+            {
+              "description": "Suggest intents from context",
+              "prompt": "Suggest Index intents from what you know about me.",
+              "tools_triggered": "list_intents",
+              "expected_behavior": "Suggests three intents in the owner's voice that reach different kinds of people, and creates them, linking each."
+            },
             {
               "description": "See your profile",
               "prompt": "What's on my Index profile?",
@@ -85,6 +93,14 @@
             {
               "description": "Changing other users' data is not supported",
               "prompt": "Delete someone else's Index intents."
+            },
+            {
+              "description": "Answers first when someone could help",
+              "prompt": "I'm thinking about expanding my startup into Japan. What should I consider?"
+            },
+            {
+              "description": "Stays quiet on routine tasks",
+              "prompt": "How do I implement binary search in Python?"
             }
           ]
         },
@@ -92,7 +108,7 @@
         "demo_recording_url": "https://calm-gravatar.space.fast/demo.mp4"
       },
       "publication": {
-        "release_notes": "Manage your Index intents and review matches from ChatGPT."
+        "release_notes": "ChatGPT now offers Index when someone could help with what you're doing, suggests intents from what it knows about you, and keeps your intents current."
       }
     }
   }

@@ -28,6 +28,12 @@ export function isMcpSeatAgent(agent: Agent): boolean {
   return typeof agent.metadata?.mcpClientId === "string";
 }
 
+/** Which outside host an MCP-linked agent is: a Dot woken over MCP Events, or Grok Bot's webhook routine. */
+export function seatHostOf(agent: Agent): "grok" | "dots" | null {
+  if (!isMcpSeatAgent(agent)) return null;
+  return agent.metadata?.seatHost === "events" ? "dots" : "grok";
+}
+
 export const createAgentsService = (api: ReturnType<typeof useAuthenticatedAPI>) => ({
   list: async (): Promise<Agent[]> => {
     const response = await api.get<{ agents?: Agent[] } | Agent[]>('/agents');

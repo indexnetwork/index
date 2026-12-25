@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 
 import { MyAgentAvatar } from '@/components/workbench/agent-avatar';
@@ -6,7 +6,7 @@ import { Stage, Window } from '@/components/workbench/Workbench';
 import { useAgents } from '@/contexts/APIContext';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useNotifications } from '@/contexts/NotificationContext';
-import { isMcpSeatAgent, type Agent, type AgentConnection } from '@/services/agents';
+import { isMcpSeatAgent, seatHostOf, type Agent, type AgentConnection } from '@/services/agents';
 import { AddYourAgent } from "@/components/AddYourAgent";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { log } from "@/lib/logger";
@@ -17,7 +17,7 @@ import "@/styles/plain.css";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { shortDay } from "@/lib/short-day";
 import { settingsPath } from "@/lib/settings-tabs";
-import { GrokSetup } from "./GrokSetup";
+import { SeatSetup } from "./SeatSetup";
 
 const logger = log.page.from("agents");
 
@@ -175,7 +175,7 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
   const [newAgentName, setNewAgentName] = useState('');
   const [selecting, setSelecting] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [grokSetup, setGrokSetup] = useState(false);
+  const [seatSetup, setSeatSetup] = useState<'grok' | 'dots' | null>(null);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -221,14 +221,14 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
     setAgents(await agentsService.list());
   }
 
-  const refreshForGrok = useCallback(async () => {
+  const refreshForSeat = useCallback(async () => {
     const [nextAgents, nextConnections] = await Promise.all([agentsService.list(), agentsService.listConnections()]);
     setAgents(nextAgents);
     setConnections(nextConnections);
   }, [agentsService]);
 
-  const finishGrokSetup = useCallback((agent: Agent) => {
-    setGrokSetup(false);
+  const finishSeatSetup = useCallback((agent: Agent) => {
+    setSeatSetup(null);
     setPicking(false);
     success(`${agent.name} speaks for you`);
   }, [success]);
@@ -236,9 +236,13 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
   const agentDetail = (agent: Agent) => !isMcpSeatAgent(agent)
     ? "registered manually"
     : agent.handleNegotiations ? "connected over mcp · took your seat itself" : "connected over mcp";
-  // Once Grok has taken the seat, its own row switches back to it; a second
+  // Once Grok or a Dot is linked, its own row switches back to it; a second
   // "set up" row would only send them through setup again.
-  const hasGrokAgent = personalAgents.some((agent) => isMcpSeatAgent(agent));
+  const linkedHosts = new Set(personalAgents.map(seatHostOf));
+  const seatHosts = ([
+    { host: 'grok', name: 'Grok', detail: 'your own grok bot · needs a grok plan' },
+    { host: 'dots', name: 'Dots', detail: 'your own chatgpt dot' },
+  ] as const).filter(({ host }) => !linkedHosts.has(host));
 
   async function handleRevokeConnection(connection: AgentConnection) {
     try {
@@ -387,34 +391,37 @@ export default function AgentsPage({ embedded = false }: { embedded?: boolean } 
                         </button>
                       );
                     })}
-                    {!hasGrokAgent && (
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={false}
-                        aria-expanded={grokSetup}
-                        className="pl-plain-btn ag-pick-line"
-                        disabled={selecting}
-                        onClick={() => setGrokSetup((open) => !open)}
-                      >
-                        <span className="ag-radio" aria-hidden="true" />
-                        <span className="ag-pick-text">
-                          <span className="st-name">Grok</span>
-                          <span className="st-detail">your own grok bot · needs a grok plan</span>
-                        </span>
-                        <span className="ag-pick-state">{grokSetup ? "setting up ▴" : "set up ›"}</span>
-                      </button>
-                    )}
-                    {grokSetup && !hasGrokAgent && (
-                      <GrokSetup
-                        agents={agents}
-                        connections={connections}
-                        refresh={refreshForGrok}
-                        onDone={finishGrokSetup}
-                        onCancel={() => setGrokSetup(false)}
-                      />
-                    )}
-                    {personalAgents.length === 0 && !grokSetup && <p className="ag-tray-note">add your own agent below and it can speak for you here.</p>}
+                    {seatHosts.map(({ host, name, detail }) => (
+                      <Fragment key={host}>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={false}
+                          aria-expanded={seatSetup === host}
+                          className="pl-plain-btn ag-pick-line"
+                          disabled={selecting}
+                          onClick={() => setSeatSetup((open) => (open === host ? null : host))}
+                        >
+                          <span className="ag-radio" aria-hidden="true" />
+                          <span className="ag-pick-text">
+                            <span className="st-name">{name}</span>
+                            <span className="st-detail">{detail}</span>
+                          </span>
+                          <span className="ag-pick-state">{seatSetup === host ? "setting up ▴" : "set up ›"}</span>
+                        </button>
+                        {seatSetup === host && (
+                          <SeatSetup
+                            host={host}
+                            agents={agents}
+                            connections={connections}
+                            refresh={refreshForSeat}
+                            onDone={finishSeatSetup}
+                            onCancel={() => setSeatSetup(null)}
+                          />
+                        )}
+                      </Fragment>
+                    ))}
+                    {personalAgents.length === 0 && !seatSetup && <p className="ag-tray-note">add your own agent below and it can speak for you here.</p>}
                   </div>
                 )}
               </div>

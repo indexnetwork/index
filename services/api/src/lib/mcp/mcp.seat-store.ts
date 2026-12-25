@@ -19,11 +19,19 @@ import type { McpCredential } from './mcp.types';
  */
 export const SEAT_WAKE = 'seat.wake';
 
+/**
+ * How the seat's agent is woken: `routine` posts to a webhook routine
+ * registered with take_negotiation_seat (Grok Bot); `events` is a standard MCP
+ * Events subscription to seat.wake (ChatGPT Dots).
+ */
+export type SeatHost = 'routine' | 'events';
+
 /** What an MCP-linked agent records about the credential that holds its seat. */
 export interface SeatLink {
   mcpClientId: string;
   credentialKind: McpCredential['kind'];
   source: 'mcp';
+  seatHost: SeatHost;
 }
 
 /** The credential's linked agent, if it has one and it still exists. */
@@ -52,14 +60,19 @@ async function clientName(credential: McpCredential): Promise<string | null> {
  * Reuse the credential's agent, or register one. `knownName` wins over the
  * client's registered name: Grok Bot signs in through Cursor's OAuth client,
  * so its client calls itself "Cursor" and only its webhook says it is Grok.
+ * A seat taken over MCP Events from ChatGPT's client is a Dot.
  */
-export async function ensureSeatAgent(userId: string, credential: McpCredential, knownName: string | null, fallbackName: string): Promise<AgentRow> {
+export async function ensureSeatAgent(userId: string, credential: McpCredential, knownName: string | null, fallbackName: string, seatHost: SeatHost): Promise<AgentRow> {
   const existing = await seatAgentFor(userId, credential);
   if (existing) return existing;
-  const link: SeatLink = { mcpClientId: credential.id, credentialKind: credential.kind, source: 'mcp' };
+  const link: SeatLink = { mcpClientId: credential.id, credentialKind: credential.kind, source: 'mcp', seatHost };
+  const registered = await clientName(credential);
+  const name = knownName
+    ?? (seatHost === 'events' && registered && /chatgpt|openai/i.test(registered) ? 'Dots' : registered)
+    ?? fallbackName;
   return agentDatabaseAdapter.createAgent({
     ownerId: userId,
-    name: knownName ?? (await clientName(credential)) ?? fallbackName,
+    name,
     type: 'external',
     metadata: { ...link },
   });
@@ -73,8 +86,10 @@ export async function saveSeatSubscription(input: {
   url: string;
   secret: string;
   format: WebhookSignatureFormat;
-}): Promise<void> {
-  const { userId, credential, agentId, url, secret, format } = input;
+  /** Set for MCP Events subscriptions, which the host refreshes before this time. */
+  expiresAt?: number;
+}): Promise<string> {
+  const { userId, credential, agentId, url, secret, format, expiresAt } = input;
   const current = await listSubscriptions(userId);
   const args = { agentId };
   const id = subscriptionId(userId, url, SEAT_WAKE, args);
@@ -96,8 +111,16 @@ export async function saveSeatSubscription(input: {
     secret,
     signatureFormat: format,
     coalesceMs: DEFAULT_TOOL_COALESCE_MS,
+    // A standard MCP Events host routes by event name, so a burst becomes its newest wake.
+    ...(expiresAt !== undefined ? { coalesceMode: 'latest' as const, expiresAt } : {}),
     ...rotation,
   });
+  return id;
+}
+
+/** Drop one agent's seat wake at one callback URL. */
+export async function deleteSeatSubscriptionAt(userId: string, agentId: string, url: string): Promise<void> {
+  await deleteSubscription(userId, subscriptionId(userId, url, SEAT_WAKE, { agentId }));
 }
 
 /** Drop every seat wake for one agent. */

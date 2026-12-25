@@ -44,6 +44,7 @@ The routines read Index with the MCP tools and post in this chat.
 
 - **Instant events (`Index events` webhook routine).** Wakes as soon as Index has a new match (`opportunity.new`), a question from your agent (`question.pending`), or news on an introduction you made (`introduction.status`, `introduction.report`). Bursts (like several questions at once) are grouped into one delivery so you get one clean message instead of several runs. Nothing runs when nothing happens.
 - **08:00, one morning brief (`Index morning brief`).** Overnight activity count, up to 2 agent notes since yesterday, and any unshown matches, introduction updates, or due questions. Someone you are already connected with is listed apart, and never as a new person.
+- **Your intents stay current.** The morning brief also points out intents whose dates have passed or that overlap, and once a week writes sharper wording or new intents from what the Bot knows about you. It makes those changes itself and tells you each one, so you can undo it. See [Keeping intents current](/use/mcp#keeping-intents-current).
 - **Nothing is posted when nothing changed.** A person already shown is not shown again. A question already asked waits a day.
 - **No renewals needed.** The webhook subscription lives as long as your OAuth grant.
 - **Each run spends Grok Bot usage.** The first brief runs once when you turn it on; after that, the webhook wakes only on real events and the morning brief checks once a day.

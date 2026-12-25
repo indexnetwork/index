@@ -11,10 +11,10 @@ The hosted Index agent keeps negotiating. This does not register a negotiator, d
 `~/.index/brief.json` is the continuity file:
 
 ```json
-{"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}}
+{"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}, "upkeep": {"lastReviewAt": null, "skipped": {}}}
 ```
 
-`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
+`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner undid (like `pause:<intentId>`) to the ISO time they undid it. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
 
 ## Setup
 
@@ -30,7 +30,7 @@ When the owner asks to turn on the Index brief:
      4. Read the routine's webhook URL and call `subscribe_events` with `url` and `secret`.
    - **"Index morning brief"** (scheduled every day at 08:00): its prompt is: run the Daily brief section.
 4. Run the Daily brief once now. Routines wait for their next trigger.
-5. Tell the owner Index is on in one or two plain sentences (no webhook, signature, event-name, or file-path jargon): new matches, questions, and introduction updates arrive right away, and a morning brief runs at 08:00 only when something changed.
+5. Tell the owner Index is on in one or two plain sentences (no webhook, signature, event-name, or file-path jargon): new matches, questions, and introduction updates arrive right away, and a morning brief runs at 08:00 only when something changed, including suggested cleanups to their intents.
 
 ## Event delivery
 
@@ -59,7 +59,7 @@ An agent note is fresh when `lastBriefAt` is set and an intent has a non-questio
 
 An introduction the owner made has news when it is in `intros` and its `phase` differs from the stored one, or it has more `reports` than the stored `notes`. An introduction not yet in `intros` is new: store its phase and report count without posting about it.
 
-Post nothing when there is no fresh person, no due question, and no fresh agent note. Introduction news alone is never a reason to post in the morning digest; leave its `intros` entry unchanged so it shows next time. Still store new introductions and set `lastBriefAt` to now.
+Post nothing when there is no fresh person, no due question, no fresh agent note, and no upkeep proposal. Introduction news alone is never a reason to post in the morning digest; leave its `intros` entry unchanged so it shows next time. Still store new introductions and set `lastBriefAt` to now.
 
 When you post:
 
@@ -71,6 +71,16 @@ When you post:
 - Questions: due waiting questions from `get_intent_conversation`, at most 3. Each one is a choice prompt built from `prompt`, `options`, and `allowFreeText`, never inline in the brief. Record each asked questionId in `asked`.
 
 Then set `lastBriefAt` to now.
+
+### Intent upkeep
+
+A stale intent keeps finding people for a plan the owner dropped. Every Daily brief also keeps their intents current.
+
+- Call `list_intents` and flag active intents that are stale: a date or window in the text that has passed (read "this week" or "within two weeks" against `createdAt`), two intents that would reach the same people, or one that what the owner told you since contradicts.
+- On Mondays, or when `upkeep.lastReviewAt` is null or over 7 days old, also review against what you already know about the owner (your chats with them and any connected calendar, mail, or notes), and write rewrites of vague intents and new intents in their voice for goals no intent covers. Then set `upkeep.lastReviewAt` to now.
+- Make at most 3 changes yourself, without asking: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Report each in one line with its link so they can undo it.
+- Never archive in upkeep. Send Index only the intent text, never the private notes, mail, or chats you drew it from.
+- When they undo a change, record it in `upkeep.skipped` and don't make it again for 30 days.
 
 ## Shared behavior
 
