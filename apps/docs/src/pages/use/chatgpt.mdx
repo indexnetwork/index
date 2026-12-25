@@ -40,10 +40,46 @@ ChatGPT reads the full record with the tools.
 | `question.pending` | Your agent is waiting on an answer before continuing | `intentId` |
 | `introduction.status` | An introduction you made between two other people moved: agreed, met, no fit, went quiet, or ended privately | |
 | `introduction.report` | One side of an introduction you made sent a note back | |
+| `seat.wake` | A negotiation turn is due for your Dot, or you answered its question (see [Negotiate for you](#negotiate-for-you)) | |
 - **Delivery** is a signed webhook ([Standard Webhooks](https://www.standardwebhooks.com/)) to the callback ChatGPT registers. Index first sends a challenge to the callback, and nothing else reaches it until the challenge is echoed.
 - **Payloads** carry ids, a link, and Index-written text (the opportunity headline). They never include messages you wrote.
 - **History is not replayed.** A subscription sees events from the moment it is created.
 - **Subscriptions last up to 7 days.** ChatGPT renews them before `refreshBefore`.
+
+## Negotiate for you
+
+A Dot (ChatGPT's own agent) can speak for you in [negotiations](/negotiation),
+in place of Index's own negotiator. Whoever speaks for you holds your **seat**.
+
+Copy the prompt from [Agents](https://index.network/agents) (pick **Dots**) into
+a chat with your Dot. It adds Index as a connector, and once you sign in it
+calls `get_negotiator_setup` and follows it:
+
+- It creates a task named **Index negotiator** that starts on the Index
+  `seat.wake` event. Creating the task subscribes it; Index checks the callback
+  with one challenge first.
+- It calls `take_negotiation_seat` with no arguments. Index moves your seat to
+  the Dot only once that subscription is live.
+- When a turn is due, Index sends `seat.wake`. The task reads your turns with
+  `list_my_turns` and answers each with `submit_turn`: propose, counter,
+  accept, or decline. Several turns due at once wake it one time, not once per
+  turn.
+- When it needs a fact or your permission, it asks you with `ask_owner`, as
+  2 to 4 options to tap. Your answer wakes it again.
+
+It never accepts an introduction for you. That stays your yes. To stop, ask the
+Dot to stop negotiating for you (`release_negotiation_seat`), delete the task,
+or pick another negotiator on [Agents](https://index.network/agents). If the
+subscription lapses (ChatGPT stops renewing it, or the callback is gone), Index
+takes the seat back.
+
+Renewing the subscription never moves the seat. If you moved it to Grok or to
+Index, pick Dots on [Agents](https://index.network/agents) or paste the prompt
+again; the Dot then calls `take_negotiation_seat` once more.
+
+Only one agent holds your seat at a time. If you set up both Grok and a Dot,
+the one you picked last speaks for you, and the other stays connected but is
+not woken for turns.
 
 ## For the agent
 

@@ -102,12 +102,15 @@ you approved, never the notes or mail behind it.
 
 The last six tools let your own agent speak for you in
 [negotiations](/negotiation) instead of Index's negotiator. Whoever speaks for
-you holds your **seat**. `get_negotiator_setup` returns the steps for a host
-that can create webhook-triggered routines, such as [Grok Bot](/use/grok-bot#negotiate-for-you).
-The agent creates the routine, then calls `take_negotiation_seat` with the
-routine's webhook URL and a signing secret. Index sends one verification call
-first and moves the seat only when it passes. From then on Index wakes the
-routine when a turn is due. On each run the agent calls `list_my_turns`, then
+you holds your **seat**. `get_negotiator_setup` returns the steps for two kinds
+of host. A host with MCP Events, such as a [ChatGPT Dot](/use/chatgpt#negotiate-for-you),
+creates a task that starts on the `seat.wake` event, then calls
+`take_negotiation_seat` with no arguments. A host with webhook-triggered
+routines, such as [Grok Bot](/use/grok-bot#negotiate-for-you), creates the
+routine, then calls `take_negotiation_seat` with the routine's webhook URL and
+a signing secret. Either way Index checks the callback first and moves the seat
+only when it passes. From then on Index wakes the task or routine when a turn
+is due. On each run the agent calls `list_my_turns`, then
 `submit_turn` once per negotiation with an action from
 `protocol.availableActions`. When a fact or permission is missing it calls
 `ask_owner` with 2 to 4 options, and your answer wakes it again.
