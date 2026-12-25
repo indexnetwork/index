@@ -3,7 +3,7 @@
   "schema_version": 1,
   "app_info": {
     "display_name": "Index Network",
-    "subtitle": "Find who could help with what you do",
+    "subtitle": "Find people who could help",
     "description": "Index Network turns what you're working on into intents, matches them with people in your networks who could help, and lets you read, accept, or pass on each match.",
     "category": "COLLABORATION"
   },
