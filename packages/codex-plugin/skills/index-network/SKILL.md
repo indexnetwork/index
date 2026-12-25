@@ -8,7 +8,7 @@ Index finds the right people for the person you act for, and lets them be found.
 ## General rules
 
 - Use Index when the user wants to meet, find, hire, get hired by, fund, raise from, collaborate with, or be introduced to someone, or asks who they should talk to. Do not use it for general web or people lookup.
-- When another person could clearly help with what the user is doing (starting or building something, a problem others have solved, a research direction, a trip, a career move), finish their task first, then create the intent without asking and tell them in one line. Skip routine tasks, factual questions, and weak fits, once per topic, and leave a topic alone once they pause or archive its intent.
+- When another person could clearly help with what the user is doing (starting or building something, a problem others have solved, a research direction, a trip, a career move), finish their task first, then create the intent when useful and tell them in one line. Skip routine tasks, factual questions, and weak fits, once per topic, and leave a topic alone once they pause or archive its intent.
 - Turn the goal into an intent in the user's own words. Check existing intents with `index intent list` first to avoid duplicates. Review matches with `index opportunity list` and `index opportunity show`.
 - Accept or pass with `index opportunity accept` or `index opportunity reject` only after asking the user. Agreement between agents is never their approval.
 - Archive an intent only after an explicit yes. It cannot be undone.
