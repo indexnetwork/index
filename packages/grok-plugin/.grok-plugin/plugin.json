@@ -1,7 +1,7 @@
 {
   "name": "index-network",
   "version": "0.5.0",
-  "description": "Index Network - find who could help with what you do, and let the right people find you.",
+  "description": "Index Network for Grok: finds who could help with what you're working on, from what Grok already knows about you, and lets the right people find you. Agents negotiate in the background; new matches, questions, and a morning brief come to you. Sign in with your Index account; no API key needed.",
   "author": {
     "name": "Index Network",
     "url": "https://index.network"
@@ -9,10 +9,12 @@
   "homepage": "https://index.network",
   "license": "MIT",
   "keywords": [
-    "discovery",
-    "intents",
-    "matching",
-    "opportunities"
+    "index network",
+    "index.network",
+    "index intents",
+    "index matches"
   ],
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "repository": "https://github.com/indexnetwork/grok-plugin",
+  "logo": "assets/icon.svg"
 }

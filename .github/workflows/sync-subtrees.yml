@@ -54,6 +54,13 @@ jobs:
             target_branch: ''
             ignore_joins: 'false'
             rebase_onto_main: 'false'
+          - prefix: packages/grok-plugin
+            repo: indexnetwork/grok-plugin
+            source_branch: ''
+            upstream_repo: ''
+            target_branch: ''
+            ignore_joins: 'false'
+            rebase_onto_main: 'false'
           - prefix: packages/hermes-plugin
             repo: indexnetwork/hermes-plugin
             source_branch: ''
