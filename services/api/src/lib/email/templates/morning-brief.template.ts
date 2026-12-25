@@ -39,14 +39,18 @@ export const MAX_WAITING = 3;
 export const MAX_HELP = 3;
 const MAX_QUESTIONS = 3;
 
-/** Names who is waiting: "A (Org) wants…", "A and B want…", "A, B, C and others want…". Falls back to a count if a name is missing. */
+/**
+ * Names who is waiting, in the agent's voice: "Your agent found A (Org)", "…A and B",
+ * "…A, B and others". Never says they want to meet: only the agents agreed so far.
+ * Falls back to a count if a name is missing.
+ */
 const meetSubject = (people: { name: string; org?: string | null }[], more: boolean): string => {
   const names = people.map((person) => person.name.trim());
-  if (names.some((name) => !name)) return `${names.length} people want to meet you`;
+  if (names.some((name) => !name)) return `Your agent found ${names.length} people`;
   const named = people.map((person, index) => (person.org ? `${names[index]} (${person.org})` : names[index]));
-  if (named.length === 1 && !more) return `${named[0]} wants to meet you`;
+  if (named.length === 1 && !more) return `Your agent found ${named[0]}`;
   const all = more ? [...named, 'others'] : named;
-  return `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]} want to meet you`;
+  return `Your agent found ${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
 };
 
 const clip = (value: string, length: number) => (value.length > length ? `${value.slice(0, length - 1).trimEnd()}…` : value);
@@ -94,7 +98,7 @@ export const morningBriefTemplate = (p: MorningBriefParams): MorningBriefEmail |
     :questions.length === 1 ? 'I have a question for you' : `I have ${Math.min(questions.length, MAX_QUESTIONS)} questions for you`;
   const opening = [
     p.opening.trim(),
-    shown ? (shown === 1 ? '1 person wants to meet you:' : `${shown} people want to meet you:`) : '',
+    shown ? (shown === 1 ? 'Your agents agreed you should talk:' : `Your agents agreed you should talk with these ${shown} people:`) : '',
   ].filter(Boolean).join(' ');
   const ask = questions.length === 1 ? 'One thing I need from you.' : 'A few things I need from you.';
 
