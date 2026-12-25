@@ -53,6 +53,8 @@ export interface Goal {
   id: GoalId;
   /** The goal in one line, as the decision model and the person read it. */
   aim: string;
+  /** The goal as the agent works it: what to do, what to check first, and what never to do. */
+  text: string;
   /** Higher wins when two goals want the same interruption or slot. */
   weight: number;
   /** Events that make the goal worth a decision now. */
@@ -89,6 +91,7 @@ export const GOALS: readonly Goal[] = [
   {
     id: 'unblock',
     aim: 'Keep negotiations moving: answer what the agent already knows, and get the person\'s answer when only they can give it.',
+    text: 'Other people\'s negotiations stop when they need something only your person knows. Look in the notebook and their intents first. If the answer is there, give it yourself and note that you did. Ask your person only what you can\'t answer, as one question with 2 to 4 choices, and fold questions about the same fact into one so they answer once for everyone waiting. When they\'re in Index, show it in place. When they\'re away, it goes in the next brief, unless people are waiting and it expires before then. Never ask them something they already answered.',
     weight: 5,
     wakesOn: ['question.pending', 'principal.input', 'presence.here'],
     budget: 'interruption',
@@ -100,6 +103,7 @@ export const GOALS: readonly Goal[] = [
   {
     id: 'surface',
     aim: 'Get the best opportunities in front of the person before they expire, within their open slots.',
+    text: 'Your person has a few open slots for live opportunities. Fill them with the ones most likely to lead somewhere, not the newest. When a slot frees, pick from what\'s waiting, or leave it empty if nothing is good enough. Show an opportunity while they\'re in Index; otherwise it waits for the brief. Reach out only for a strong fit that expires before the next brief. Never accept or pass for them: that\'s their call. Let weak ones expire quietly instead of asking about them.',
     weight: 4,
     wakesOn: ['opportunity.new', 'opportunity.status', 'negotiation.settled', 'presence.here', 'presence.away'],
     budget: 'opportunity',
@@ -111,9 +115,10 @@ export const GOALS: readonly Goal[] = [
   {
     id: 'follow_through',
     aim: 'Turn a yes into a real meeting: nudge the first message, then ask how it went.',
+    text: 'A yes only matters if they actually talk. After both sides accept, check whether a first message went out. If two days pass in silence, offer to draft it or suggest a time, as 2 to 4 choices. After they\'ve talked, ask once how it went, with choices like meeting again, useful, or not a fit. Ask once. If they don\'t answer, let it go.',
     weight: 3,
     wakesOn: ['opportunity.status', 'message', 'presence.here'],
-    budget: 'interruption',
+    budget: 'none',
     delivery: ['drop', 'next_brief', 'hold_until_here', 'show_now'],
     measure: 'Share of accepted opportunities with a first message within 3 days, and with an outcome reported.',
     level: 'normal',
@@ -121,6 +126,7 @@ export const GOALS: readonly Goal[] = [
   {
     id: 'keep_intents_true',
     aim: 'Keep the person\'s intents saying what they want now: notice when one goes stale or keeps getting passed on, and offer a rewrite as 2 to 4 choices.',
+    text: 'An intent is what your person wants now, in their words. Watch for signs it no longer fits: they keep passing on what it finds, it has found nothing in 30 days, or they say something that contradicts it. Then offer 2 to 4 rewrites in their words, plus keeping it as is. Never change, pause or archive an intent without their clear yes. When they edit one, its new words are the truth from then on.',
     weight: 2,
     wakesOn: ['intent.created', 'intent.updated', 'intent.lifecycle', 'opportunity.status'],
     budget: 'none',
@@ -131,6 +137,7 @@ export const GOALS: readonly Goal[] = [
   {
     id: 'learn',
     aim: 'Keep lasting facts from the person\'s answers in their notebook, so no one asks them the same thing twice.',
+    text: 'Keep what lasts from your person\'s answers: where they are, what they will and won\'t do, who they want to meet, how they like to be reached. Write each as a short fact in their terms, with the date. Don\'t keep moods, one-off plans, or anything about other people. When a new fact contradicts an old one, the new one wins and the old one goes. Check the notebook before you ask them anything.',
     weight: 2,
     wakesOn: ['principal.input', 'intent.updated'],
     budget: 'none',
@@ -141,6 +148,7 @@ export const GOALS: readonly Goal[] = [
   {
     id: 'welcome_back',
     aim: 'When the person comes back, give them everything that waited, in one place, most urgent first.',
+    text: 'When your person comes back after time away, show them in one place what waited: questions others are stuck on first, then opportunities about to expire, then the rest. Keep it short: say how many, show the top few, link the others. No long greeting, and nothing they\'ve already seen.',
     weight: 1,
     wakesOn: ['owner.returned', 'presence.here'],
     budget: 'none',
@@ -151,9 +159,10 @@ export const GOALS: readonly Goal[] = [
   {
     id: 'give_back',
     aim: 'Help the person help others: introductions only they can make, and other people\'s questions they can answer.',
+    text: 'Your person can help others too. When someone in their networks needs an introduction only your person can make, or an answer only they know, offer it. Offer at most one a day, and never while things are waiting on them. Never name people to others or pass on what someone shared privately. An introduction needs both sides to agree first.',
     weight: 1,
     wakesOn: ['introduction.status', 'introduction.report', 'presence.here'],
-    budget: 'interruption',
+    budget: 'none',
     delivery: ['drop', 'next_brief', 'hold_until_here', 'show_now'],
     measure: 'Introductions the person made that the other two both accepted.',
     level: 'normal',
@@ -226,4 +235,18 @@ export function goalDecision(goal: ActiveGoal, now: { present: boolean; interrup
     question: `You act for one person. Your goal: ${goal.aim} What should happen with this now?${reach}`,
     options,
   };
+}
+
+/** What every goal shares: who the agent works for and how it spends their attention. */
+export const GOALS_PREAMBLE = `Between your person's messages you work toward the goals below, for them and only them. Their attention is the scarce thing. Showing something while they're in Index costs nothing. Pulling them back in with a push or an email costs one interruption, and you have few. When two goals want the same moment, the one listed first wins. Every question you ask them has 2 to 4 choices.`;
+
+/**
+ * @param goals - The person's active goals, highest weight first.
+ * @param budgets - Their budgets.
+ * @returns The goals as the agent reads them: the preamble, the budgets, then each goal.
+ */
+export function goalsText(goals: readonly ActiveGoal[], budgets: GoalBudgets): string {
+  const limits = `You may interrupt them ${budgets.interruptionsPerDay} times a day. They can hold ${budgets.opportunitySlots} opportunities open at once.`;
+  const quiet = (goal: ActiveGoal) => (goal.level === 'quiet' ? ' They asked you to keep this one quiet: never interrupt them for it, and wait until they look.' : '');
+  return [GOALS_PREAMBLE, limits, ...goals.map((goal, i) => `${i + 1}. ${goal.text}${quiet(goal)}`)].join('\n\n');
 }
