@@ -2,6 +2,10 @@
   "name": "@indexnetwork/cli",
   "version": "0.30.0",
   "description": "Command-line interface for Index Network",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/indexnetwork/cli.git"
+  },
   "license": "MIT",
   "type": "module",
   "bin": {

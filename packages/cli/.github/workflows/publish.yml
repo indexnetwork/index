@@ -2,7 +2,8 @@
 # Builds native binaries for all platforms before publishing.
 # Skips if the version in package.json is already on npm.
 #
-# Requires: org-level NPM_TOKEN secret.
+# Auth: npm trusted publishing (OIDC). Each package lists this repo and
+# publish.yml as its trusted publisher on npmjs.com; no npm token is used.
 name: Publish
 
 on:
@@ -10,6 +11,10 @@ on:
     branches:
       - dev
       - main
+
+permissions:
+  id-token: write
+  contents: read
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -122,6 +127,9 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      - name: Use an npm that supports trusted publishing
+        run: npm install -g npm@^11.15.0
+
       - name: Install dependencies
         run: bun install
 
@@ -154,8 +162,6 @@ jobs:
           done
 
       - name: Publish platform packages
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for dir in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
             echo "Publishing @indexnetwork/cli-$dir..."
@@ -163,6 +169,4 @@ jobs:
           done
 
       - name: Publish main package
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --tag "${{ needs.check.outputs.tag }}"

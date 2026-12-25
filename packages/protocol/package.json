@@ -1,6 +1,10 @@
 {
   "name": "@indexnetwork/protocol",
   "version": "67.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/indexnetwork/protocol.git"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
