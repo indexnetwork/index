@@ -74,11 +74,11 @@ jobs:
             target: bun-linux-arm64
             npm-dir: linux-arm64
             binary-name: index-linux-arm64
-          - os: macos-latest
+          - os: ubuntu-latest
             target: bun-darwin-x64
             npm-dir: darwin-x64
             binary-name: index-darwin-x64
-          - os: macos-latest
+          - os: ubuntu-latest
             target: bun-darwin-arm64
             npm-dir: darwin-arm64
             binary-name: index-darwin-arm64
