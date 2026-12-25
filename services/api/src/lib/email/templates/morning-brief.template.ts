@@ -40,17 +40,18 @@ export const MAX_HELP = 3;
 const MAX_QUESTIONS = 3;
 
 /**
- * Names who is waiting, in the agent's voice: "Your agent found A (Org)", "…A and B",
- * "…A, B and others". Never says they want to meet: only the agents agreed so far.
+ * Names who is waiting, as what the agents agreed: "Your agents agreed you should talk
+ * with A (Org)", "…A and B", "…A, B and others". Never says they want to meet:
+ * only the agents agreed so far.
  * Falls back to a count if a name is missing.
  */
 const meetSubject = (people: { name: string; org?: string | null }[], more: boolean): string => {
   const names = people.map((person) => person.name.trim());
-  if (names.some((name) => !name)) return `Your agent found ${names.length} people`;
+  if (names.some((name) => !name)) return `Your agents agreed you should talk with ${names.length} people`;
   const named = people.map((person, index) => (person.org ? `${names[index]} (${person.org})` : names[index]));
-  if (named.length === 1 && !more) return `Your agent found ${named[0]}`;
+  if (named.length === 1 && !more) return `Your agents agreed you should talk with ${named[0]}`;
   const all = more ? [...named, 'others'] : named;
-  return `Your agent found ${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
+  return `Your agents agreed you should talk with ${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
 };
 
 const clip = (value: string, length: number) => (value.length > length ? `${value.slice(0, length - 1).trimEnd()}…` : value);
