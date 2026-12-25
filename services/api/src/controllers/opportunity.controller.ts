@@ -1,3 +1,4 @@
+import { expirationInput } from '../lib/opportunity/expiration-input';
 import { z } from 'zod';
 
 import { isSignedAction } from '../lib/app-link';
@@ -47,11 +48,13 @@ const openIntentOpportunitySchema = z.object({
   networkId: z.string().uuid(),
   intents: z.tuple([z.string().uuid(), z.string().uuid()]),
   context: z.string().trim().min(1).max(2000),
+  expiresAt: expirationInput.optional(),
 }).strict();
 
 const openOpportunitySchema = z.union([openIntentOpportunitySchema, z.object({
   networkId: z.string().uuid(), intentId: z.string().uuid(), counterpartyUserId: z.string().uuid(),
   context: z.string().trim().min(1).max(2000),
+  expiresAt: expirationInput.optional(),
 }).strict()]);
 
 const OPEN_REFUSALS = {
@@ -137,7 +140,7 @@ export class OpportunityController {
     const { networkId, context } = parsed.data;
     const target = 'intents' in parsed.data ? parsed.data.intents
       : { intentId: parsed.data.intentId, userId: parsed.data.counterpartyUserId };
-    const result = await intentService.openOpportunity(user.id, networkId, target, context);
+    const result = await intentService.openOpportunity(user.id, networkId, target, context, parsed.data.expiresAt);
     if (result.kind !== 'ok') {
       const refusal = OPEN_REFUSALS[result.kind];
       return Response.json({ error: refusal.error }, { status: refusal.status });

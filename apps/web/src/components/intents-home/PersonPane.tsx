@@ -18,6 +18,7 @@ import { networkPath } from "@/lib/network-path";
 import { resolveSocials } from "@/lib/socials";
 import { SOCIAL_ICONS } from "@/components/SocialIcons";
 import type { RadarCardItem } from "@/services/opportunities";
+import { OpportunityExpiration } from "@/components/intents-home/OpportunityExpiration";
 
 export type PersonTab = "summary" | "chat";
 
@@ -320,6 +321,7 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
               <span className="sv-oc" aria-hidden>{isOpen ? "▾" : "›"}</span>
             </span>
             <span className="sv-oh">{headline || (item.presentationPending ? <Placeholder.Text lines={1} label="writing this up" style={{ width: "70%" }} /> : "an opportunity")}</span>
+            <OpportunityExpiration item={item} />
           </button>
           {item.introducer && <IntroducedBy introducer={item.introducer} note={isOpen} />}
           {/* The whole opportunity on its own page (behind a switch); outside the toggle, so it doesn't open the row. */}

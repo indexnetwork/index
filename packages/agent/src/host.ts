@@ -135,6 +135,7 @@ export function toOpportunity(negotiation: NegotiationDetail, userId: string): O
   const yours = negotiation.awaitingUserId === userId;
   return {
     id: negotiation.opportunityId,
+    expiresAt: negotiation.expiresAt,
     counterpart: negotiation.counterparty.name ?? negotiation.counterparty.userId,
     status: negotiation.outcome ?? "negotiating",
     // Nobody moves between rounds: a decline or a full round ended the last one.

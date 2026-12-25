@@ -351,6 +351,7 @@ export class OpportunityService {
     return {
       opportunityId: opportunity.id,
       status: opportunity.status,
+      expiresAt: (opportunity.effectiveExpiresAt !== undefined ? opportunity.effectiveExpiresAt : opportunity.expiresAt)?.toISOString() ?? null,
       createdAt: opportunity.createdAt instanceof Date
         ? opportunity.createdAt.toISOString()
         : String(opportunity.createdAt),

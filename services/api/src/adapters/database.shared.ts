@@ -345,6 +345,8 @@ export interface OpportunityRow {
   createdAt: Date;
   updatedAt: Date;
   expiresAt: Date | null;
+  /** Saved deadline for an open opportunity; null when none was set. */
+  effectiveExpiresAt?: Date | null;
   metadata: Record<string, unknown>;
 }
 

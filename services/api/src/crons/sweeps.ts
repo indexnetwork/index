@@ -16,8 +16,8 @@ const logger = log.job.from('ApiSweeps');
  * sweep: its steps wake on the events that make work for them (see
  * `introducerSteps` below).
  *
- * - expire: the deadlines are days (96 hours idle, 3 days pending), so a
- *   quarter of an hour late is nothing anyone sees.
+ * - expire: check fixed opportunity deadlines every 15 minutes. Status changes
+ *   can lag the displayed deadline until the next sweep.
  * - prune-llm-calls: model call rows are kept 90 days; a day either way is nothing.
  */
 export const apiSweeps: Record<string, Sweep> = {

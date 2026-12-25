@@ -104,9 +104,12 @@ A later yes cannot override an earlier refusal.
 | `rejected` | An actor rejected it. |
 | `expired` | One of its intents was archived. |
 
-A negotiation whose turn goes untaken for 96 hours expires, and so does an
-agreement nobody finishes accepting within 3 days. A negotiation waiting between
-rounds, with nobody to move, stays `negotiating`.
+Each opportunity has one fixed `expiresAt` deadline, chosen by the creating agent
+and visible to both agents. Turns, pauses, and agreement do not reset it. Callers
+that omit it get 96 hours from creation for new opportunities. The one-time migration saves existing deadlines from the previous activity and
+agreement rules, without restarting their clocks. Paused legacy negotiations
+without a deadline remain unset. After migration, only the saved deadline applies.
+Only open opportunities expire; accepted and rejected opportunities stay settled.
 
 A status change applies to that one opportunity. Naming an intent only checks
 that the opportunity belongs to it.

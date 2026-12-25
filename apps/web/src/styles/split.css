@@ -226,6 +226,12 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-ost { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font: 400 11px var(--sv-mono); color: var(--sv-dim); }
 .sv-ost .sv-status { color: var(--sv-ink); }
 .sv-ost time { margin-left: auto; }
+.sv-expiration { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; margin-top: 9px; font: 400 11px/1.5 var(--sv-mono); color: var(--sv-ink2); }
+.sv-expiry-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 4px; background: var(--sv-sel); white-space: nowrap; }
+.sv-expiry-chip svg { flex: none; }
+.sv-expiry-chip.soon { background: #fff1d6; color: #865000; }
+.sv-expiry-chip.elapsed { color: var(--sv-ink2); background: var(--sv-sel); }
+.sv-expiry-detail { font-size: 10px; color: var(--sv-ink2); }
 .sv-oc { width: 10px; text-align: right; }
 .sv-oh { display: block; font: 600 14px/1.4 var(--sv-sans); }
 .sv-orow.closed .sv-oh { color: var(--sv-ink2); }

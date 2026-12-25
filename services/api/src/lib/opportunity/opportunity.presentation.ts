@@ -18,6 +18,7 @@ export interface PresentedOpportunity {
   status: OpportunityStatus;
   createdAt?: string;
   updatedAt?: string;
+  expiresAt?: string | null;
   peer: {
     userId: string;
     name: string;
@@ -74,6 +75,7 @@ export function cardToPresentedOpportunity(item: OpportunityCard): PresentedOppo
     status: item.status ?? 'pending',
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
+    expiresAt: item.expiresAt ?? null,
     peer: {
       userId: item.userId,
       name: item.name,

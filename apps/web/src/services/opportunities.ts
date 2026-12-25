@@ -52,6 +52,7 @@ export interface PresentedOpportunity {
   status: OpportunityLifecycleStatus;
   createdAt?: string;
   updatedAt?: string;
+  expiresAt?: string | null;
   peer: {
     userId: string;
     name: string;

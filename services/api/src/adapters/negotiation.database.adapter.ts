@@ -5,6 +5,7 @@
  * Index is the server for every negotiation. Both seats read the same rows and
  * append against them; there is no wire between agents and nothing to mirror.
  */
+import { creationDeadline, opportunityExpiration } from './opportunity-expiration';
 import { opportunityFromScope } from '@indexnetwork/client';
 
 import { activeIntentLifecycleWhere, and, asc, count, db, desc, eq, inArray, intentNetworks, intents, isNull, logger, negotiations, negotiationTurns, networkMembers, opportunities, or, schema, sql, users } from './database.shared';
@@ -33,6 +34,7 @@ export type NegotiationOutcome = 'agreed' | 'declined' | 'closed';
  */
 export interface IntentCounterpartyPair {
   pairKey: string;
+  expiresAt?: Date;
   networkId: string;
   intentA: string;
   intentB: string | null;
@@ -89,6 +91,7 @@ export interface NegotiationView {
   awaitingUserId: string | null;
   outcome: NegotiationOutcome | null;
   settledAt: Date | null;
+  expiresAt?: Date | null;
   turnCount: number;
   createdAt: Date;
   updatedAt: Date;
@@ -406,6 +409,7 @@ export class NegotiationDatabaseAdapter {
           // Born negotiating. There is no pre-kickoff state any more: the row
           // exists because someone is opening it right now.
           status: decision.opportunityStatus,
+          expiresAt: creationDeadline(pair.expiresAt),
           updatedAt: new Date(),
           metadata: { evidence: pair.evidence ?? [], ...(pair.introducer ? { introducer: pair.introducer } : {}) },
         } as never).returning();
@@ -929,7 +933,7 @@ export class NegotiationDatabaseAdapter {
 
     const counterparts = rows.map(counterpartOf);
     const introducer = sql`${opportunities.metadata}->'introducer'`;
-    const [people, statements, turnCounts, introducers, lastTurns] = await Promise.all([
+    const [people, statements, turnCounts, introducers, lastTurns, deadlines] = await Promise.all([
       connection.select({ id: users.id, name: users.name, avatar: users.avatar, intro: users.intro, location: users.location }).from(users)
         .where(inArray(users.id, [...new Set(counterparts.map((c) => c.userId))])),
       // A private intent's wording never crosses, even on a negotiation it
@@ -964,7 +968,10 @@ export class NegotiationDatabaseAdapter {
           .where(inArray(negotiationTurns.negotiationId, rows.map((row) => row.id)))
           .orderBy(negotiationTurns.negotiationId, desc(negotiationTurns.turnIndex))
         : Promise.resolve([]),
+      connection.select({ id: opportunities.id, at: opportunityExpiration(opportunities.status, opportunities.expiresAt) })
+        .from(opportunities).where(inArray(opportunities.id, rows.map((row) => row.opportunityId))),
     ]);
+    const deadlineById = new Map(deadlines.map((row) => [row.id, row.at ? new Date(row.at) : null]));
     const personById = new Map(people.map((row) => [row.id, row]));
     const statementById = new Map(statements.map((row) => [row.id, row.summary ?? row.payload]));
     const turnCountById = new Map(turnCounts.map((row) => [row.negotiationId, row.count]));
@@ -985,6 +992,7 @@ export class NegotiationDatabaseAdapter {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         introducer: introducerById.get(row.opportunityId) ?? null,
+        expiresAt: deadlineById.get(row.opportunityId) ?? null,
         ...(withLastTurn ? { lastTurn: lastTurnById.get(row.id) ?? null } : {}),
         counterparty: {
           intentId: counterpart.intentId,

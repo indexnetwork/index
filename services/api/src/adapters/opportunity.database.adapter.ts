@@ -1,13 +1,13 @@
-import { schema, CreateOpportunityInput, OpportunityRow, UserIdentity, and, buildProfileFromUser, db, desc, eq, gte, inArray, isNotNull, isNull, logger, lte, ne, notInArray, opportunities, or, sql, toOpportunityRow, traceAppOperation } from './database.shared';
+import { schema, CreateOpportunityInput, OpportunityRow, UserIdentity, and, buildProfileFromUser, db, desc, eq, gte, inArray, isNull, logger, ne, notInArray, opportunities, or, sql, toOpportunityRow, traceAppOperation } from './database.shared';
 import { emitOpportunityLifecycleBestEffort, emitOpportunityTransitionBestEffort } from '../events/opportunity.event';
 import { applyOpportunityEvent, committedActorIdsByOpportunity, recordOpportunityEvent, seedOpportunityLog } from '../lib/opportunity/opportunity.command';
 import { acquireIntentScopeAdvisoryLock } from './intent-scope.atomic';
 import { negotiationDatabaseAdapter } from './negotiation.database.adapter';
 import { exactLivePoolWhere } from './poolquery.shared';
 
-/** Longer than a question waits on its owner, so a released negotiator still has time to move. */
-const NEGOTIATION_IDLE = '96 hours';
-const PENDING_TTL = '3 days';
+import { creationDeadline, opportunityExpiration } from './opportunity-expiration';
+
+const effectiveExpiration = opportunityExpiration(opportunities.status, opportunities.expiresAt);
 const EXPIRE_BATCH = 500;
 
 /** Aligned with the protocol's `PriorOpportunity`; adapters do not import the protocol. */
@@ -19,8 +19,14 @@ interface PriorOpportunity {
 }
 
 async function attachCommittedActorIds(rows: OpportunityRow[]): Promise<OpportunityRow[]> {
-  const commits = await committedActorIdsByOpportunity(rows.map((row) => row.id));
-  return rows.map((row) => ({ ...row, committedActorIds: commits.get(row.id) ?? [] }));
+  if (!rows.length) return [];
+  const ids = rows.map((row) => row.id);
+  const [commits, deadlines] = await Promise.all([
+    committedActorIdsByOpportunity(ids),
+    db.select({ id: opportunities.id, at: effectiveExpiration }).from(opportunities).where(inArray(opportunities.id, ids)),
+  ]);
+  const expirationById = new Map(deadlines.map((row) => [row.id, row.at ? new Date(row.at) : null]));
+  return rows.map((row) => ({ ...row, committedActorIds: commits.get(row.id) ?? [], effectiveExpiresAt: expirationById.get(row.id) ?? null }));
 }
 
 interface OpportunityNetworkEligibilityInput {
@@ -147,7 +153,7 @@ export class OpportunityDatabaseAdapter {
         confidence: data.confidence,
         status: data.status ?? 'pending',
         updatedAt: new Date(),
-        expiresAt: data.expiresAt ?? null,
+        expiresAt: creationDeadline(data.expiresAt),
         ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
       })
       .returning();
@@ -226,7 +232,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: data.expiresAt ?? null,
+          expiresAt: creationDeadline(data.expiresAt),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -384,7 +390,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: data.expiresAt ?? null,
+          expiresAt: creationDeadline(data.expiresAt),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -812,7 +818,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: data.expiresAt ?? null,
+          expiresAt: creationDeadline(data.expiresAt),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -897,7 +903,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: data.expiresAt ?? null,
+          expiresAt: creationDeadline(data.expiresAt),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -970,7 +976,7 @@ export class OpportunityDatabaseAdapter {
       .from(opportunities)
       .where(and(...conditions))
       .orderBy(desc(opportunities.updatedAt));
-    return rows.map(toOpportunityRow);
+    return attachCommittedActorIds(rows.map(toOpportunityRow));
   }
 
   async findPriorOpportunities(
@@ -1112,32 +1118,14 @@ export class OpportunityDatabaseAdapter {
     return expired;
   }
 
-  /**
-   * Append `expired` for opportunities past their expires_at, negotiations
-   * whose turn went untaken for NEGOTIATION_IDLE, and agreements nobody
-   * finished accepting within PENDING_TTL. Skips terminal statuses.
-   *
-   * A negotiation with nobody to move is paused between rounds, waiting on a
-   * seat to resume it rather than on an agent, so idling never expires it. Its
-   * idle clock restarts when a seat resumes it.
-   */
+  /** Expire open opportunities at their saved deadline. */
   async expireStaleOpportunities(): Promise<number> {
     const due = await db
       .select({ id: opportunities.id })
       .from(opportunities)
       .where(and(
         notInArray(opportunities.status, ['accepted', 'rejected', 'expired']),
-        or(
-          and(isNotNull(opportunities.expiresAt), lte(opportunities.expiresAt, new Date())),
-          and(eq(opportunities.status, 'negotiating'), sql`exists (
-            select 1 from negotiations n where n.opportunity_id = ${opportunities.id} and n.settled_at is null
-              and n.awaiting_user_id is not null
-              and greatest(n.created_at, n.updated_at, (select max(t.created_at) from negotiation_turns t where t.negotiation_id = n.id))
-                < now() - ${NEGOTIATION_IDLE}::interval)`),
-          and(eq(opportunities.status, 'pending'), sql`exists (
-            select 1 from opportunity_events e where e.opportunity_id = ${opportunities.id} and e.type = 'agreed'
-              and e.at < now() - ${PENDING_TTL}::interval)`),
-        ),
+        sql`${effectiveExpiration} <= now()`,
       ))
       .limit(EXPIRE_BATCH);
     const expiredIds: string[] = [];
