@@ -85,6 +85,37 @@ export class IntroducerController {
   }
 
   /**
+   * GET /introducer/wanted — the same pairs by contact: your contacts not on
+   * Index, most wanted first, each with the people who could use an intro.
+   * `?top=N`: the caller shows only the first N (Home), so those are marked
+   * shown and give way to others on the next visit.
+   */
+  @Get('/wanted')
+  @UseGuards(AuthGuard)
+  async wanted(req: Request, user: AuthenticatedUser) {
+    const top = z.coerce.number().int().min(0).max(20).catch(0).parse(new URL(req.url).searchParams.get('top') ?? 0);
+    return Response.json({ contacts: await introducerService.wanted(user.id, top) });
+  }
+
+  /**
+   * POST /introducer/contacts/:id/invite — `{ named: proposalId[], note? }`.
+   * Index emails this contact your invite, naming those people and carrying
+   * your note, and remembers it, so a later opportunity with someone who was
+   * looking for them is yours. 409 when they were invited in the last day or
+   * asked not to be contacted; 502 when the email could not be sent.
+   */
+  @Post('/contacts/:id/invite')
+  @UseGuards(AuthGuard)
+  async invite(req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const id = z.string().uuid().safeParse(params?.id);
+    const body = z.object({ named: z.array(z.string().uuid()).max(20).default([]), note: z.string().max(1000).default('') }).safeParse(await req.json().catch(() => null));
+    if (!id.success || !body.success) return Response.json({ error: 'Invalid request' }, { status: 400 });
+    const sent = await introducerService.invited(user.id, id.data, body.data.named, body.data.note);
+    if (!sent.ok) return Response.json({ error: sent.reason ?? 'Not found', reason: sent.reason }, { status: sent.reason === 'not_sent' ? 502 : sent.reason ? 409 : 404 });
+    return Response.json(sent);
+  }
+
+  /**
    * POST /introducer/regenerate — new pairs from contacts research already
    * found, judged in the background. 409 while a run is still going.
    */

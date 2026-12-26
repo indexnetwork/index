@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { Ghost } from "lucide-react";
 
 import PageHead from "@/components/intents-home/PageHead";
@@ -15,6 +15,7 @@ import UserAvatar from "@/components/UserAvatar";
 import IntroducePersonPicker from "@/components/IntroducePersonPicker";
 import SharedNeverMenu from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
+import WantedContacts from "@/components/intents-home/WantedContacts";
 import { ContactsSetup } from "@/components/ContactsImport";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
@@ -24,7 +25,7 @@ import { calendarClosenessOn } from "@/services/introducer";
 import { useAuthenticatedAPI } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { since } from "@/lib/since";
-import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type MemberIntroOutcome, type OpportunityProposal, type PickablePerson } from "@/services/introducer";
+import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type MemberIntroOutcome, type OpportunityProposal, type PickablePerson, type WantedContact } from "@/services/introducer";
 import "@/styles/plain.css";
 import "@/styles/introduce.css";
 
@@ -574,7 +575,7 @@ function NeedsContacts({ status, importing, error, onConnect, onImport }: {
  * contacts first; those live in My contacts.
  */
 export default function IntroducePage() {
-  const { isAuthenticated, isLoading: authLoading } = useAuthContext();
+  const { isAuthenticated, isLoading: authLoading, user } = useAuthContext();
   const api = useAuthenticatedAPI();
   const service = useMemo(() => createIntroducerService(api), [api]);
   const plain = useInAppFrame();
@@ -596,6 +597,12 @@ export default function IntroducePage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [side]);
   const navigate = useNavigate();
+
+  // By your contact people are looking for: you invite the contact. The older list, by the person
+  // you can help with one introduction each, is still at ?view=people.
+  const [params] = useSearchParams();
+  const view: "people" | "contacts" = params.get("view") === "people" ? "people" : "contacts";
+  const [wanted, setWanted] = useState<WantedContact[] | null>(null);
 
   const [status, setStatus] = useState<IntroducerStatus | null>(null);
   const [proposals, setProposals] = useState<OpportunityProposal[] | null>(null);
@@ -639,6 +646,16 @@ export default function IntroducePage() {
       logger.warn("proposals failed", { error: String(err) });
     }
   }, [service]);
+
+  // "Contacts" reads the pairs by contact, and again whenever the pairs change.
+  useEffect(() => {
+    if (view !== "contacts" || !proposals) return;
+    let stale = false;
+    service.wanted()
+      .then((next) => { if (!stale) setWanted(next); })
+      .catch((err: unknown) => logger.warn("wanted failed", { error: String(err) }));
+    return () => { stale = true; };
+  }, [view, proposals, service]);
 
   const load = useCallback(async () => {
     const s = await service.status();
@@ -877,6 +894,27 @@ export default function IntroducePage() {
     const shown = waiting.filter((p) => !skipping.has(p.id));
     // Waking or skipping a pair is done with it: whoever was open on the right closes, and running shows again.
     const wake = (p: OpportunityProposal, context: string) => { setSide(null); return open(p, context); };
+    // Contacts with someone left to introduce, without the pairs you skipped or said never to suggest.
+    const wantedShown = (wanted ?? [])
+      .filter((w) => !hiding.has(w.contact.id))
+      .map((w) => ({ ...w, pairs: w.pairs.filter((p) => p.status !== "opening" && !skipping.has(p.id) && !hidingMembers.has(p.member.userId)) }))
+      .filter((w) => w.pairs.length > 0);
+    // You sent a contact your invite: Index remembers it, and who it named. Nothing goes to those people.
+    const invited = (contact: WantedContact, named: OpportunityProposal[], note: string) => {
+      const mark = (at: string | null) => setWanted((all) => all?.map((w) => (w.contact.id === contact.contact.id ? { ...w, invitedAt: at } : w)) ?? all);
+      mark(new Date().toISOString());
+      service.invited(contact.contact.id, named.map((p) => p.id), note)
+        .catch(() => { mark(contact.invitedAt); setError(`Couldn't send the invite to ${first(contact.contact.name)}`); });
+    };
+    // "Skip" on a contact: you won't invite them, so every pair of theirs leaves.
+    const skipContact = (contact: WantedContact) => {
+      const ids = contact.pairs.map((p) => p.id);
+      setSkipping((all) => new Set([...all, ...ids]));
+      later(`skipped ${first(contact.contact.name)}`, () => { for (const pair of contact.pairs) skip(pair); }, () => {
+        setSkipping((all) => { const next = new Set(all); for (const id of ids) next.delete(id); return next; });
+      });
+    };
+    const peopleCount = new Set(shown.map((p) => p.member.userId)).size;
     const skipLater = (p: OpportunityProposal) => {
       setSide(null);
       setSkipping((all) => new Set(all).add(p.id));
@@ -907,9 +945,25 @@ export default function IntroducePage() {
           <div className="sv-intro-cols">
             <section className="sv-intro-pairs">
               <div className="sv-lh sv-lh-fold" id="pairs">
-                <span>you can help · {new Set(shown.map((p) => p.member.userId)).size}{status.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</span>
+                <span>
+                  you can help
+                  {view === "contacts" && wanted ? ` · ${wantedShown.length}` : view === "people" ? ` · ${peopleCount}` : ""}
+                  {status.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}
+                </span>
                 {regenerateButton("sv-open")}
               </div>
+              {view === "contacts" ? (
+                <>
+                  {error && <div className="sv-empty sv-pair-err">{error}</div>}
+                  {wanted === null ? (
+                    <div className="sv-empty">loading contacts…</div>
+                  ) : wantedShown.length === 0 ? (
+                    <div className="sv-empty">Nobody in your networks is looking for one of your contacts yet. Index checks your contacts in the background against what people post, and they show up here when someone fits.</div>
+                  ) : (
+                    <WantedContacts contacts={wantedShown} senderName={user?.name} onInvited={invited} onSkip={skipLater} onSkipContact={skipContact} />
+                  )}
+                </>
+              ) : (<>
               <div className="sv-pick-row">
                 <IntroducePersonPicker
                   search={service.people}
@@ -945,6 +999,7 @@ export default function IntroducePage() {
                   return sent.dryRun ? "test" : sent.outcome;
                 }}
               />}
+              </>)}
             </section>
           </div>
         )}

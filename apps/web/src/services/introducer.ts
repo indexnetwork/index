@@ -37,6 +37,19 @@ export interface OpportunityProposal {
   draft: string;
 }
 
+/**
+ * One of your contacts who is not on Index, and the people in your networks
+ * who are looking for someone like them, best first. Index emails the contact
+ * your invite, naming any of those people or none. `email` is the contact's own
+ * address, where it goes.
+ */
+export interface WantedContact {
+  contact: OpportunityProposal['contact'] & { email: string };
+  pairs: OpportunityProposal[];
+  /** When you invited them; null when you haven't. */
+  invitedAt: string | null;
+}
+
 /** One of your contacts who fits someone's intent, as "people you can help" shows them. */
 export interface HelpCandidate {
   proposalId: string;
@@ -157,6 +170,16 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   status: () => api.get<IntroducerStatus>('/introducer/status'),
   importContacts: () => api.post<{ total: number; onIndex: number }>('/introducer/contacts/import'),
   proposals: () => api.get<{ proposals: OpportunityProposal[] }>('/introducer/proposals').then((r) => r.proposals),
+  /**
+   * The same pairs by contact: your contacts not on Index, most wanted first. `top`: you show only the first
+   * few (Home), so Index remembers those were shown and leads with others next visit.
+   */
+  wanted: (top?: number) => api.get<{ contacts: WantedContact[] }>(top ? `/introducer/wanted?top=${top}` : '/introducer/wanted').then((r) => r.contacts),
+  /**
+   * Index emails this contact your invite, naming the people in these pairs (or nobody) and carrying your note,
+   * and remembers it: if they join and meet someone who was looking for them, it shows as introduced by you.
+   */
+  invited: (contactId: string, named: string[], note: string) => api.post<{ ok: true; dryRun?: boolean }>(`/introducer/contacts/${contactId}/invite`, { named, note }),
   introductions: () => api.get<{ introductions: IntroductionProgress[] }>('/introducer/introductions').then((r) => r.introductions),
   /** "Clear" on Introduce: every introduction of yours that has ended leaves the list. */
   clearIntroductions: () => api.post<{ cleared: number }>('/introducer/introductions/clear'),

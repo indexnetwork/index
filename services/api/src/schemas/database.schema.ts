@@ -304,6 +304,19 @@ export type OpportunityProposalActor =
 export interface OpportunityProposalMetadata {
   introducer: { userId: string; context: string };
   card: { member: string; contact: string };
+  /**
+   * The introducer invited this contact to Index themselves. `named`: the
+   * invite told the contact this pair's member is looking for them. Nothing
+   * is sent to the member; if the contact joins and the two get an
+   * opportunity, it is shown as introduced by the introducer.
+   */
+  invite?: { at: string; named: boolean };
+  /**
+   * When this pair was last put in front of the introducer, at the top of
+   * Home or in the morning email. Pairs shown a while ago give way to ones
+   * not shown yet, so the same people don't lead every time.
+   */
+  shown?: { at: string };
 }
 
 export type OpportunityProposal = typeof opportunityProposals.$inferSelect;

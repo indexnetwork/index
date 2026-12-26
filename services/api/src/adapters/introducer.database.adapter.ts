@@ -6,6 +6,7 @@ import * as schema from '../schemas/database.schema';
 import type { IntroducerReportSetting, OpportunityProposalActor, OpportunityProposalStatus } from '../schemas/database.schema';
 import { allowsSeatSql } from '../lib/intent/allowed-seats';
 import { kickIntroducer } from '../lib/introducer-kicks';
+import { creditInvitesSql, markShownSql, recordInviteSql } from '../lib/introducer/invite';
 
 const { contacts, users, opportunityProposals, introducerExclusions } = schema;
 
@@ -61,6 +62,10 @@ export interface ProposalRow {
   networkId: string;
   networkTitle: string;
   opportunityId: string | null;
+  /** When the introducer invited this contact to Index themselves; null when they haven't. */
+  invitedAt: string | null;
+  /** When this pair was last shown to the introducer at the top of Home or in the morning email; null when never. */
+  shownAt: string | null;
   /** intentText: the intent's summary when it has one. intentFull: the intent as its owner wrote it. */
   member: { userId: string; name: string; avatar: string | null; intentId: string; intentText: string; intentFull: string };
   /** avatar: the face Google shows you for them, else the one research found on the web. Only the desk reads it. */
@@ -177,7 +182,7 @@ type Row = Record<string, unknown>;
 const rowsOf =(result: unknown): Row[] => (result as { rows?: Row[] }).rows ?? (result as Row[]);
 
 function toProposalRow(r: Row): ProposalRow {
-  const metadata = r.metadata as { introducer: { context: string }; card: { member: string; contact: string } };
+  const metadata = r.metadata as { introducer: { context: string }; card: { member: string; contact: string }; invite?: { at: string }; shown?: { at: string } };
   return {
     id: String(r.id),
     status: String(r.status) as OpportunityProposalStatus,
@@ -193,6 +198,8 @@ function toProposalRow(r: Row): ProposalRow {
     networkId: String(r.network_id),
     networkTitle: String(r.network_title),
     opportunityId: (r.opportunity_id as string | null) ?? null,
+    invitedAt: metadata.invite?.at ?? null,
+    shownAt: metadata.shown?.at ?? null,
     createdAt: new Date(String(r.created_at)),
     member: {
       userId: String(r.member_id), name: String(r.member_name), avatar: (r.member_avatar as string | null) ?? null,
@@ -1293,6 +1300,34 @@ export class IntroducerDatabaseAdapter {
   }
 
   /**
+   * The introducer invited one of their contacts to Index themselves: every
+   * pair waiting for that contact is stamped, and the ones the invite named
+   * say so. Nothing is sent to anyone.
+   * @returns How many pairs were stamped; 0 when the contact isn't theirs or has no pairs waiting.
+   */
+  async recordInvite(introducerUserId: string, contactId: string, namedIds: string[]): Promise<number> {
+    const result = await db.execute(recordInviteSql(introducerUserId, contactId, namedIds));
+    return rowsOf(result).length;
+  }
+
+  /** These pairs were just put in front of the introducer; ones stamped within the last hour keep their time. */
+  async markShown(introducerUserId: string, proposalIds: string[]): Promise<void> {
+    if (proposalIds.length) await db.execute(markShownSql(introducerUserId, proposalIds));
+  }
+
+  /**
+   * Contacts who joined after their introducer invited them: an opportunity
+   * they now have with someone who was looking for them, made since the
+   * invite and not introduced by anyone, gets the introducer on it. Both then
+   * see it as introduced, and both are emailed so once the agents agree.
+   * @returns How many opportunities were credited.
+   */
+  async creditInvites(): Promise<number> {
+    const result = await db.execute(creditInvitesSql());
+    return rowsOf(result).length;
+  }
+
+  /**
    * Put the introducer and their note on an opportunity two members already
    * have, so both see it as introduced. Only one nobody introduced yet, and
    * only before they are connected.
@@ -1782,6 +1817,12 @@ export class IntroducerDatabaseAdapter {
   // ─── stop ──────────────────────────────────────────────────────────────────
 
   /** True when this address asked Index to stop introducing them. */
+  /** A user's display name, or '' when there is none. */
+  async userName(userId: string): Promise<string> {
+    const [row] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
+    return row?.name?.trim() ?? '';
+  }
+
   async isDoNotContact(email: string): Promise<boolean> {
     const [row] = await db.select({ email: schema.doNotContact.email }).from(schema.doNotContact)
       .where(eq(schema.doNotContact.email, email.trim().toLowerCase())).limit(1);

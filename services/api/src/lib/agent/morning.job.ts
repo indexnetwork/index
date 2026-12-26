@@ -54,10 +54,13 @@ async function morningHelp(userId: string): Promise<MorningHelp[]> {
     log.agent.from('MorningBrief').warn('Morning "you can help" failed; leaving it out', { userId, error: error instanceof Error ? error.message : String(error) });
     return [];
   });
-  return rows.flatMap((row) => {
-    const contacts = row.candidates.filter((candidate) => candidate.status === 'proposed').map((candidate) => candidate.contact.name);
-    return contacts.length ? [{ userId: row.member.userId, name: row.member.name, intent: row.intentText, contacts }] : [];
-  }).slice(0, MAX_HELP);
+  const listed = rows.filter((row) => row.candidates.some((candidate) => candidate.status === 'proposed')).slice(0, MAX_HELP);
+  // Tomorrow, people not listed yet come first.
+  introducerService.shown(userId, listed.flatMap((row) => row.candidates.filter((candidate) => candidate.status === 'proposed').map((candidate) => candidate.proposalId)));
+  return listed.map((row) => ({
+    userId: row.member.userId, name: row.member.name, intent: row.intentText,
+    contacts: row.candidates.filter((candidate) => candidate.status === 'proposed').map((candidate) => candidate.contact.name),
+  }));
 }
 
 /**
