@@ -1150,7 +1150,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           intentId: z.string().trim().min(1).optional(),
           page: z.enum(['home', 'intents', 'profile']).optional(),
         }).strict(),
-        annotations: hints('Open Index', true, false, false, true),
+        annotations: hints('Discover', true, false, false, true),
       },
       (args) => runTool('open_index', principal, async () => {
         // A desktop index.network link arrives whole: read the place from its path.
