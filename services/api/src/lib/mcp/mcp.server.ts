@@ -136,7 +136,12 @@ function createIndexMcpServer(
     title: 'Index',
     version,
     websiteUrl: WEB_APP_URL,
-    icons: [{ src: `${WEB_APP_URL}/favicon-white.png`, mimeType: 'image/png', sizes: ['64x64'] }],
+    // The bare mark, one colour per host theme (ChatGPT's sidebar shows it at 24px).
+    // PNGs first for hosts that skip SVG; dark first for hosts that ignore `theme`.
+    icons: (['dark', 'light'] as const).flatMap((theme) => [
+      { src: `${WEB_APP_URL}/app-icon-${theme}.png`, mimeType: 'image/png', sizes: ['512x512'], theme },
+      { src: `${WEB_APP_URL}/app-icon-${theme}.svg`, mimeType: 'image/svg+xml', sizes: ['any'], theme },
+    ]),
   }, { instructions: mcpInstructions(onboarding === 'instructions') });
   instrumentMcpServer(server, principal);
   if (mcpAppsEnabled()) {
