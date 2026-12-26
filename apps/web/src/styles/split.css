@@ -749,7 +749,7 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv-hp-n { flex: none; min-width: 14px; text-align: right; font: 500 11px var(--sv-mono); color: var(--sv-ink2); }
 .sv-hp-chev { flex: none; width: 10px; font: 400 11px var(--sv-mono); color: var(--sv-dim); transition: transform 0.12s; }
 .sv-hp.on .sv-hp-chev { transform: rotate(90deg); }
-.sv-hp-open { background: var(--sv-tint); padding: 2px 20px 12px 56px; }
+.sv-hp-open { background: var(--sv-sel); padding: 2px 20px 12px 56px; }
 .sv-hp-want { margin: 8px 0 6px; max-width: 72ch; font-size: 13px; line-height: 1.45; color: var(--sv-ink2); overflow-wrap: anywhere; white-space: pre-line; }
 .sv-hp-want a { color: var(--sv-ink); text-decoration: underline; text-underline-offset: 3px; }
 .sv-hp-cand { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; }

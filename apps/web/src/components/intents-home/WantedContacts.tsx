@@ -132,7 +132,6 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
                     </button>
                   )}
                   <span className="sv-wsp" />
-                  <span className="sv-via">index sends this to {contact.email}.</span>
                   <button type="button" className="sv-link" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`} onClick={() => onSkipContact(wanted)}>skip</button>
                   <button
                     type="button"
