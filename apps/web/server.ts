@@ -72,6 +72,8 @@ const OPENAI_DEEP_LINK_ASSOCIATION = JSON.stringify({
   targets: [
     { mcpUrl: "https://protocol.index.network/mcp" },
     { mcpUrl: "https://protocol.dev.index.network/mcp" },
+    // ChatGPT runs Index as a hosted app, so its links verify by app id (dev Index App).
+    { appId: "asdk_app_6b2f4116c5dc8191bcd175b07fe1753d" },
   ],
 });
 
