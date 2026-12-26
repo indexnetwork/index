@@ -40,8 +40,9 @@ export const TOOL_WIDGETS: Readonly<Record<string, WidgetView>> = {
 
 /**
  * `open_index` is the Index app in ChatGPT's sidebar, and nowhere else: no
- * side panel beside a conversation, and hidden from the model
- * (visibility app), so only the owner opens it. Two ways in:
+ * side panel beside a conversation. It stays visible to the model (ChatGPT
+ * won't render a widget for a tool marked visibility app); its description
+ * keeps the model off it. Two ways in:
  * - global: the sidebar entry; the host calls it with `{}`. Cards deep-link
  *   into it (chatgpt.com/plugins/<id>/app/open_index?path=/o/<id>).
  * - deepLink: on ChatGPT desktop an index.network match or intent link opens
@@ -59,7 +60,7 @@ function toolMeta(name: string): Record<string, unknown> | null {
   if (!view) return null;
   const resourceUri = widgetUri(view);
   if (name !== 'open_index') return { ui: { resourceUri } };
-  return { ui: { resourceUri, visibility: ['app'] }, 'openai/ui': { entrypoints: ENTRYPOINTS } };
+  return { ui: { resourceUri }, 'openai/ui': { entrypoints: ENTRYPOINTS } };
 }
 
 /**
