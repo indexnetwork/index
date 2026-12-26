@@ -1,0 +1,230 @@
+/*
+ * Index inside an MCP Apps host (ChatGPT, Grok, …).
+ *
+ * Two layers, like the Hermes desktop theme-map.css:
+ *   1. Index's own tokens (--ix-*), named after the web app's split view
+ *      (apps/web/src/styles/split.css: ink / ink2 / dim, line / edge, paper,
+ *      sel, orange only for the main action).
+ *   2. A host map: each token reads the host's standard MCP Apps variable
+ *      first (ui/initialize → hostContext.styles.variables), with the web
+ *      app's value as the fallback. So the page wears ChatGPT's surfaces,
+ *      text and fonts in light and dark, and keeps Index's structure:
+ *      lowercase labels, mono meta lines, square chips, the dashed turn rail.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Host map. Fallbacks are the web app's light values. */
+  --ix-paper: var(--color-background-primary, #fff);
+  --ix-sel: var(--color-background-secondary, #f3f2ee);
+  --ix-well: var(--color-background-tertiary, #f5f1e8);
+  --ix-ink: var(--color-text-primary, #000);
+  --ix-ink2: var(--color-text-secondary, #555);
+  --ix-dim: var(--color-text-tertiary, #8a8578);
+  --ix-line: var(--color-border-tertiary, #e6e6e6);
+  --ix-edge: var(--color-border-secondary, #cfcfcf);
+  --ix-strong: var(--color-border-primary, #999);
+  --ix-danger: var(--color-text-danger, #a30000);
+  --ix-live: var(--color-text-success, #2f8f2f);
+  --ix-sans: var(--font-sans, "IBM Plex Sans", "Helvetica Neue", system-ui, sans-serif);
+  --ix-mono: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo, monospace);
+  --ix-radius: var(--border-radius-xs, 2px);
+  --ix-radius-card: var(--border-radius-lg, 12px);
+
+  /* Index's own: orange marks the one action that needs you, nothing else. */
+  --ix-orange: #ff8a00;
+  --ix-orange-ink: #000;
+  --ix-talks: #e0b000;
+}
+
+/* Dark fallbacks, used only when the host sends a theme but no variables. */
+:root[data-theme="dark"] {
+  --ix-paper: var(--color-background-primary, #212121);
+  --ix-sel: var(--color-background-secondary, #2a2a2a);
+  --ix-well: var(--color-background-tertiary, #303030);
+  --ix-ink: var(--color-text-primary, #ececec);
+  --ix-ink2: var(--color-text-secondary, #b4b4b4);
+  --ix-dim: var(--color-text-tertiary, #8f8f8f);
+  --ix-line: var(--color-border-tertiary, rgba(255, 255, 255, 0.08));
+  --ix-edge: var(--color-border-secondary, rgba(255, 255, 255, 0.16));
+  --ix-strong: var(--color-border-primary, rgba(255, 255, 255, 0.32));
+  --ix-danger: var(--color-text-danger, #ff8583);
+  --ix-live: var(--color-text-success, #5fcf6f);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; }
+body {
+  font: 400 14px/1.45 var(--ix-sans);
+  color: var(--ix-ink);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; }
+
+
+/*
+ * Layout, after Index web (split.css: PageView, SplitView, ListHead, the
+ * match window) and the Hermes dashboard (idx-topnav, idx-workspace,
+ * idx-pane): a top nav where the host has its own sidebar, one centred page
+ * column with section heads, and the person you picked in a pane on the right.
+ */
+
+/* ── Inline card: the host draws the chat around it ───────────────────── */
+.ix-inline { background: var(--ix-paper); border: 1px solid var(--ix-line); border-radius: var(--ix-radius-card); overflow: hidden; }
+.ix-inline > .ix-sec:first-child { padding-top: 12px; }
+
+/* ── Top nav (Hermes idx-topnav) ──────────────────────────────────────── */
+.ix-app { height: 100vh; display: flex; flex-direction: column; background: var(--ix-paper); }
+.ix-topnav { flex: none; height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--ix-line); }
+.ix-topnav-tabs { display: flex; gap: 2px; min-width: 0; }
+.ix-topnav-tab {
+  border: 0; background: transparent; color: var(--ix-dim);
+  font: 500 12.5px var(--ix-mono); padding: 5px 10px; border-radius: var(--ix-radius);
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.ix-topnav-tab:hover { color: var(--ix-ink); }
+.ix-topnav-tab.on { color: var(--ix-ink); background: var(--ix-sel); font-weight: 700; }
+.ix-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; padding: 1px 5px; border-radius: var(--ix-radius); background: var(--ix-orange); color: #111; font: 700 10.5px var(--ix-sans); line-height: 1.3; }
+.ix-badge.soft { background: transparent; color: var(--ix-dim); font-weight: 500; padding: 0; min-width: 0; }
+
+/* ── Workspace: page column + right pane ─────────────────────────────── */
+.ix-workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.ix-main { flex: 1; min-width: 0; overflow-y: auto; }
+.ix-full { height: 100vh; display: flex; flex-direction: column; background: var(--ix-paper); }
+
+/* ── Page column (web PageView / Hermes idx-page-col) ─────────────────── */
+.ix-col { max-width: 880px; width: 100%; margin: 0 auto; padding: 0 8px 56px; }
+.ix-page-head { padding: 26px 20px 4px; }
+.ix-page-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.ix-page-title { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.ix-page-sub { margin-top: 6px; font: 400 12px var(--ix-mono); color: var(--ix-dim); display: flex; gap: 8px; align-items: center; }
+.ix-back { background: none; border: 0; padding: 0 0 10px; font: 500 12px var(--ix-mono); color: var(--ix-dim); }
+.ix-back:hover { color: var(--ix-ink); }
+
+/* ── Section head (web ListHead / Hermes idx-sec-head) ───────────────── */
+.ix-sec {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 26px 20px 6px; border-bottom: 1px solid var(--ix-line);
+  font: 700 10.5px var(--ix-mono); letter-spacing: 2px; text-transform: uppercase; color: var(--ix-ink2);
+}
+.ix-open { background: none; border: 0; padding: 0; font: 500 11.5px var(--ix-mono); letter-spacing: 0; text-transform: none; color: var(--ix-dim); }
+.ix-open:hover { color: var(--ix-ink); }
+.ix-empty { padding: 14px 20px; color: var(--ix-dim); font-size: 13px; border-bottom: 1px solid var(--ix-line); }
+.ix-err { color: var(--ix-danger); font: 400 12px var(--ix-mono); padding: 8px 20px; }
+
+/* ── Cards (web .sv-card / Hermes idx-card) ───────────────────────────── */
+.ix-card { display: flex; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--ix-line); align-items: flex-start; }
+.ix-card.go { cursor: pointer; }
+.ix-card.go:hover { background: color-mix(in srgb, var(--ix-ink) 3%, transparent); }
+.ix-card.on, .ix-card.on:hover { background: var(--ix-sel); }
+.ix-card-body { flex: 1; min-width: 0; }
+.ix-card-top { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.ix-name { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix-blurb { color: var(--ix-ink2); font-size: 13px; margin: 2px 0 0; }
+.ix-via { font: 400 11px var(--ix-mono); color: var(--ix-dim); }
+.ix-note { font: 400 12px var(--ix-mono); color: var(--ix-dim); margin: 4px 0 0; }
+.ix-card.done { color: var(--ix-ink2); font-size: 13.5px; align-items: center; cursor: default; }
+
+/* Intent rows */
+.ix-irow { display: flex; gap: 12px; align-items: center; padding: 13px 20px; border-bottom: 1px solid var(--ix-line); cursor: pointer; }
+.ix-irow:hover { background: color-mix(in srgb, var(--ix-ink) 3%, transparent); }
+.ix-irow-t { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; }
+.ix-irow-chev { color: var(--ix-dim); font: 400 13px var(--ix-mono); }
+
+/* In progress: one strip of faces that opens the rows (web .sv-strip) */
+.ix-strip { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--ix-line); font-size: 13.5px; cursor: pointer; }
+.ix-strip-t { flex: 1; }
+.ix-stack { display: inline-flex; }
+.ix-stack .ix-av { width: 22px; height: 22px; font-size: 9px; margin-left: -6px; box-shadow: 0 0 0 2px var(--ix-paper); }
+.ix-stack .ix-av:first-child { margin-left: 0; }
+
+/* ── Avatar ────────────────────────────────────────────────────────────── */
+.ix-av { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: var(--ix-sel); color: var(--ix-ink2); font: 500 13px var(--ix-mono); text-transform: uppercase; }
+.ix-av img { width: 100%; height: 100%; object-fit: cover; }
+.ix-av.lg { width: 44px; height: 44px; font-size: 15px; }
+.ix-av.xl { width: 64px; height: 64px; font-size: 20px; }
+
+/* ── Buttons (web .sv-btn: square, hard edge; orange only for the main action) ── */
+.ix-btns { display: flex; gap: 6px; flex: none; }
+.ix-btn { font: 500 12px var(--ix-mono); letter-spacing: 0.04em; padding: 5px 12px; min-height: 28px; border: 1px solid var(--ix-ink); border-radius: var(--ix-radius); background: var(--ix-paper); color: var(--ix-ink); white-space: nowrap; }
+.ix-btn:hover { background: var(--ix-sel); }
+.ix-btn.go { background: var(--ix-orange); border-color: var(--ix-orange); color: #000; font-weight: 700; }
+.ix-btn.go:hover { filter: brightness(1.06); }
+.ix-btn:disabled { opacity: 0.5; cursor: default; }
+.ix-link { background: none; border: 0; padding: 0; font: 400 12px var(--ix-mono); color: var(--ix-dim); }
+.ix-link:hover { color: var(--ix-ink); text-decoration: underline; }
+
+/* ── Status (web stage labels) ────────────────────────────────────────── */
+.ix-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; font: 400 11px var(--ix-mono); color: var(--ix-ink2); border: 1px solid var(--ix-edge); border-radius: var(--ix-radius); padding: 2px 8px; white-space: nowrap; }
+.ix-pill::before { content: ""; width: 7px; height: 7px; background: var(--ix-edge); }
+.ix-pill.talks::before { background: var(--ix-talks); }
+.ix-pill.live::before { background: var(--ix-live); }
+.ix-pill.wait::before { background: var(--ix-orange); }
+.ix-count { font: 700 11px var(--ix-sans); color: #111; background: var(--ix-orange); border-radius: var(--ix-radius); padding: 1px 6px; flex: none; }
+
+/* ── Question card (web QuestionCard: chips only here) ────────────────── */
+.ix-qhead { font-size: 13px; color: var(--ix-ink2); }
+.ix-qhead .ix-link { font-size: 11px; }
+.ix-q { font-weight: 500; font-size: 14px; margin: 3px 0 10px; }
+.ix-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ix-chip { font: 400 12.5px var(--ix-sans); padding: 4px 11px; border: 1px solid var(--ix-strong); border-radius: 999px; background: var(--ix-paper); color: var(--ix-ink); box-shadow: 1px 1px 0 color-mix(in srgb, var(--ix-ink) 12%, transparent); }
+.ix-chip:hover { border-color: var(--ix-ink); }
+.ix-chip.picked { background: var(--ix-ink); color: var(--ix-paper); border-color: var(--ix-ink); }
+.ix-chip.send { background: var(--ix-orange); border-color: var(--ix-orange); color: #000; font-weight: 600; }
+
+/* ── Person pane (web PersonPane / Hermes idx-pane) ───────────────────── */
+.ix-pane { width: clamp(340px, 38vw, 520px); flex: none; border-left: 1px solid var(--ix-line); background: var(--ix-paper); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.ix-pane.alone { width: auto; flex: 1; border-left: 0; }
+.ix-pane-head { flex: none; border-bottom: 1px solid var(--ix-line); position: relative; }
+.ix-pane-close { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; border: 0; background: none; color: var(--ix-dim); font-size: 18px; line-height: 1; border-radius: var(--ix-radius); }
+.ix-pane-close:hover { background: var(--ix-sel); color: var(--ix-ink); }
+.ix-pane-back { padding: 12px 22px 0; }
+.ix-pane-id { display: flex; align-items: center; gap: 12px; padding: 18px 44px 12px 22px; flex-wrap: wrap; }
+.ix-pane-who { flex: 1; min-width: 120px; }
+.ix-pane-name { font-size: 17px; font-weight: 700; }
+.ix-pane-sub { font: 400 11.5px var(--ix-mono); color: var(--ix-dim); margin-top: 2px; }
+.ix-pane-tabs { display: flex; gap: 10px; padding: 0 14px; }
+.ix-pane-tab { border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 8px 9px; background: none; color: var(--ix-ink2); font: 500 11.5px var(--ix-mono); display: inline-flex; align-items: center; gap: 4px; }
+.ix-pane-tab.on { color: var(--ix-ink); font-weight: 700; border-bottom-color: var(--ix-ink); }
+.ix-pane-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
+.ix-pane-sec { padding: 16px 22px 0; }
+.ix-pane-sec .ix-label { display: block; margin-bottom: 6px; }
+.ix-pane-sec p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+.ix-label { font: 700 10.5px var(--ix-mono); letter-spacing: 2px; text-transform: uppercase; color: var(--ix-ink2); }
+.ix-chat-off { padding: 28px 22px; color: var(--ix-dim); font-size: 13px; }
+
+/* Opportunity rows inside a person (Hermes idx-orow) */
+.ix-orow { border-top: 1px solid var(--ix-line); margin-top: 18px; }
+.ix-orow-head { width: 100%; text-align: left; background: none; border: 0; padding: 12px 22px; display: flex; flex-direction: column; gap: 4px; }
+.ix-orow-head:hover { background: color-mix(in srgb, var(--ix-ink) 3%, transparent); }
+.ix-orow-meta { display: flex; gap: 8px; align-items: center; }
+.ix-orow-t { font-size: 13.5px; }
+
+/* ── Agent log (web .sv-alog) ─────────────────────────────────────────── */
+.ix-alog { margin: 0 22px 12px; padding: 11px 13px 12px; border-radius: 3px; background: var(--ix-sel); }
+.ix-inline .ix-alog, .ix-col .ix-alog { margin: 12px 20px; }
+.ix-rail { position: relative; display: flex; flex-direction: column; gap: 13px; padding-left: 19px; }
+.ix-rail::before { content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; border-left: 1px dashed var(--ix-strong); }
+.ix-le { position: relative; }
+.ix-le::before { content: ""; position: absolute; left: -19px; top: 4px; width: 7px; height: 7px; border: 1px solid var(--ix-ink); background: var(--ix-paper); }
+.ix-le.own::before { background: var(--ix-ink); }
+.ix-lh { font: 400 11px var(--ix-mono); color: var(--ix-dim); margin-bottom: 3px; }
+.ix-lm { font: 400 12.5px/1.6 var(--ix-mono); white-space: pre-wrap; word-break: break-word; }
+
+/* ── Profile ──────────────────────────────────────────────────────────── */
+.ix-fields { display: grid; grid-template-columns: 90px 1fr; gap: 10px 12px; font-size: 13.5px; padding: 14px 20px; }
+.ix-fields dt { font: 400 11px var(--ix-mono); color: var(--ix-dim); padding-top: 2px; }
+.ix-fields dd { margin: 0; }
+.ix-missing { color: var(--ix-dim); font-style: italic; }
+.ix-foot { padding: 10px 20px; display: flex; gap: 16px; align-items: center; }
+
+/* ── Undo (a pass waits a few seconds, like the web) ──────────────────── */
+.ix-toast { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--ix-sel); font-size: 13px; border-bottom: 1px solid var(--ix-line); }
+.ix-toast .ix-link { margin-left: auto; }
+
+/* Inline home: the app at its natural height, not the full viewport */
+.ix-app.ix-inline { height: auto; }
+.ix-full > .ix-sec:first-child { padding-top: 18px; }
+.ix-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ix-orange); display: inline-block; margin-left: 2px; }
+.ix-page-head + .ix-irow { border-top: 1px solid var(--ix-line); margin-top: 14px; }

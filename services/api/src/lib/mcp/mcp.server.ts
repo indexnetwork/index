@@ -6,6 +6,7 @@ import { authenticateApiKey, SessionOnlyGuard } from '../../guards/auth.guard';
 import { userService } from '../../services/user.service';
 import { log } from '../log';
 
+import { attachWidgetsToTools, mcpAppsEnabled, registerWidgetResources } from './apps/mcp.apps';
 import { registerEventTools, registerMcpEvents } from './mcp.events';
 import { registerSeatTools, seatWakeEvent } from './mcp.seat';
 import { mcpInstructions } from './mcp.instructions';
@@ -138,6 +139,10 @@ function createIndexMcpServer(
     icons: [{ src: `${WEB_APP_URL}/favicon-white.png`, mimeType: 'image/png', sizes: ['64x64'] }],
   }, { instructions: mcpInstructions(onboarding === 'instructions') });
   instrumentMcpServer(server, principal);
+  if (mcpAppsEnabled()) {
+    attachWidgetsToTools(server);
+    registerWidgetResources(server);
+  }
   registerMcpTools(server, {
     ...principal,
     ...(onboarding === 'result' && { onboarding: true }),

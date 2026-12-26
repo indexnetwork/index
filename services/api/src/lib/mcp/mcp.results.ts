@@ -3,6 +3,8 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
 import { log } from '../log';
 import { captureAppException } from '../sentry';
 
+import { mcpAppsEnabled } from './apps/mcp.apps';
+
 import type { McpPrincipal } from './mcp.types';
 
 const logger = log.server.from('mcp');
@@ -19,9 +21,12 @@ type JsonObject = Record<string, unknown>;
  * payload.
  */
 export function mcpSuccess(result: JsonObject = {}, summary?: string): CallToolResult {
-  const payload = JSON.stringify({ success: true, ...result });
+  const structured = { success: true, ...result };
+  const payload = JSON.stringify(structured);
   return {
     content: [{ type: 'text', text: summary ? `${summary}\n\n${payload}` : payload }],
+    // MCP Apps widgets read the payload here; off (and absent) unless MCP_APPS_ENABLED.
+    ...(mcpAppsEnabled() && { structuredContent: structured }),
   };
 }
 

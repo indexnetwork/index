@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Index in ChatGPT — local preview</title>
+<style>
+  :root {
+    --sb: #f9f9f9; --main: #ffffff; --bubble: #f4f4f4; --ink: #0d0d0d; --ink2: #5d5d5d; --ink3: #8f8f8f;
+    --line: rgba(13,13,13,0.08); --line2: rgba(13,13,13,0.15); --hover: rgba(13,13,13,0.05); --composer: #ffffff;
+    --shadow: 0 0 0 1px rgba(13,13,13,0.06), 0 4px 16px rgba(13,13,13,0.06);
+    --font: ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    --sb: #181818; --main: #212121; --bubble: #303030; --ink: #ececec; --ink2: #b4b4b4; --ink3: #8f8f8f;
+    --line: rgba(255,255,255,0.08); --line2: rgba(255,255,255,0.15); --hover: rgba(255,255,255,0.06); --composer: #303030;
+    --shadow: 0 0 0 1px rgba(255,255,255,0.06), 0 4px 16px rgba(0,0,0,0.3);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 400 16px/1.6 var(--font); color: var(--ink); background: var(--main); display: flex; overflow: hidden; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .app-icon { width: 18px; height: 18px; border-radius: 5px; background: #000; padding: 2px; flex: none; }
+
+  /* Sidebar */
+  #sidebar { width: 260px; flex: none; background: var(--sb); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 8px; gap: 2px; font-size: 14px; }
+  .sb-top { display: flex; justify-content: space-between; padding: 6px 8px 12px; color: var(--ink2); }
+  .sb-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; text-align: left; width: 100%; }
+  .sb-item:hover, .sb-item.on { background: var(--hover); }
+  .sb-item svg { width: 18px; height: 18px; flex: none; }
+  .sb-label { padding: 18px 10px 6px; font-size: 13px; color: var(--ink3); }
+  .sb-chat { padding: 7px 10px; border-radius: 10px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sb-chat.on { background: var(--hover); }
+  .sb-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px; border-top: 1px solid var(--line); }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; background: #6b5ce7; color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+
+  /* Main */
+  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  .topbar { height: 52px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 16px; }
+  .model { font-size: 18px; font-weight: 500; display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 10px; }
+  .model span { color: var(--ink3); font-weight: 400; }
+  .top-actions { display: flex; gap: 8px; align-items: center; }
+  .pill-btn { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line2); border-radius: 999px; font-size: 14px; }
+  .pill-btn:hover { background: var(--hover); }
+  .body { flex: 1; min-height: 0; display: flex; }
+  #scroll { flex: 1; min-width: 0; overflow-y: auto; }
+  #thread { max-width: 768px; margin: 0 auto; padding: 16px 24px 160px; display: flex; flex-direction: column; gap: 22px; }
+  .msg.user { display: flex; justify-content: flex-end; }
+  .bubble { background: var(--bubble); border-radius: 18px; padding: 10px 16px; max-width: 70%; }
+  .msg.assistant { display: flex; flex-direction: column; gap: 10px; }
+  .prose { margin: 0; }
+  .tool-line { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink2); }
+  .tool-name { color: var(--ink3); }
+
+  /* Widget: inline, fullscreen and pip without reloading the iframe */
+  .widget { position: relative; }
+  .widget-bar { display: none; }
+  .widget-frame { width: 100%; height: 160px; border: 0; display: block; background: transparent; }
+  .widget.is-fullscreen { position: fixed; z-index: 20; top: 0; bottom: 0; left: 260px; right: 0; background: var(--main); display: flex; flex-direction: column; }
+  body.with-panel .widget.is-fullscreen { right: 0; }
+  .widget.is-fullscreen .widget-bar, .widget.is-pip .widget-bar { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; font-size: 15px; font-weight: 500; flex: none; }
+  .widget-bar-sub { color: var(--ink3); font-weight: 400; font-size: 14px; }
+  .widget-close { width: 32px; height: 32px; border-radius: 8px; color: var(--ink2); font-size: 16px; }
+  .widget-close:hover { background: var(--hover); }
+  .widget.is-fullscreen .widget-slot { flex: 1; min-height: 0; padding-bottom: 104px; }
+  .widget.is-fullscreen .widget-frame { height: 100% !important; }
+  .widget.is-pip { position: sticky; top: 8px; z-index: 10; background: var(--main); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+  .widget.is-pip .widget-bar { height: 40px; font-size: 14px; border-bottom: 1px solid var(--line); }
+  .widget.is-pip .widget-frame { height: 300px !important; }
+  .widget.is-fullscreen ~ .composer-wrap { z-index: 30; }
+
+  /* Side panel (thread entrypoint) */
+  #panel { width: 440px; flex: none; border-left: 1px solid var(--line); display: none; flex-direction: column; background: var(--main); }
+  body.with-panel #panel { display: flex; }
+  .panel-head { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; font-weight: 500; font-size: 15px; border-bottom: 1px solid var(--line); }
+  .panel-head .grow { flex: 1; }
+  .panel-slot { flex: 1; min-height: 0; }
+  .panel-widget, .panel-widget .widget-slot, .app-widget, .app-widget .widget-slot { height: 100%; }
+  .panel-widget .widget-frame, .app-widget .widget-frame { height: 100% !important; }
+
+  /* Sidebar app (global entrypoint): fullscreen in the main area */
+  #app-view { position: absolute; inset: 0; background: var(--main); display: none; flex-direction: column; z-index: 15; }
+  body.app-open #app-view { display: flex; }
+  #app-surface { flex: 1; min-height: 0; padding-bottom: 104px; }
+
+  /* Composer */
+  .composer-wrap { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 24px 22px; background: linear-gradient(to top, var(--main) 70%, transparent); z-index: 25; }
+  body.with-panel .composer-wrap { right: 440px; }
+  .composer { max-width: 768px; margin: 0 auto; background: var(--composer); border-radius: 28px; box-shadow: var(--shadow); padding: 12px 14px 12px 18px; display: flex; align-items: center; gap: 10px; color: var(--ink3); }
+  .composer .grow { flex: 1; }
+  .composer .round { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; }
+  .composer .send { background: var(--ink); color: var(--main); }
+  .disclaimer { text-align: center; font-size: 12px; color: var(--ink3); margin-top: 8px; }
+
+  /* Confirmation sheet (destructiveHint) */
+  .confirm-scrim { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: grid; place-items: center; z-index: 50; }
+  .confirm { width: 400px; background: var(--main); border-radius: 20px; padding: 20px; box-shadow: var(--shadow); }
+  .confirm-head { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink2); }
+  .confirm-title { font-size: 18px; font-weight: 600; margin: 14px 0 6px; }
+  .confirm-sub { font-size: 14px; color: var(--ink2); margin: 0 0 18px; }
+  .confirm-btns { display: flex; justify-content: flex-end; gap: 8px; }
+  .btn-ghost, .btn-solid { padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 500; }
+  .btn-ghost { border: 1px solid var(--line2); }
+  .btn-solid { background: var(--ink); color: var(--main); }
+
+  /* Preview controls: outside the ChatGPT chrome */
+  #preview-bar { position: fixed; right: 12px; bottom: 12px; z-index: 60; font: 500 11px ui-monospace, Menlo, monospace; background: #111; color: #ddd; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; max-width: 420px; opacity: 0.92; }
+  #preview-bar a { color: #9a9a9a; text-decoration: none; margin-right: 8px; }
+  #preview-bar a.on { color: #ff8a00; }
+  #events .ev { color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #events .ev b { color: #ff8a00; font-weight: 500; }
+  body.shot #preview-bar { display: none; }
+</style>
+</head>
+<body>
+  <nav id="sidebar">
+    <div class="sb-top">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+    </div>
+    <button class="sb-item" id="nav-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>New chat</button>
+    <button class="sb-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search chats</button>
+    <button class="sb-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>Library</button>
+    <div class="sb-label">Apps</div>
+    <button class="sb-item" id="nav-index"><img src="/icon.svg" alt="" class="app-icon">Index</button>
+    <div class="sb-label">Chats</div>
+    <div class="sb-chat on">Who should I meet this week</div>
+    <div class="sb-chat">Pre-seed deck outline</div>
+    <div class="sb-chat">Grid outage data sources</div>
+    <div class="sb-chat">Lisbon coworking options</div>
+    <div class="sb-foot"><div class="avatar">AM</div><span>Alex Morgan</span></div>
+  </nav>
+
+  <div id="main">
+    <header class="topbar">
+      <button class="model">ChatGPT <span>⌄</span></button>
+      <div class="top-actions">
+        <button class="pill-btn" id="open-panel" title="Open Index next to this chat"><img src="/icon.svg" alt="" class="app-icon">Index</button>
+        <button class="pill-btn">Share</button>
+      </div>
+    </header>
+    <div class="body">
+      <div id="scroll"><div id="thread"></div></div>
+      <aside id="panel">
+        <div class="panel-head"><img src="/icon.svg" alt="" class="app-icon"><span class="grow">Index</span><button class="widget-close" id="panel-close" aria-label="Close">✕</button></div>
+        <div class="panel-slot"></div>
+      </aside>
+    </div>
+    <div id="app-view">
+      <header class="topbar"><div style="display:flex;align-items:center;gap:10px;font-weight:500"><button class="widget-close" id="app-close" aria-label="Close">✕</button><img src="/icon.svg" alt="" class="app-icon">Index</div></header>
+      <div id="app-surface"></div>
+    </div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <span class="round">＋</span><span class="grow">Ask anything</span><span class="round">🎙</span><span class="round send">↑</span>
+      </div>
+      <div class="disclaimer">ChatGPT can make mistakes. Check important info.</div>
+    </div>
+  </div>
+
+  <div id="preview-bar">
+    <div>preview ·
+      <a data-scene="chat">inline</a><a data-scene="fullscreen">fullscreen</a><a data-scene="panel">side panel</a><a data-scene="sidebar">sidebar app</a><a data-scene="pip">pip</a>
+      · <a href="#" data-theme-set="light">light</a><a href="#" data-theme-set="dark">dark</a>
+    </div>
+    <div id="events"></div>
+  </div>
+  <script>if (new URLSearchParams(location.search).has('shot')) document.body.classList.add('shot');</script>
+  <script type="module" src="/host.js"></script>
+</body>
+</html>

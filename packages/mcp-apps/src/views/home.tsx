@@ -1,0 +1,119 @@
+import { useState } from 'preact/hooks';
+
+import { say, useHost } from '../bridge';
+import { PageCol, SecHead, Workspace, firstName } from '../ui';
+import { IntentList, IntentPage, type Intent } from './intents';
+import { DecisionNotes, FaceStrip, PersonCard, PersonPane, awaiting, useDecisions, type Opportunity } from './opportunities';
+import { ProfileCard, type Profile } from './profile';
+import { QuestionList, waitingQuestions } from './questions';
+
+/** The line after the greeting (web HomeDashboard); one per open. */
+const STATUS_LINES = [
+  'good things are taking shape.',
+  'the world is rearranging around your intentions.',
+  'an opportunity is taking shape.',
+  'your next coincidence is in the making.',
+  'possibilities are finding their way to you.',
+  'your intentions are finding their counterparts.',
+];
+const STATUS_LINE = STATUS_LINES[Math.floor(Math.random() * STATUS_LINES.length)];
+
+type Page = { name: 'home' } | { name: 'intents' } | { name: 'intent'; intent: Intent } | { name: 'profile' };
+
+/**
+ * Index home, opened from ChatGPT's sidebar (global entrypoint) or beside a
+ * conversation (thread entrypoint). Hermes' shape: a top nav (home with what
+ * waits on you, intents, profile on the right), a centred page column, and
+ * the person you pick in a pane on the right; on a narrow panel the pane
+ * takes the whole width and "◂ back" returns.
+ */
+export function HomeView({ data }: { data: Record<string, unknown> }) {
+  const { displayMode } = useHost();
+  const opportunities = (data.opportunities as Opportunity[] | undefined) ?? [];
+  const intents = (data.intents as Intent[] | undefined) ?? [];
+  const questions = waitingQuestions(data);
+  const profile = data.profile as Profile | undefined;
+  const missing = (data.missing as string[] | undefined) ?? [];
+  const [page, setPage] = useState<Page>({ name: 'home' });
+  const [person, setPerson] = useState<Opportunity | null>(null);
+  const [showTalking, setShowTalking] = useState(false);
+  const d = useDecisions();
+
+  const yours = opportunities.filter((o) => awaiting(o) && d.decided[o.id] !== 'rejected');
+  const talking = opportunities.filter((o) => o.status === 'negotiating');
+  const needsYou = questions.length + yours.filter((o) => !d.decided[o.id]).length;
+  const go = (next: Page) => { setPage(next); setPerson(null); };
+
+  const tab = (name: 'home' | 'intents', label: string, badge?: preact.ComponentChildren) => {
+    const on = page.name === name || (name === 'intents' && page.name === 'intent');
+    return (
+      <button type="button" class={`ix-topnav-tab${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go({ name })}>
+        {label}{badge}
+      </button>
+    );
+  };
+
+  const home = (
+    <PageCol
+      title={<>{profile?.name ? `hi ${firstName(profile.name).toLowerCase()}.` : 'hi.'} {STATUS_LINE}</>}
+      actions={<button type="button" class="ix-btn go" onClick={() => say('I want to start a new intent on Index. Help me put it into words.')}>+ new intent</button>}
+    >
+      <DecisionNotes d={d} />
+      {questions.length > 0 && (
+        <>
+          <SecHead>agents are asking you · {questions.length}</SecHead>
+          <QuestionList items={questions} empty={false} />
+        </>
+      )}
+      {yours.length > 0 && (
+        <>
+          <SecHead>agents agreed. your call · {yours.length}</SecHead>
+          {yours.map((o) => <PersonCard key={o.id} o={o} d={d} on={person?.id === o.id} onOpen={setPerson} />)}
+        </>
+      )}
+      {talking.length > 0 && (
+        <>
+          <SecHead right={<button type="button" class="ix-open" onClick={() => setShowTalking(!showTalking)}>{showTalking ? 'hide ▴' : 'show ▾'}</button>}>in progress</SecHead>
+          <FaceStrip people={talking.map((o) => o.peer)} onClick={() => setShowTalking(!showTalking)}
+            text={`your agent is talking with ${talking.length} ${talking.length === 1 ? 'person' : 'people'}`} />
+          {showTalking && talking.map((o) => <PersonCard key={o.id} o={o} d={d} on={person?.id === o.id} onOpen={setPerson} />)}
+        </>
+      )}
+      {!questions.length && !yours.length && !talking.length && (
+        <div class="ix-empty">nothing waiting on you. your agent keeps looking.</div>
+      )}
+    </PageCol>
+  );
+
+  const main = page.name === 'home' ? home
+    : page.name === 'intents' ? (
+      <PageCol title="intents" sub="what you're looking for. your agent works on each one.">
+        <IntentList items={intents} onOpen={(intent) => go({ name: 'intent', intent })} />
+      </PageCol>
+    )
+    : page.name === 'intent' ? (
+      <IntentPage intent={page.intent} d={d} picked={person?.id} onPick={setPerson} onBack={() => go({ name: 'intents' })} />
+    )
+    : (
+      <PageCol title="profile" sub="what other people's agents read before suggesting a meeting.">
+        {profile ? <ProfileCard profile={profile} missing={missing} /> : <div class="ix-empty">no profile yet.</div>}
+      </PageCol>
+    );
+
+  const waitingIntents = intents.filter((i) => i.status === 'active' && !i.archived).length;
+  return (
+    <div class={`ix-app${displayMode === 'inline' ? ' ix-inline' : ''}`}>
+      <header class="ix-topnav">
+        <nav class="ix-topnav-tabs">
+          {tab('home', 'home', needsYou > 0 && <span class="ix-badge">{needsYou}</span>)}
+          {tab('intents', 'intents', waitingIntents > 0 && <span class="ix-badge soft">{waitingIntents}</span>)}
+        </nav>
+        <button type="button" class={`ix-topnav-tab${page.name === 'profile' ? ' on' : ''}`} onClick={() => go({ name: 'profile' })}>
+          {profile?.name ? firstName(profile.name).toLowerCase() : 'profile'}
+          {missing.length > 0 && <span class="ix-dot" aria-label="profile has gaps" />}
+        </button>
+      </header>
+      <Workspace main={main} pane={person && <PersonPane o={person} d={d} onClose={() => setPerson(null)} />} />
+    </div>
+  );
+}

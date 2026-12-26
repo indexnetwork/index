@@ -16,6 +16,7 @@ import { RuntimeConflictError } from '../agent/runtime-errors';
 import { actionLink, appLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
+import { mcpAppsEnabled } from './apps/mcp.apps';
 import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
 import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
@@ -222,6 +223,11 @@ function withOnboarding(result: CallToolResult, tool: string): CallToolResult {
 }
 
 const conversationService = new ConversationService();
+
+/** A waiting question as tools return it: its id, prompt, and the options to tap. */
+function questionView({ id, question, options, ...rest }: Awaited<ReturnType<typeof conversationService.intentConversations>>[number]['questions'][number]) {
+  return { questionId: id, prompt: question, options: options ?? [], allowFreeText: true, ...rest };
+}
 
 /** Same failures the agent conversation HTTP routes return. */
 function agentConversationFailure(error: unknown): CallToolResult | null {
@@ -694,6 +700,33 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
     }),
   );
 
+  type PresentedOpportunity = Extract<Awaited<ReturnType<typeof opportunityService.presentOpportunitiesForViewer>>, { opportunities: unknown }>['opportunities'][number];
+  /** One opportunity as list_opportunities and open_index return it. */
+  const opportunityCard = (opportunity: PresentedOpportunity) => {
+    // With a chat already open, link to it: the /o/ link would say yes for the owner.
+    const chatUrl = opportunity.peerChat ? `${appLink('u', opportunity.peer.userId)}/chat` : null;
+    return {
+      id: opportunity.opportunityId,
+      url: chatUrl ?? appLink('o', opportunity.opportunityId),
+      ...(chatUrl ? {} : {
+        acceptUrl: actionLink(opportunity.opportunityId, principal.userId, 'accept'),
+        declineUrl: actionLink(opportunity.opportunityId, principal.userId, 'decline'),
+      }),
+      priorOpportunity: opportunity.priorOpportunity ?? null,
+      peerChat: opportunity.peerChat && chatUrl ? { ...opportunity.peerChat, url: chatUrl } : null,
+      status: opportunity.status,
+      viewerCommitted: opportunity.viewerCommitted === true,
+      negotiating: opportunity.status === 'negotiating',
+      createdAt: opportunity.createdAt,
+      updatedAt: opportunity.updatedAt,
+      peer: { ...opportunity.peer, url: appLink('u', opportunity.peer.userId) },
+      viewerRole: opportunity.viewerRole,
+      headline: opportunity.headline,
+      summary: opportunity.mainText,
+      cta: opportunity.cta,
+    };
+  };
+
   server.registerTool(
     'list_opportunities',
     {
@@ -721,30 +754,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         limit: limit + offset,
       });
       if ('error' in result) return mcpError('opportunities_unavailable', result.error);
-      const opportunities = result.opportunities.slice(offset, offset + limit).map((opportunity) => {
-        // With a chat already open, link to it: the /o/ link would say yes for the owner.
-        const chatUrl = opportunity.peerChat ? `${appLink('u', opportunity.peer.userId)}/chat` : null;
-        return {
-          id: opportunity.opportunityId,
-          url: chatUrl ?? appLink('o', opportunity.opportunityId),
-          ...(chatUrl ? {} : {
-            acceptUrl: actionLink(opportunity.opportunityId, principal.userId, 'accept'),
-            declineUrl: actionLink(opportunity.opportunityId, principal.userId, 'decline'),
-          }),
-          priorOpportunity: opportunity.priorOpportunity ?? null,
-          peerChat: opportunity.peerChat && chatUrl ? { ...opportunity.peerChat, url: chatUrl } : null,
-          status: opportunity.status,
-          viewerCommitted: opportunity.viewerCommitted === true,
-          negotiating: opportunity.status === 'negotiating',
-          createdAt: opportunity.createdAt,
-          updatedAt: opportunity.updatedAt,
-          peer: { ...opportunity.peer, url: appLink('u', opportunity.peer.userId) },
-          viewerRole: opportunity.viewerRole,
-          headline: opportunity.headline,
-          summary: opportunity.mainText,
-          cta: opportunity.cta,
-        };
-      });
+      const opportunities = result.opportunities.slice(offset, offset + limit).map(opportunityCard);
       const lines = opportunities.map((opportunity) =>
         `- ${opportunityLine(opportunity.peer.name, opportunity.peer.url, opportunity.headline, opportunity.status, opportunity.priorOpportunity, opportunity.viewerCommitted)}`);
       return mcpSuccess({
@@ -945,9 +955,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         const conversations = read.map((entry) => ({
           intentId: entry.intentId,
           conversation: readConversation(entry.messages.map(inboxMessage)),
-          questions: entry.questions.map(({ id, question, options, ...rest }) => ({
-            questionId: id, prompt: question, options: options ?? [], allowFreeText: true, ...rest,
-          })),
+          questions: entry.questions.map(questionView),
           url: opportunityFromScope(entry.intentId) ? appLink('o', opportunityFromScope(entry.intentId)!) : appLink('i', entry.intentId),
         }));
         const lines = conversations.map((entry, index) => `- ${mdLink(intents[index]!.label, entry.url)}`);
@@ -1066,4 +1074,42 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
 
   registerOpportunityAction('accept_opportunity');
   registerOpportunityAction('reject_opportunity');
+
+  if (mcpAppsEnabled()) {
+    server.registerTool(
+      'open_index',
+      {
+        description: 'Open the owner\'s Index home in one view: matches waiting on them, questions from their agent, their intents, and their profile. Use when the owner asks to open or see Index. Hosts that show apps open it from their sidebar or side panel.' + LINK_HINT,
+        inputSchema: emptyInputSchema,
+        annotations: hints('Open Index', true, false, false, true),
+      },
+      () => runTool('open_index', principal, async () => {
+        const [presented, listed, incoming, profile] = await Promise.all([
+          opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating'], limit: 20 }),
+          intentService.listIntents(principal.userId, { limit: 50 }),
+          negotiationService.list(principal.userId),
+          userService.findWithGraph(principal.userId),
+        ]);
+        const opportunities = 'error' in presented ? [] : presented.opportunities.map(opportunityCard);
+        const intents = listed.intents.map(conciseIntent);
+        const scopes = [
+          ...listed.intents.map((intent) => intent.id),
+          ...incoming.filter((row) => row.intentId === null).map((row) => negotiationScope(null, row.opportunityId)),
+        ];
+        const conversations = (await conversationService.intentConversations(principal.userId, scopes))
+          .filter((entry) => entry.questions.length > 0)
+          .map((entry) => ({ intentId: entry.intentId, questions: entry.questions.map(questionView) }));
+        const missing = profile ? missingProfileFields({ ...profile, socialCount: profile.socials.length }) : [];
+        const waiting = opportunities.filter((o) => o.status === 'pending' && !o.viewerCommitted && !o.peerChat).length;
+        const questionCount = conversations.reduce((sum, entry) => sum + entry.questions.length, 0);
+        return mcpSuccess({
+          opportunities,
+          intents,
+          conversations,
+          profile: profile ? safeProfile(profile) : null,
+          missing,
+        }, `Index home — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
+      }),
+    );
+  }
 }
