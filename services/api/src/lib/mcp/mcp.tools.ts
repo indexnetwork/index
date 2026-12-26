@@ -1079,7 +1079,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
     server.registerTool(
       'open_index',
       {
-        description: 'Open the owner\'s Index app beside the chat: matches waiting on them, questions from their agent, their intents, and their profile. Use when the owner asks to open or see Index, or to open one person or intent in it: pass opportunityId to open that match with its person pane, intentId to open that intent\'s page, or page for intents or profile. With no arguments it opens home. Hosts that show apps open it from their sidebar or side panel with no arguments.' + LINK_HINT,
+        description: 'Open the owner\'s Index app beside the chat: matches waiting on them, questions from their agent, their intents, and their profile. Use only when the owner asks to open the Index app itself, or to open one person or intent in it; to list or show their matches, use list_opportunities instead. Pass opportunityId to open that match with its person pane, intentId to open that intent\'s page, or page for intents or profile. With no arguments it opens home. Hosts that show apps open it from their sidebar or side panel with no arguments.' + LINK_HINT,
         inputSchema: z.object({
           opportunityId: z.string().trim().min(1).optional(),
           intentId: z.string().trim().min(1).optional(),

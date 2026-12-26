@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { callTool, openInIndex, openLink, say, tellModel } from '../bridge';
-import { Avatar, InlineHead, ago, firstName, useUndo, type Person } from '../ui';
+import { Avatar, InlineHead, SecHead, ago, firstName, useUndo, type Person } from '../ui';
 import { AgentLog, type Negotiation } from './negotiation';
 
 export type Opportunity = {
@@ -204,16 +204,34 @@ export function OpportunitiesView({ data }: { data: Record<string, unknown> }) {
   const single = (data.opportunity as Opportunity | undefined) ?? null;
   const items = (data.opportunities as Opportunity[] | undefined) ?? (single ? [single] : []);
   const d = useDecisions();
-  const waiting = items.filter((o) => awaiting(o) && !d.decided[o.id]).length;
-  const head = waiting === items.length ? `agents agreed. your call · ${waiting}` : `for you · ${items.length}`;
+  const [showTalking, setShowTalking] = useState(false);
+  const open = (o: Opportunity) => openInIndex({ opportunityId: o.id }, `open ${o.peer.name ?? 'this match'} in index`);
+  const card = (o: Opportunity) => <PersonCard key={o.id} o={o} d={d} onOpen={open} />;
+  // One match asked for by name: just its card.
+  if (single && items.length === 1) return <div class="ix-inline"><DecisionNotes d={d} />{card(single)}</div>;
+  // Web Home's sections: waiting on you, then the rest, with the agents' talks folded into one strip.
+  const yours = items.filter(awaiting);
+  const talking = items.filter((o) => o.status === 'negotiating');
+  const rest = items.filter((o) => !awaiting(o) && o.status !== 'negotiating');
+  const chats = rest.filter((o) => stateOf(o).tone === 'live');
+  const closed = rest.filter((o) => stateOf(o).tone !== 'live');
   return (
     <div class="ix-inline">
-      <InlineHead>{head}</InlineHead>
+      <InlineHead>waiting on you · {yours.filter((o) => !d.decided[o.id]).length}</InlineHead>
       <DecisionNotes d={d} />
-      {!items.length && <div class="ix-empty">nothing waiting right now. your agent keeps looking.</div>}
-      {items.map((o) => (
-        <PersonCard key={o.id} o={o} d={d} onOpen={(next) => openInIndex({ opportunityId: next.id }, `open ${next.peer.name ?? 'this match'} in index`)} />
-      ))}
+      {yours.length ? yours.map(card) : (
+        <div class="ix-empty">{talking.length ? 'nothing waiting on you yet. your agent is talking with people and brings them to you when they\'re ready.' : 'nothing waiting right now. your agent keeps looking.'}</div>
+      )}
+      {chats.length > 0 && <><SecHead>chats open · {chats.length}</SecHead>{chats.map(card)}</>}
+      {talking.length > 0 && (
+        <>
+          <SecHead right={<button type="button" class="ix-open" onClick={() => setShowTalking(!showTalking)}>{showTalking ? 'hide ▴' : 'show ▾'}</button>}>in progress · {talking.length}</SecHead>
+          <FaceStrip people={talking.map((o) => o.peer)} onClick={() => setShowTalking(!showTalking)}
+            text={`your agent is talking with ${talking.length} ${talking.length === 1 ? 'person' : 'people'}`} />
+          {showTalking && talking.map(card)}
+        </>
+      )}
+      {closed.length > 0 && <><SecHead>closed · {closed.length}</SecHead>{closed.map(card)}</>}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { say, useHost } from '../bridge';
 import { PageCol, SecHead, Workspace, firstName } from '../ui';
 import { IntentList, IntentPage, type Intent } from './intents';
-import { DecisionNotes, FaceStrip, PersonCard, PersonPane, awaiting, useDecisions, type Opportunity } from './opportunities';
+import { DecisionNotes, FaceStrip, PersonCard, PersonPane, awaiting, stateOf, useDecisions, type Opportunity } from './opportunities';
 import { ProfileCard, type Profile } from './profile';
 import { QuestionList, waitingQuestions } from './questions';
 
@@ -56,6 +56,7 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
 
   const yours = opportunities.filter((o) => awaiting(o) && d.decided[o.id] !== 'rejected');
   const talking = opportunities.filter((o) => o.status === 'negotiating');
+  const chats = opportunities.filter((o) => !awaiting(o) && o.status !== 'negotiating' && stateOf(o).tone === 'live');
   const needsYou = questions.length + yours.filter((o) => !d.decided[o.id]).length;
   const go = (next: Page) => { setPage(next); setPerson(null); };
 
@@ -86,6 +87,12 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
           {yours.map((o) => <PersonCard key={o.id} o={o} d={d} on={person?.id === o.id} onOpen={setPerson} />)}
         </>
       )}
+      {chats.length > 0 && (
+        <>
+          <SecHead>chats open · {chats.length}</SecHead>
+          {chats.map((o) => <PersonCard key={o.id} o={o} d={d} on={person?.id === o.id} onOpen={setPerson} />)}
+        </>
+      )}
       {talking.length > 0 && (
         <>
           <SecHead right={<button type="button" class="ix-open" onClick={() => setShowTalking(!showTalking)}>{showTalking ? 'hide ▴' : 'show ▾'}</button>}>in progress</SecHead>
@@ -94,7 +101,7 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
           {showTalking && talking.map((o) => <PersonCard key={o.id} o={o} d={d} on={person?.id === o.id} onOpen={setPerson} />)}
         </>
       )}
-      {!questions.length && !yours.length && !talking.length && (
+      {!questions.length && !yours.length && !chats.length && !talking.length && (
         <div class="ix-empty">nothing waiting on you. your agent keeps looking.</div>
       )}
     </PageCol>

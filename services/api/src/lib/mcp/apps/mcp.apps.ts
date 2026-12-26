@@ -60,16 +60,36 @@ function resourceDomains(): string[] {
 }
 
 /**
+ * What the model reads under a result the owner already sees as a card or in
+ * the app. Hidden from the owner (audience assistant), so the reply stays a
+ * line or two instead of a second copy of the card in text.
+ */
+function widgetNote(name: string): string {
+  return name === 'open_index'
+    ? 'The Index app is open beside the chat and shows all of this. Do not list or summarise it; reply in one short line.'
+    : 'The owner sees this result as an Index card above your reply. Do not list or repeat the people, items or counts in it; reply in one or two short lines, only about anything that needs them.';
+}
+
+type ToolResult = { isError?: boolean; content?: unknown[] };
+
+/**
  * Attach each widget to its tool as the tools are registered: wraps
  * `registerTool` so mcp.tools.ts stays unaware of the UI. Call before any
  * tool is registered.
  */
 export function attachWidgetsToTools(server: McpServer): void {
   const original = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: Record<string, unknown>, cb: unknown) => {
+  server.registerTool = ((name: string, config: Record<string, unknown>, cb: (...args: unknown[]) => Promise<ToolResult>) => {
     const meta = toolMeta(name);
-    const next = meta ? { ...config, _meta: { ...(config._meta as Record<string, unknown> | undefined), ...meta } } : config;
-    return (original as (n: string, c: unknown, h: unknown) => unknown)(name, next, cb);
+    if (!meta) return (original as (n: string, c: unknown, h: unknown) => unknown)(name, config, cb);
+    const next = { ...config, _meta: { ...(config._meta as Record<string, unknown> | undefined), ...meta } };
+    const withNote = async (...args: unknown[]) => {
+      const result = await cb(...args);
+      if (result.isError) return result;
+      const note = { type: 'text', text: widgetNote(name), annotations: { audience: ['assistant'] } };
+      return { ...result, content: [...(result.content ?? []), note] };
+    };
+    return (original as (n: string, c: unknown, h: unknown) => unknown)(name, next, withNote);
   }) as McpServer['registerTool'];
 }
 
