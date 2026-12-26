@@ -1090,7 +1090,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       },
       (args) => runTool('open_index', principal, async () => {
         // A desktop index.network link arrives whole: read the place from its path.
-        const linked = /^\/(o|i|intents|profile)(?:\/([^/?#]+))?/.exec(args.url ? new URL(args.url).pathname : '');
+        const linked = /^\/(o|i|u|intents|profile)(?:\/([^/?#]+))?/.exec(args.url ? new URL(args.url).pathname : '');
         const input = {
           ...args,
           ...(linked?.[1] === 'o' && linked[2] && { opportunityId: linked[2] }),
@@ -1117,7 +1117,11 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         // Where the app opens: one match's person pane, one intent's page, or a page.
         let open: { page: string; opportunityId?: string; intentId?: string } = { page: input.page ?? 'home' };
         let focus: Record<string, unknown> | null = null;
-        if (input.opportunityId) {
+        // A person link (/u/<id>, what chat names point at) opens their match.
+        const personMatch = linked?.[1] === 'u' && linked[2] ? opportunities.find((o) => o.peer.userId === linked[2]) : undefined;
+        if (personMatch) {
+          open = { page: 'home', opportunityId: personMatch.id };
+        } else if (input.opportunityId) {
           const resolved = await resolveOpportunity(input.opportunityId, principal);
           if ('error' in resolved) return resolved.error;
           open = { page: 'home', opportunityId: resolved.id };

@@ -43,7 +43,8 @@ export const TOOL_WIDGETS: Readonly<Record<string, WidgetView>> = Object.fromEnt
  */
 const ENTRYPOINTS = [
   { type: 'global' },
-  { type: 'deepLink', patterns: [`${WEB_APP_URL}/o/*`, `${WEB_APP_URL}/i/*`] },
+  { type: 'thread' },
+  { type: 'deepLink', patterns: [`${WEB_APP_URL}/o/*`, `${WEB_APP_URL}/i/*`, `${WEB_APP_URL}/u/*`] },
 ];
 
 function toolMeta(name: string): Record<string, unknown> | null {

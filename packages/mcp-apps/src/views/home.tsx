@@ -44,7 +44,8 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
       : open?.page === 'profile' ? { name: 'profile' }
       : { name: 'home' };
     const wanted = open?.opportunityId;
-    const person = wanted ? opportunities.find((o) => o.id === wanted || o.id.startsWith(wanted)) ?? (focus?.id === wanted ? focus : null) : null;
+    const person = open?.personId ? opportunities.find((o) => o.peer.userId === open.personId) ?? null
+      : wanted ? opportunities.find((o) => o.id === wanted || o.id.startsWith(wanted)) ?? (focus?.id === wanted ? focus : null) : null;
     return { page, person };
   };
   const [page, setPage] = useState<Page>(() => target().page);

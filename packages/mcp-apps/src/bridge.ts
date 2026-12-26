@@ -112,13 +112,14 @@ export const say = (text: string) => app.sendMessage({ role: 'user', content: [{
 export const openLink = (url: string) => app.openLink({ url }).catch(() => undefined);
 
 /** One place in Index, as an Index web path names it: /, /intents, /profile, /i/<id>, /o/<id>. */
-export type IndexTarget = { page: 'home' | 'intents' | 'profile' | 'intent'; opportunityId?: string; intentId?: string };
+export type IndexTarget = { page: 'home' | 'intents' | 'profile' | 'intent'; opportunityId?: string; intentId?: string; personId?: string };
 
 export function targetOf(path: string | null | undefined): IndexTarget | null {
   if (!path) return null;
   const [, kind, id] = /^\/([a-z]+)\/?([^/?#]*)/.exec(path) ?? [];
   if (kind === 'o' && id) return { page: 'home', opportunityId: id };
   if (kind === 'i' && id) return { page: 'intent', intentId: id };
+  if (kind === 'u' && id) return { page: 'home', personId: id };
   if (kind === 'intents') return { page: 'intents' };
   if (kind === 'profile') return { page: 'profile' };
   return { page: 'home' };
