@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { callTool, openApp, tellModel } from '../bridge';
-import { InlineHead, PageCol, SecHead } from '../ui';
+import { callTool, tellModel } from '../bridge';
+import { PageCol, SecHead } from '../ui';
 import { DecisionNotes, FaceStrip, PersonCard, awaiting, type Decisions, type Opportunity } from './opportunities';
 
 export type Intent = {
@@ -82,13 +82,3 @@ export function IntentPage({ intent, onBack, onPick, picked, d }: {
   );
 }
 
-/** list_intents and get_intent: rows in the chat; a tap opens that intent's page in the Index app. */
-export function IntentsView({ data }: { data: Record<string, unknown> }) {
-  const items = (data.intents as Intent[] | undefined) ?? (data.intent ? [data.intent as Intent] : []);
-  return (
-    <div class="ix-inline">
-      <InlineHead href="/intents">intents · {items.length}</InlineHead>
-      <IntentList items={items} onOpen={(i) => openApp(`/i/${i.id}`)} />
-    </div>
-  );
-}

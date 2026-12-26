@@ -22,33 +22,24 @@ const WEB_APP_URL = (process.env.WEB_APP_URL || 'https://index.network').replace
 
 export const widgetUri = (view: WidgetView) => `ui://index/${view}.html`;
 
-/** Which widget renders each tool's result. Tools not listed stay text-only. */
-export const TOOL_WIDGETS: Readonly<Record<string, WidgetView>> = {
-  list_opportunities: 'opportunities',
-  get_opportunity: 'opportunities',
-  accept_opportunity: 'opportunities',
-  reject_opportunity: 'opportunities',
-  list_negotiations: 'negotiation',
-  get_negotiation: 'negotiation',
-  get_intent_conversation: 'questions',
-  list_intents: 'intents',
-  get_intent: 'intents',
-  get_my_profile: 'profile',
-  update_my_profile: 'profile',
-  open_index: 'home',
-};
+/**
+ * Which tools show the Index app. Every one shows the same app in ChatGPT's
+ * right panel, opened on the place its result is about (a match, an intent,
+ * the profile, or home). Tools not listed stay text-only.
+ */
+export const TOOL_WIDGETS: Readonly<Record<string, WidgetView>> = Object.fromEntries([
+  'list_opportunities', 'get_opportunity', 'accept_opportunity', 'reject_opportunity',
+  'list_negotiations', 'get_negotiation', 'get_intent_conversation',
+  'list_intents', 'get_intent', 'get_my_profile', 'update_my_profile', 'open_index',
+].map((tool) => [tool, 'home' as WidgetView]));
 
 /**
- * `open_index` is the Index app in ChatGPT's sidebar, and nowhere else: no
- * side panel beside a conversation. It stays visible to the model (ChatGPT
- * won't render a widget for a tool marked visibility app); its description
- * keeps the model off it. Two ways in:
- * - global: the sidebar entry; the host calls it with `{}`. Cards deep-link
- *   into it (chatgpt.com/plugins/<id>/app/open_index?path=/o/<id>).
- * - deepLink: on ChatGPT desktop an index.network match or intent link opens
- *   in the app; the host passes `{ url }`.
- * The standard field is `_meta.ui.entrypoints`; ChatGPT reads
- * `_meta["openai/ui"].entrypoints`.
+ * `open_index` is also the Index app in ChatGPT's left sidebar (global: the
+ * host calls it with `{}`, and chatgpt.com/plugins/<id>/app/open_index?path=
+ * links open it on a place). On desktop, index.network match and intent links
+ * open in it too (deepLink: the host passes `{ url }`). No side panel
+ * entrypoint: tool results already open in the right panel. The standard
+ * field is `_meta.ui.entrypoints`; ChatGPT reads `_meta["openai/ui"].entrypoints`.
  */
 const ENTRYPOINTS = [
   { type: 'global' },
@@ -63,16 +54,6 @@ function toolMeta(name: string): Record<string, unknown> | null {
   return { ui: { resourceUri }, 'openai/ui': { entrypoints: ENTRYPOINTS } };
 }
 
-/**
- * The page a host gets: the bundle plus where Index web lives (data-web) and,
- * once set, the published ChatGPT plugin id cards deep-link through
- * (data-plugin, MCP_APPS_PLUGIN_ID). Without it, cards open Index web.
- */
-function pageFor(view: WidgetView): string {
-  const plugin = (process.env.MCP_APPS_PLUGIN_ID ?? '').trim().replace(/[^\w.@-]/g, '');
-  return widgetHtml(view).replace('<body ', `<body data-web="${WEB_APP_URL}"${plugin ? ` data-plugin="${plugin}"` : ''} `);
-}
-
 /** Avatars are the only outside resources a widget loads; everything else is inline. */
 function resourceDomains(): string[] {
   const extra = (process.env.MCP_APPS_RESOURCE_DOMAINS ?? '').split(',').map((d) => d.trim()).filter(Boolean);
@@ -84,11 +65,7 @@ function resourceDomains(): string[] {
  * the app. Hidden from the owner (audience assistant), so the reply stays a
  * line or two instead of a second copy of the card in text.
  */
-function widgetNote(name: string): string {
-  return name === 'open_index'
-    ? 'The Index app is open beside the chat and shows all of this. Do not list or summarise it; reply in one short line.'
-    : 'The owner sees this result as an Index card above your reply. Do not list or repeat the people, items or counts in it; reply in one or two short lines, only about anything that needs them.';
-}
+const WIDGET_NOTE = 'The owner sees this result in the Index app open beside the chat. Do not list or repeat the people, items or counts in it; reply in one or two short lines, only about anything that needs them.';
 
 type ToolResult = { isError?: boolean; content?: unknown[] };
 
@@ -106,21 +83,15 @@ export function attachWidgetsToTools(server: McpServer): void {
     const withNote = async (...args: unknown[]) => {
       const result = await cb(...args);
       if (result.isError) return result;
-      const note = { type: 'text', text: widgetNote(name), annotations: { audience: ['assistant'] } };
+      const note = { type: 'text', text: WIDGET_NOTE, annotations: { audience: ['assistant'] } };
       return { ...result, content: [...(result.content ?? []), note] };
     };
     return (original as (n: string, c: unknown, h: unknown) => unknown)(name, next, withNote);
   }) as McpServer['registerTool'];
 }
 
-/**
- * The Index app (home) is fullscreen, in the sidebar; every other widget is a
- * card in the chat and never moves.
- */
-function displayModes(view: WidgetView) {
-  const mode = view === 'home' ? 'fullscreen' : 'inline';
-  return { availableDisplayModes: [mode], preferredDisplayMode: mode };
-}
+/** The Index app only opens fullscreen: in ChatGPT's right panel beside the chat, or its left sidebar. */
+const DISPLAY_MODES = { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' };
 
 /** List one ui:// resource per widget view. */
 export function registerWidgetResources(server: McpServer): void {
@@ -131,12 +102,12 @@ export function registerWidgetResources(server: McpServer): void {
   };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
-    const _meta = { ui, 'openai/ui': displayModes(view) };
+    const _meta = { ui, 'openai/ui': DISPLAY_MODES };
     server.registerResource(
       `index-${view}`,
       uri,
       { title: `Index ${view}`, mimeType: MCP_APP_MIME_TYPE, _meta },
-      async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: pageFor(view), _meta }] }),
+      async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta }] }),
     );
   }
 }

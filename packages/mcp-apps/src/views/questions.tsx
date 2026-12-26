@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { callTool, tellModel } from '../bridge';
-import { Avatar, InlineHead, firstName, useUndo } from '../ui';
+import { Avatar, firstName, useUndo } from '../ui';
 
 /** What "skip" sends the agent in place of an answer (the web app's SKIP_ANSWER). */
 const SKIP_ANSWER = 'skip this one. use your best judgement.';
@@ -91,12 +91,3 @@ export function QuestionList({ items, empty = true }: { items: Waiting[]; empty?
   );
 }
 
-export function QuestionsView({ data }: { data: Record<string, unknown> }) {
-  const items = waitingQuestions(data);
-  return (
-    <div class="ix-inline">
-      <InlineHead>agents are asking you · {items.length}</InlineHead>
-      <QuestionList items={items} />
-    </div>
-  );
-}

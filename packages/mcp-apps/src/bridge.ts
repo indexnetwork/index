@@ -111,15 +111,6 @@ export const say = (text: string) => app.sendMessage({ role: 'user', content: [{
 
 export const openLink = (url: string) => app.openLink({ url }).catch(() => undefined);
 
-/**
- * Index web, for anything bigger than a card: the server stamps its address
- * on the page (data-web). Paths open there; full URLs open as they are.
- */
-export const openWeb = (to: string) => {
-  const base = (document.body.dataset.web ?? 'https://index.network').replace(/\/+$/, '');
-  return openLink(/^https?:/.test(to) ? to : `${base}${to}`);
-};
-
 /** One place in Index, as an Index web path names it: /, /intents, /profile, /i/<id>, /o/<id>. */
 export type IndexTarget = { page: 'home' | 'intents' | 'profile' | 'intent'; opportunityId?: string; intentId?: string };
 
@@ -132,14 +123,3 @@ export function targetOf(path: string | null | undefined): IndexTarget | null {
   if (kind === 'profile') return { page: 'profile' };
   return { page: 'home' };
 }
-
-/**
- * Open a place in the Index sidebar app: a ChatGPT deep link when the server
- * stamped the plugin id (data-plugin), else that place on Index web (webUrl,
- * or the same path), which ChatGPT desktop also opens in the app.
- */
-export const openApp = (path: string, webUrl?: string) => {
-  const plugin = document.body.dataset.plugin;
-  if (!plugin) return openWeb(webUrl ?? path);
-  return openLink(`https://chatgpt.com/plugins/${encodeURIComponent(plugin)}/app/open_index?path=${encodeURIComponent(path)}`);
-};

@@ -1,8 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { openApp } from './bridge';
-
 export type Person = { userId?: string; id?: string; name?: string | null; avatar?: string | null };
 
 export const firstName = (name?: string | null) => (name || 'them').split(' ')[0]!;
@@ -20,15 +18,6 @@ export function Avatar({ person, size }: { person: Person; size?: 'lg' | 'xl' })
 /** A section head, like the web's ListHead: "agents agreed. your call · 2", with a fold or "open ⤢" on the right. */
 export function SecHead({ children, right }: { children: ComponentChildren; right?: ComponentChildren }) {
   return <div class="ix-sec"><span>{children}</span>{right}</div>;
-}
-
-/** The inline card's head: the section, and "open in index ›" to see it in the Index app beside the chat. */
-export function InlineHead({ children, href = '/' }: { children: ComponentChildren; href?: string }) {
-  return (
-    <SecHead right={<button type="button" class="ix-open" onClick={() => openApp(href)}>open in index ›</button>}>
-      {children}
-    </SecHead>
-  );
 }
 
 /** A page on its own (web PageView): a centred column, its title, an optional back link and line under it. */

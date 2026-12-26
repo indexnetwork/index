@@ -1,5 +1,5 @@
 import { openLink } from '../bridge';
-import { Avatar, InlineHead } from '../ui';
+import { Avatar } from '../ui';
 
 export type Profile = {
   id: string;
@@ -48,13 +48,3 @@ export function ProfileCard({ profile, missing = [] }: { profile: Profile; missi
   );
 }
 
-/** get_my_profile and update_my_profile. */
-export function ProfileView({ data }: { data: Record<string, unknown> }) {
-  const profile = data.profile as Profile | undefined;
-  return (
-    <div class="ix-inline">
-      <InlineHead href="/profile">profile</InlineHead>
-      {profile ? <ProfileCard profile={profile} missing={(data.missing as string[] | undefined) ?? []} /> : <div class="ix-empty">no profile yet.</div>}
-    </div>
-  );
-}

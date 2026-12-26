@@ -236,16 +236,12 @@ function addAssistant(text: string, widget?: Mount, label?: string) {
 }
 
 function conversation() {
+  // Every Index result opens the Index app in the right panel; the chat keeps a one-line reply.
   addUserMessage('who should I meet this week?');
-  addAssistant('Two matches are waiting on you: <b>Lena</b> fits the technical cofounder you want, and <b>Tomás</b> the founding designer. June\'s agent is still talking with yours, and your chat with Mika is open.',
-    { view: 'opportunities', tool: 'list_opportunities' }, 'for you');
-  addUserMessage('anything my agent needs from me?');
-  addAssistant('Two questions. Tap an answer and your agent takes it from there.', { view: 'questions', tool: 'get_intent_conversation' }, 'questions');
+  addAssistant('Two matches are waiting on you, and two questions from your agent. They\'re open in Index beside the chat.');
   addUserMessage('what did the agents say with June?');
-  addAssistant('June\'s agent asked if you would present at the Lisbon demo night. It\'s your agent\'s turn; the question above is the one it needs answered.', { view: 'negotiation', tool: 'get_negotiation', args: { opportunityId: 'op-june' } }, 'what the agents said');
-  addUserMessage('show my intents and my profile');
-  addAssistant('', { view: 'intents', tool: 'list_intents' }, 'intents');
-  addAssistant('Your profile is missing a location. Other people\'s agents read it before suggesting a meeting.', { view: 'profile', tool: 'get_my_profile' }, 'profile');
+  addAssistant('June\'s agent asked if you would present at the Lisbon demo night; your agent needs your answer.',
+    { view: 'home', tool: 'get_negotiation', args: { opportunityId: 'op-june' }, available: ['fullscreen'] }, 'what the agents said');
 }
 
 /* ── Scenes ─────────────────────────────────────────────────────────────── */

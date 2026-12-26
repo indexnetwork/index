@@ -1079,7 +1079,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
     server.registerTool(
       'open_index',
       {
-        description: 'Open the owner\'s Index app in the ChatGPT sidebar: matches waiting on them, questions from their agent, their intents, and their profile. The owner opens it from the sidebar or a link: never call it yourself; to show matches, questions, intents or the profile in the chat, use list_opportunities, get_intent_conversation, list_intents or get_my_profile. url (an Index link) or opportunityId, intentId, or page pick where it opens; with nothing it opens home.' + LINK_HINT,
+        description: 'Open the owner\'s Index app beside the chat: matches waiting on them, questions from their agent, their intents, and their profile. Use when the owner asks to open Index. url (an Index link) or opportunityId, intentId, or page pick where it opens; with nothing it opens home. ChatGPT\'s sidebar opens it with no arguments.' + LINK_HINT,
         inputSchema: z.object({
           url: z.string().trim().url().optional(),
           opportunityId: z.string().trim().min(1).optional(),
