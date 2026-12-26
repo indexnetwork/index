@@ -1,6 +1,6 @@
 import { readConversation } from '@indexnetwork/agent';
 import { negotiationScope, opportunityFromScope, type ConversationMessage } from '@indexnetwork/client';
-import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { inputResponse, McpServer, type CallToolResult, type InputRequiredResult, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod-v4';
 
 import { AGENT_DM_ID, AgentConversationError, ConversationService } from '../../services/conversation.service';
@@ -17,6 +17,7 @@ import { actionLink, appLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
 import { mcpAppsEnabled } from './apps/mcp.apps';
+import { ANSWER_KEY, formsSupported, intentMention, joinPicked, matchMention, MENTION_SEARCH_TOOL, pickedOptions, questionForm, registerMentionsCapability } from './mcp.extensions';
 import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
 import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
@@ -1210,6 +1211,96 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           focus,
         }, `Index opened${open.opportunityId ? ' on that match' : open.intentId ? ' on that intent' : ''} — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
       }),
+    );
+    registerMentionsCapability(server);
+    server.registerTool(
+      MENTION_SEARCH_TOOL,
+      {
+        description: 'Fills the @ picker in the ChatGPT composer with the owner\'s matches and intents. The host calls it as the owner types; you don\'t need to. A mentioned match carries its opportunityId and the person\'s userId, and a mentioned intent carries its id and text: act on those ids with the other Index tools.',
+        inputSchema: z.object({ query: z.string().max(200).optional() }).strict(),
+        annotations: hints('Search mentions', true, false, false, true),
+      },
+      ({ query }) => runTool(MENTION_SEARCH_TOOL, principal, async () => {
+        const needle = (query ?? '').trim().toLowerCase();
+        const hit = (...texts: (string | null | undefined)[]) => !needle || texts.some((text) => text?.toLowerCase().includes(needle));
+        const [presented, listed] = await Promise.all([
+          opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating', 'accepted'], limit: 50 }),
+          intentService.listIntents(principal.userId, { limit: 100 }),
+        ]);
+        const matches = ('error' in presented ? [] : presented.opportunities)
+          .filter((o) => o.peer.userId && hit(o.peer.name))
+          .map((o) => matchMention({
+            opportunityId: o.opportunityId,
+            url: appLink('o', o.opportunityId),
+            state: opportunityState(o.status, o.viewerCommitted),
+            peer: o.peer,
+          }));
+        const intents = listed.intents
+          .filter((intent) => intent.archivedAt === null && hit(intent.summary, intent.payload))
+          .map((intent) => intentMention({
+            id: intent.id,
+            url: appLink('i', intent.id),
+            label: intentLabel(intent.summary ?? intent.payload),
+            text: intent.payload,
+          }));
+        const items = [...matches, ...intents].slice(0, 25);
+        return { content: [], structuredContent: { items } };
+      }),
+    );
+
+    const showQuestion = async (intentId: string, questionId: string, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
+      const resolved = await resolveConversationScope(intentId, principal);
+      if ('error' in resolved) return resolved.error;
+      const [entry] = await conversationService.intentConversations(principal.userId, [resolved.id]);
+      const question = entry?.questions.find((waiting) => waiting.id === questionId);
+      if (!question) return mcpError('question_not_waiting', 'That question is no longer waiting for an answer.');
+      const options = (question.options ?? []).slice(0, 4);
+      const multiple = Boolean(question.multiple) && options.length > 1;
+      const view = { intentId: resolved.id, questionId, prompt: question.question, options, multiple };
+      const response = inputResponse(ctx.mcpReq.inputResponses, ANSWER_KEY);
+      // The form goes out only when this host can show it; anything else asks in text.
+      if (response.kind === 'missing') {
+        if (options.length >= 2 && formsSupported(ctx)) return questionForm(question.question, options, multiple);
+        return runTool('show_question', principal, async () => mcpSuccess({ question: view, form: false },
+          `This host can't show a form. Ask the owner "${question.question}" with these options${multiple ? ' (they may pick several)' : ''}: ${options.join(' / ')}. Save their pick with principal_send_message and questionId ${questionId}.`));
+      }
+      return runTool('show_question', principal, async () => {
+        if (response.kind !== 'elicit' || response.action !== 'accept') {
+          return mcpSuccess({ question: view, answered: false }, 'The owner closed the form. The question stays waiting; don\'t ask it again now.');
+        }
+        const picked = pickedOptions(response.content, options);
+        if (!picked.length || (!multiple && picked.length > 1)) return mcpError('invalid_answer', 'The form came back without one of the options.');
+        const conversation = await conversationService.resolveId(AGENT_DM_ID, principal.userId);
+        if ('error' in conversation) return mcpError('agent_conversation_not_found', conversation.error);
+        const text = joinPicked(picked);
+        try {
+          const persisted = await conversationService.answerQuestions({
+            userId: principal.userId, intentId: resolved.id, conversationId: conversation.id, answers: [{ text, questionId }],
+          });
+          const { url, link } = await linkedIntent(resolved.id, principal.userId);
+          return mcpSuccess({ question: view, answered: persisted.length > 0, answer: text, url }, `Saved "${text}" for ${link}.`);
+        } catch (error) {
+          const mapped = agentConversationFailure(error);
+          if (mapped) return mapped;
+          throw error;
+        }
+      });
+    };
+
+    server.registerTool(
+      'show_question',
+      {
+        description: 'Ask the owner one of their agent\'s waiting questions as a tap form in this chat, and save what they pick the same way answering in the Index app does. Pass intentId and questionId from get_intent_conversation or open_index. Use it for every waiting question that has options, one at a time, instead of writing the question out. When the host can\'t show forms, the result says so and lists the options: then ask in text with exactly those options and save the owner\'s pick with principal_send_message and the questionId.' + LINK_HINT,
+        inputSchema: z.object({ intentId: z.string().trim().min(1), questionId: z.string().uuid() }).strict(),
+        annotations: hints('Show question', false, false, false, false),
+      },
+      async ({ intentId, questionId }, ctx) => {
+        try {
+          return await showQuestion(intentId, questionId, ctx);
+        } catch (error) {
+          return captureMcpToolFailure(error, 'show_question', principal);
+        }
+      },
     );
   }
 }
