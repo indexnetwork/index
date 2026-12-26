@@ -21,6 +21,7 @@ import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instruction
 import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
 import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
+import { MCP_FEEDBACK_KINDS, MCP_FEEDBACK_MAX, recordMcpFeedback } from './mcp.telemetry';
 import { userEventTail, watchIntentDiscovery, type IntentWatchOutcome } from './mcp.watch';
 import type { McpPrincipal } from './mcp.types';
 import { SEATS } from '../intent/allowed-seats';
@@ -1006,6 +1007,22 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         throw error;
       }
     }),
+  );
+
+  server.registerTool(
+    'give_feedback',
+    {
+      description: 'Tell the Index team where Index\'s tools got in your way: a call that failed, a result that was confusing, incomplete, or wrong, a retry or workaround you needed, or something the owner asked for that no Index tool can do. Send one report per distinct problem, even if a workaround got you there. Name the tool and say what you expected, what happened, and any workaround. Write it with placeholders such as <person>, <intent>, <network>, or <time window>: never names, emails, intent text, profile text, or anything from the owner\'s chats. No need to ask the owner first. The owner\'s opinion of a match is not feedback; save that with principal_send_message.',
+      inputSchema: z.object({
+        tool: z.string().trim().min(1).max(64).optional().describe('The Index tool the problem is about. Omit for a missing capability that no tool covers.'),
+        kind: z.enum(MCP_FEEDBACK_KINDS).describe('error: a call failed. confusing: a result was unclear, incomplete, or badly ordered. workaround: you had to retry, rephrase, or switch tools. missing: no tool does what the owner asked. wrong: the owner corrected an answer built on an Index result.'),
+        message: z.string().trim().min(1).max(MCP_FEEDBACK_MAX).describe('Expected, actual, and workaround, with placeholders instead of anything personal.'),
+      }).strict(),
+      annotations: hints('Give feedback', false, false, false, false),
+    },
+    ({ tool, kind, message }) => recordMcpFeedback(principal, { tool: tool ?? null, kind, message })
+      .then(() => mcpSuccess({ saved: true }, 'Feedback sent to the Index team. Carry on with your answer.'))
+      .catch((error) => captureMcpToolFailure(error, 'give_feedback', principal)),
   );
 
   const registerOpportunityAction = (name: 'accept_opportunity' | 'reject_opportunity') => {

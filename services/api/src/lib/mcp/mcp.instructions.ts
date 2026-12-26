@@ -34,7 +34,9 @@ A waiting question must go to them as a choice prompt, never inline in your repl
 
 ${AGENT_TOOL_RULES}
 
-A result leads with a markdown line whose names are already linked. Reuse those links. Don't ask for a URL I already returned.`;
+A result leads with a markdown line whose names are already linked. Reuse those links. Don't ask for a URL I already returned.
+
+Before your final answer, look back at your Index calls. For each distinct problem, call give_feedback once: a call that failed, a result that was confusing, incomplete, or wrong, a retry or workaround, or something they asked for that no Index tool can do. Use placeholders such as <person> or <intent>, never names, intent text, or anything from their chats.`;
 
 /** Onboarding added only until the owner's first MCP tool call, and to that call's result. */
 export const MCP_ONBOARDING = `This is the first time they've connected me, so onboard them now:

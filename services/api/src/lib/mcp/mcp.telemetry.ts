@@ -207,3 +207,25 @@ export async function logMcpOAuthFailure(url: URL, res: Response): Promise<void>
     // Telemetry must never break auth responses.
   }
 }
+
+export const MCP_FEEDBACK_KINDS = ['error', 'confusing', 'workaround', 'missing', 'wrong'] as const;
+export type McpFeedbackKind = typeof MCP_FEEDBACK_KINDS[number];
+export const MCP_FEEDBACK_MAX = 1000;
+
+/** Save one give_feedback report. Unlike call telemetry, this awaits so the agent hears if it failed. */
+export async function recordMcpFeedback(
+  principal: McpPrincipal,
+  report: { tool: string | null; kind: McpFeedbackKind; message: string },
+): Promise<void> {
+  const { authKind, credentialId } = principalMeta(principal);
+  logger.info('MCP feedback', { userId: principal.userId, authKind, credentialId, tool: report.tool, kind: report.kind });
+  const { default: db } = await import('../drizzle/drizzle');
+  await db.insert(schema.mcpFeedback).values({
+    userId: principal.userId,
+    authKind,
+    credentialId,
+    tool: report.tool,
+    kind: report.kind,
+    message: report.message,
+  });
+}
