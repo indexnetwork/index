@@ -1092,6 +1092,53 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   registerOpportunityAction('accept_opportunity');
   registerOpportunityAction('reject_opportunity');
 
+  // The owner's chats with people, the way web's chat page reads and sends them.
+  const chatMessage = (m: { id: string; senderId: string; role: string; parts: unknown; createdAt: Date | string }) => ({
+    id: m.id,
+    mine: m.senderId === principal.userId,
+    text: (Array.isArray(m.parts) ? m.parts : []).map((part) => (part as { text?: unknown })?.text).filter((t): t is string => typeof t === 'string').join('\n'),
+    at: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt,
+  });
+  /** The owner's chat with a person, opened the way web's chat page opens it. Null for their own agent or themselves. */
+  const personChat = async (peerUserId: string): Promise<string | null> => {
+    if (peerUserId === principal.userId) return null;
+    const conversation = await conversationService.getOrCreateDm(principal.userId, peerUserId);
+    if (await conversationService.isAgentDm(conversation.id)) return null;
+    return conversation.id;
+  };
+  const noChat = () => mcpError('not_found', 'That chat was not found.');
+
+  server.registerTool(
+    'get_chat',
+    {
+      description: 'Read the owner\'s chat with a person on Index (opened after a match or an introduction): the latest 100 messages, oldest first; mine marks the owner\'s own. Use when someone wrote to them (the message.new event) or they ask what someone said. These are the owner\'s private messages: never forward them to anyone else.' + LINK_HINT,
+      inputSchema: z.object({ peerUserId: z.string().trim().uuid() }).strict(),
+      annotations: hints('Get chat', true, false, false, true),
+    },
+    ({ peerUserId }) => runTool('get_chat', principal, async () => {
+      const chat = await personChat(peerUserId);
+      if (!chat) return noChat();
+      const messages = await conversationService.getMessages(chat, { limit: 100, userId: principal.userId });
+      await conversationService.markConversationRead(principal.userId, chat).catch(() => undefined);
+      return mcpSuccess({ messages: messages.map(chatMessage) }, `${messages.length} messages in ${mdLink('the chat', `${appLink('u', peerUserId)}/chat`)}`);
+    }),
+  );
+
+  server.registerTool(
+    'send_chat_message',
+    {
+      description: 'Send a message as the owner in their chat with a person on Index. The other person sees it as written by the owner and may get it by email. Send what the owner tells you to say; never make plans, promises, or commitments they did not state.',
+      inputSchema: z.object({ peerUserId: z.string().trim().uuid(), text: z.string().trim().min(1).max(4000) }).strict(),
+      annotations: hints('Send chat message', false, false, true, false),
+    },
+    ({ peerUserId, text }) => runTool('send_chat_message', principal, async () => {
+      const chat = await personChat(peerUserId);
+      if (!chat) return noChat();
+      const sent = await conversationService.sendMessage(chat, principal.userId, 'user', [{ text }]);
+      return mcpSuccess({ message: chatMessage(sent) }, 'Sent');
+    }),
+  );
+
   if (mcpAppsEnabled()) {
     server.registerTool(
       'open_index',
@@ -1162,57 +1209,6 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           open,
           focus,
         }, `Index opened${open.opportunityId ? ' on that match' : open.intentId ? ' on that intent' : ''} — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
-      }),
-    );
-
-    // The person chat, as web's chat page has it. Only the Index app calls
-    // these (visibility app): the model never reads or writes someone's DMs.
-    const appOnly = { ui: { visibility: ['app'] } };
-    const chatMessage = (m: { id: string; senderId: string; role: string; parts: unknown; createdAt: Date | string }) => ({
-      id: m.id,
-      mine: m.senderId === principal.userId,
-      text: (Array.isArray(m.parts) ? m.parts : []).map((part) => (part as { text?: unknown })?.text).filter((t): t is string => typeof t === 'string').join('\n'),
-      at: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt,
-    });
-    /** The owner's chat with a person, opened the way web's chat page opens it. Null for their own agent or themselves. */
-    const personChat = async (peerUserId: string): Promise<string | null> => {
-      if (peerUserId === principal.userId) return null;
-      const conversation = await conversationService.getOrCreateDm(principal.userId, peerUserId);
-      if (await conversationService.isAgentDm(conversation.id)) return null;
-      return conversation.id;
-    };
-    const noChat = () => mcpError('not_found', 'That chat was not found.');
-
-    server.registerTool(
-      'get_chat',
-      {
-        description: 'Read the owner\'s chat with a person (the Index app\'s chat tab).',
-        inputSchema: z.object({ peerUserId: z.string().trim().uuid() }).strict(),
-        annotations: hints('Get chat', true, false, false, true),
-        _meta: appOnly,
-      },
-      ({ peerUserId }) => runTool('get_chat', principal, async () => {
-        const chat = await personChat(peerUserId);
-        if (!chat) return noChat();
-        const messages = await conversationService.getMessages(chat, { limit: 100, userId: principal.userId });
-        await conversationService.markConversationRead(principal.userId, chat).catch(() => undefined);
-        return mcpSuccess({ messages: messages.map(chatMessage) }, `${messages.length} messages`);
-      }),
-    );
-
-    server.registerTool(
-      'send_chat_message',
-      {
-        description: 'Send the owner\'s message in their chat with a person (the Index app\'s chat tab).',
-        inputSchema: z.object({ peerUserId: z.string().trim().uuid(), text: z.string().trim().min(1).max(4000) }).strict(),
-        annotations: hints('Send chat message', false, false, true, false),
-        _meta: appOnly,
-      },
-      ({ peerUserId, text }) => runTool('send_chat_message', principal, async () => {
-        const chat = await personChat(peerUserId);
-        if (!chat) return noChat();
-        const sent = await conversationService.sendMessage(chat, principal.userId, 'user', [{ text }]);
-        return mcpSuccess({ message: chatMessage(sent) }, 'Sent');
       }),
     );
   }

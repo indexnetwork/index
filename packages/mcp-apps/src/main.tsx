@@ -13,6 +13,8 @@ type Json = Record<string, unknown>;
  */
 function targetFor(tool: string | undefined, input: Json | null, result: Json): IndexTarget {
   const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+  const personId = str(input?.peerUserId);
+  if (personId) return { page: 'home', personId };
   const opportunityId = str(input?.opportunityId) ?? str((result.opportunity as Json | undefined)?.id);
   if (opportunityId) return { page: 'home', opportunityId };
   const intentId = str(input?.intentId) ?? str((result.intent as Json | undefined)?.id);
@@ -34,7 +36,8 @@ function Root() {
     setApp(null);
     setFailed(false);
     const target = targetFor(tool, input, result);
-    void callTool('open_index', target.opportunityId ? { opportunityId: target.opportunityId }
+    void callTool('open_index', target.personId ? { url: `https://index.network/u/${target.personId}` }
+      : target.opportunityId ? { opportunityId: target.opportunityId }
       : target.intentId ? { intentId: target.intentId }
       : target.page === 'home' ? {} : { page: target.page })
       .then(setApp).catch(() => setFailed(true));
