@@ -17,7 +17,7 @@ import { actionLink, appLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
 import { mcpAppsEnabled } from './apps/mcp.apps';
-import { ANSWER_KEY, formsSupported, intentMention, joinPicked, matchMention, MENTION_SEARCH_TOOL, pickedOptions, questionForm, registerMentionsCapability } from './mcp.extensions';
+import { ANSWER_KEY, formsSupported, intentMention, joinPicked, matchMention, MENTION_SEARCH_META, MENTION_SEARCH_TOOL, pickedOptions, questionForm, registerMentionsCapability } from './mcp.extensions';
 import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
 import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
@@ -1219,6 +1219,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         description: 'Fills the @ picker in the ChatGPT composer with the owner\'s matches and intents. The host calls it as the owner types; you don\'t need to. A mentioned match carries its opportunityId and the person\'s userId, and a mentioned intent carries its id and text: act on those ids with the other Index tools.',
         inputSchema: z.object({ query: z.string().max(200).optional() }).strict(),
         annotations: hints('Search mentions', true, false, false, true),
+        _meta: MENTION_SEARCH_META,
       },
       ({ query }) => runTool(MENTION_SEARCH_TOOL, principal, async () => {
         const needle = (query ?? '').trim().toLowerCase();

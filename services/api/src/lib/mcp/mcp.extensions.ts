@@ -7,11 +7,14 @@ import type { McpServer } from '@modelcontextprotocol/server';
 
 export const MENTION_SEARCH_TOOL = 'search_mentions';
 
+/** The deprecated per-tool marker, still honoured by hosts that predate the capability. */
+export const MENTION_SEARCH_META = { 'openai/extensions': { 'mentions/search': {} } };
+
 /** Tell ChatGPT which tool fills its @ picker. */
 export function registerMentionsCapability(server: McpServer): void {
-  server.server.registerCapabilities({
-    extensions: { 'openai/mentions': { searchTool: MENTION_SEARCH_TOOL, searchHint: 'your intents and matches' } },
-  } as ServerCapabilities);
+  const mentions = { 'openai/mentions': { searchTool: MENTION_SEARCH_TOOL, searchHint: 'your matches and intents' } };
+  // Older-protocol hosts may read `experimental` instead of `extensions`; advertise both.
+  server.server.registerCapabilities({ extensions: mentions, experimental: mentions } as ServerCapabilities);
 }
 
 const isFormCapable = (value: unknown): boolean => Boolean(value && typeof value === 'object' && 'form' in value);
