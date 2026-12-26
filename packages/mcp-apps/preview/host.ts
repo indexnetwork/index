@@ -6,7 +6,6 @@
  * fixtures shaped like Index's real tool results.
  *
  *   ?theme=light|dark
- *   ?scene=chat|fullscreen|panel|sidebar|pip
  */
 import { AppBridge, PostMessageTransport, type McpUiDisplayMode, type McpUiHostContext } from '@modelcontextprotocol/ext-apps/app-bridge';
 
@@ -14,11 +13,9 @@ import * as fx from './fixtures';
 
 type Json = Record<string, unknown>;
 type Theme = 'light' | 'dark';
-type Scene = 'chat' | 'fullscreen' | 'panel' | 'sidebar' | 'pip';
 
 const params = new URLSearchParams(location.search);
 let theme: Theme = params.get('theme') === 'dark' ? 'dark' : 'light';
-const scene = (params.get('scene') ?? 'chat') as Scene;
 
 /* ── ChatGPT's palette, sent as the standard MCP Apps style variables ───── */
 const FONT_SANS = 'ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif';
@@ -73,11 +70,6 @@ function callIndexTool(name: string, args: Json) {
     case 'list_intents': return indexResult({ intents: fx.intents, totalWaitingOpportunities: 3, pagination: { page: 1, limit: 20, total: 3 } }, 'Intents');
     case 'get_intent_conversation': return indexResult({ conversations: fx.conversations }, 'Questions');
     case 'get_my_profile': return indexResult({ profile: fx.profile, missing: ['location'] }, 'Profile');
-    case 'open_index': {
-      const open = args.opportunityId ? { page: 'home', opportunityId: args.opportunityId }
-        : args.intentId ? { page: 'intent', intentId: args.intentId } : { page: args.page ?? 'home' };
-      return indexResult({ opportunities: fx.opportunities, intents: fx.intents, conversations: fx.conversations, profile: fx.profile, missing: ['location'], open, focus: null }, 'Index opened beside the chat');
-    }
     default: return { isError: true, content: [{ type: 'text' as const, text: `{"success":false,"code":"unknown_tool","error":"${name}"}` }] };
   }
 }
@@ -167,14 +159,6 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
     const note = content.filter(hidden).map((c) => (c.type === 'text' ? c.text : '')).join(' ');
     logEvent('ui/message', note ? `${text} · model note: ${note}` : text);
     addUserMessage(text);
-    // Stand in for the model: a note naming open_index opens the app beside the chat.
-    const call = /open_index tool with (\{.*?\})/.exec(note);
-    if (call) {
-      setTimeout(() => {
-        addAssistant('Opened it in Index.');
-        openPanel(JSON.parse(call[1]!) as Json);
-      }, 600);
-    }
     return {};
   };
   bridge.onupdatemodelcontext = async ({ content }) => {
@@ -254,58 +238,17 @@ function applyTheme(next: Theme) {
   for (const { bridge } of bridges) void bridge.sendHostContextChange({ theme, styles: styles(theme) });
 }
 
-function openPanel(args?: Json) {
-  const panel = $('#panel');
-  const slot = panel.querySelector<HTMLElement>('.panel-slot')!;
-  if (panel.dataset.mounted && !args) { document.body.classList.toggle('with-panel'); return; }
-  // A new open_index call replaces whatever the panel showed.
-  slot.replaceChildren();
-  panel.dataset.mounted = '1';
-  document.body.classList.add('with-panel');
-  const shell = el('div', 'widget panel-widget');
-  const inner = el('div', 'widget-slot');
-  shell.append(inner);
-  slot.append(shell);
-  mountWidget(inner, { view: 'home', tool: 'open_index', args: args ?? {}, mode: 'fullscreen', available: ['fullscreen'], docked: true });
-}
-
-function openSidebarApp() {
-  document.body.classList.add('app-open');
-  $('#nav-index').classList.add('on');
-  const host = $('#app-surface');
-  if (host.dataset.mounted) return;
-  host.dataset.mounted = '1';
-  const shell = el('div', 'widget app-widget');
-  const inner = el('div', 'widget-slot');
-  shell.append(inner);
-  host.append(shell);
-  mountWidget(inner, { view: 'home', tool: 'open_index', mode: 'fullscreen', available: ['fullscreen'], docked: true });
-}
-
 function boot() {
   applyTheme(theme);
   conversation();
-  $('#nav-index').onclick = () => openSidebarApp();
-  $('#nav-chat').onclick = () => { document.body.classList.remove('app-open'); $('#nav-index').classList.remove('on'); };
-  $('#open-panel').onclick = () => openPanel();
-  $('#panel-close').onclick = () => document.body.classList.remove('with-panel');
-  $('#app-close').onclick = () => { document.body.classList.remove('app-open'); $('#nav-index').classList.remove('on'); };
   for (const b of document.querySelectorAll<HTMLAnchorElement>('[data-theme-set]')) {
     b.onclick = (event) => { event.preventDefault(); applyTheme(b.dataset.themeSet as Theme); syncLinks(); };
   }
   syncLinks();
 
-  if (scene === 'panel') openPanel();
-  if (scene === 'sidebar') openSidebarApp();
-  // A card asked for a person: the app opens beside the chat on them.
-  if (scene === 'fullscreen') openPanel({ opportunityId: 'op-lena' });
 }
 
 function syncLinks() {
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-scene]')) {
-    a.href = `?scene=${a.dataset.scene}&theme=${theme}`;
-    a.classList.toggle('on', a.dataset.scene === scene);
-  }
   for (const b of document.querySelectorAll<HTMLAnchorElement>('[data-theme-set]')) b.classList.toggle('on', b.dataset.themeSet === theme);
 }
 

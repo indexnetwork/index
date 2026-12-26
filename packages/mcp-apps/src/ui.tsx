@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { openInIndex, type IndexTarget } from './bridge';
+import { openWeb } from './bridge';
 
 export type Person = { userId?: string; id?: string; name?: string | null; avatar?: string | null };
 
@@ -23,57 +23,11 @@ export function SecHead({ children, right }: { children: ComponentChildren; righ
 }
 
 /** The inline card's head: the section, and "open in index ›" to see it in the Index app beside the chat. */
-export function InlineHead({ children, open, line }: { children: ComponentChildren; open?: IndexTarget; line?: string }) {
+export function InlineHead({ children, href = '/' }: { children: ComponentChildren; href?: string }) {
   return (
-    <SecHead right={<button type="button" class="ix-open" onClick={() => openInIndex(open ?? {}, line ?? 'open index')}>open in index ›</button>}>
+    <SecHead right={<button type="button" class="ix-open" onClick={() => openWeb(href)}>open in index ›</button>}>
       {children}
     </SecHead>
-  );
-}
-
-/** A page on its own (web PageView): a centred column, its title, an optional back link and line under it. */
-export function PageCol({ title, actions, sub, back, children }: {
-  title?: ComponentChildren; actions?: ComponentChildren; sub?: ComponentChildren;
-  back?: { label: string; onClick: () => void }; children: ComponentChildren;
-}) {
-  return (
-    <div class="ix-col">
-      {(title !== undefined || back) && (
-        <header class="ix-page-head">
-          {back && <button type="button" class="ix-back" onClick={back.onClick}>◂ {back.label}</button>}
-          {title !== undefined && <div class="ix-page-row"><h1 class="ix-page-title">{title}</h1>{actions}</div>}
-          {sub && <div class="ix-page-sub">{sub}</div>}
-        </header>
-      )}
-      {children}
-    </div>
-  );
-}
-
-/** Narrow (the side panel, a phone): the pane slides over the page instead of sitting beside it. */
-export function useNarrow(limit = 680) {
-  const [narrow, setNarrow] = useState(() => window.innerWidth < limit);
-  useEffect(() => {
-    const onResize = () => setNarrow(window.innerWidth < limit);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [limit]);
-  return narrow;
-}
-
-/**
- * The workspace (Hermes idx-workspace): the page, and the person you picked
- * in a sidebar on the right. The sidebar is always a sidebar: beside the
- * page when there's room, over its right side when there isn't.
- */
-export function Workspace({ main, pane, onDismiss }: { main: ComponentChildren; pane?: ComponentChildren | null; onDismiss?: () => void }) {
-  const narrow = useNarrow();
-  return (
-    <div class={`ix-workspace${narrow ? ' narrow' : ''}`}>
-      <main class="ix-main">{main}</main>
-      {pane && narrow && <div class="ix-scrim" onClick={onDismiss} aria-hidden="true" />}
-      {pane}
-    </div>
   );
 }
 

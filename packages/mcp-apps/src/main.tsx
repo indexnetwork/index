@@ -1,7 +1,6 @@
 import { render } from 'preact';
 
 import { useHost, ready } from './bridge';
-import { HomeView } from './views/home';
 import { IntentsView } from './views/intents';
 import { NegotiationView } from './views/negotiation';
 import { OpportunitiesView } from './views/opportunities';
@@ -15,7 +14,6 @@ const VIEWS = {
   questions: QuestionsView,
   intents: IntentsView,
   profile: ProfileView,
-  home: HomeView,
 } as const;
 
 type ViewName = keyof typeof VIEWS;

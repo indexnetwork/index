@@ -35,22 +35,11 @@ export const TOOL_WIDGETS: Readonly<Record<string, WidgetView>> = {
   get_intent: 'intents',
   get_my_profile: 'profile',
   update_my_profile: 'profile',
-  open_index: 'home',
 };
-
-/**
- * `open_index` is what ChatGPT's sidebar (global) and side panel (thread)
- * open: the host calls it with `{}`. The standard field is `_meta.ui.entrypoints`;
- * ChatGPT reads `_meta["openai/ui"].entrypoints`.
- */
-const ENTRYPOINTS = [{ type: 'global' }, { type: 'thread' }];
 
 function toolMeta(name: string): Record<string, unknown> | null {
   const view = TOOL_WIDGETS[name];
-  if (!view) return null;
-  const resourceUri = widgetUri(view);
-  if (name !== 'open_index') return { ui: { resourceUri } };
-  return { ui: { resourceUri, entrypoints: ENTRYPOINTS }, 'openai/ui': { entrypoints: ENTRYPOINTS } };
+  return view ? { ui: { resourceUri: widgetUri(view) } } : null;
 }
 
 /** Avatars are the only outside resources a widget loads; everything else is inline. */
@@ -64,11 +53,7 @@ function resourceDomains(): string[] {
  * the app. Hidden from the owner (audience assistant), so the reply stays a
  * line or two instead of a second copy of the card in text.
  */
-function widgetNote(name: string): string {
-  return name === 'open_index'
-    ? 'The Index app is open beside the chat and shows all of this. Do not list or summarise it; reply in one short line.'
-    : 'The owner sees this result as an Index card above your reply. Do not list or repeat the people, items or counts in it; reply in one or two short lines, only about anything that needs them.';
-}
+const WIDGET_NOTE = 'The owner sees this result as an Index card above your reply. Do not list or repeat the people, items or counts in it; reply in one or two short lines, only about anything that needs them.';
 
 type ToolResult = { isError?: boolean; content?: unknown[] };
 
@@ -86,7 +71,7 @@ export function attachWidgetsToTools(server: McpServer): void {
     const withNote = async (...args: unknown[]) => {
       const result = await cb(...args);
       if (result.isError) return result;
-      const note = { type: 'text', text: widgetNote(name), annotations: { audience: ['assistant'] } };
+      const note = { type: 'text', text: WIDGET_NOTE, annotations: { audience: ['assistant'] } };
       return { ...result, content: [...(result.content ?? []), note] };
     };
     return (original as (n: string, c: unknown, h: unknown) => unknown)(name, next, withNote);
@@ -94,14 +79,10 @@ export function attachWidgetsToTools(server: McpServer): void {
 }
 
 /**
- * The Index app (home) opens only beside the chat, fullscreen; every other
- * widget is a card in the chat and never moves. A card opens a person or an
- * intent in the app by asking the model to call open_index.
+ * Every widget is a card in the chat and stays there: no fullscreen, no side
+ * panel. Anything bigger opens on Index web (data-web on the page).
  */
-function displayModes(view: WidgetView) {
-  const mode = view === 'home' ? 'fullscreen' : 'inline';
-  return { availableDisplayModes: [mode], preferredDisplayMode: mode };
-}
+const DISPLAY_MODES = { availableDisplayModes: ['inline'], preferredDisplayMode: 'inline' };
 
 /** List one ui:// resource per widget view. */
 export function registerWidgetResources(server: McpServer): void {
@@ -112,12 +93,12 @@ export function registerWidgetResources(server: McpServer): void {
   };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
-    const _meta = { ui, 'openai/ui': displayModes(view) };
+    const _meta = { ui, 'openai/ui': DISPLAY_MODES };
     server.registerResource(
       `index-${view}`,
       uri,
       { title: `Index ${view}`, mimeType: MCP_APP_MIME_TYPE, _meta },
-      async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta }] }),
+      async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view).replace('<body ', `<body data-web="${WEB_APP_URL}" `), _meta }] }),
     );
   }
 }

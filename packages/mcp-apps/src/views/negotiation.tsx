@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { callTool, openInIndex, tellModel } from '../bridge';
+import { callTool, openWeb, tellModel } from '../bridge';
 import { Avatar, InlineHead, ago, firstName } from '../ui';
 
 export type Turn = { turnIndex: number; seatUserId: string; action: string; message: string; createdAt?: string };
@@ -89,7 +89,7 @@ export function NegotiationView({ data }: { data: Record<string, unknown> }) {
           <NegotiationCard n={n} on={!single && open?.opportunityId === n.opportunityId} onOpen={single ? undefined : () => read(n)} />
           {open?.opportunityId === n.opportunityId && <AgentLog negotiation={open} />}
           {open?.opportunityId === n.opportunityId && (
-            <div class="ix-foot"><button type="button" class="ix-link" onClick={() => openInIndex({ opportunityId: n.opportunityId }, `open ${n.counterparty.name ?? 'this match'} in index`)}>open {firstName(n.counterparty.name)} in index ›</button></div>
+            <div class="ix-foot"><button type="button" class="ix-link" onClick={() => openWeb(`/o/${n.opportunityId}`)}>open {firstName(n.counterparty.name)} in index ›</button></div>
           )}
         </div>
       ))}

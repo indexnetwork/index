@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-export const VIEWS = ['opportunities', 'negotiation', 'questions', 'intents', 'profile', 'home'] as const;
+export const VIEWS = ['opportunities', 'negotiation', 'questions', 'intents', 'profile'] as const;
 
 const root = import.meta.dir;
 const built = await Bun.build({

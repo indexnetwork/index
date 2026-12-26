@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
-import { callTool, openInIndex, openLink, say, tellModel } from '../bridge';
-import { Avatar, InlineHead, SecHead, ago, firstName, useUndo, type Person } from '../ui';
-import { AgentLog, type Negotiation } from './negotiation';
+import { callTool, openWeb, tellModel } from '../bridge';
+import { Avatar, InlineHead, SecHead, firstName, useUndo, type Person } from '../ui';
 
 export type Opportunity = {
   id: string;
@@ -118,85 +117,6 @@ export function FaceStrip({ people, text, onClick }: { people: Person[]; text: s
 }
 
 /**
- * The person pane (web PersonPane, Hermes idx-pane): × close, the person,
- * accept and pass on top, then "summary · chat". Only real things: their own
- * profile, their intent, the agents' turns. Never a model-written case.
- */
-export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; onClose: () => void }) {
-  const [tab, setTab] = useState<'summary' | 'chat'>('summary');
-  const [negotiation, setNegotiation] = useState<Negotiation | null>(null);
-  const [logOpen, setLogOpen] = useState(o.status === 'negotiating');
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    setNegotiation(null);
-    setError('');
-    setTab('summary');
-    setLogOpen(o.status === 'negotiating');
-    void tellModel(`The owner is looking at their match with ${o.peer.name ?? 'someone'} (opportunity ${o.id}).`);
-    callTool('get_negotiation', { opportunityId: o.id })
-      .then((done) => setNegotiation(done.negotiation as Negotiation))
-      .catch(() => setError('no agent log for this one yet.'));
-  }, [o.id]);
-
-  const party = negotiation?.counterparty;
-  const state = stateOf(o, d.decided[o.id]);
-  const chatUrl = o.peerChat?.url;
-  const first = firstName(o.peer.name);
-  return (
-    <aside class="ix-pane" aria-label={o.peer.name ?? 'match'}>
-      <div class="ix-pane-head">
-        <button type="button" class="ix-pane-close" aria-label="close" onClick={onClose}>×</button>
-        <div class="ix-pane-id">
-          <Avatar person={o.peer} size="lg" />
-          <div class="ix-pane-who">
-            <div class="ix-pane-name">{o.peer.name || 'Someone'}</div>
-            <div class="ix-pane-sub">{party?.location ?? (negotiation ? '' : '·')}</div>
-          </div>
-          <Actions o={o} d={d} />
-        </div>
-        <nav class="ix-pane-tabs">
-          {(['summary', 'chat'] as const).map((name) => (
-            <button key={name} type="button" class={`ix-pane-tab${tab === name ? ' on' : ''}`} onClick={() => setTab(name)}>{name}</button>
-          ))}
-        </nav>
-      </div>
-      <div class="ix-pane-body">
-        <DecisionNotes d={d} />
-        {tab === 'summary' ? (
-          <>
-            {!negotiation && !error && <div class="ix-pane-sec"><p class="ix-note">loading…</p></div>}
-            {party?.bio && <div class="ix-pane-sec"><span class="ix-label">about</span><p>{party.bio}</p></div>}
-            {party?.statement && <div class="ix-pane-sec"><span class="ix-label">looking for</span><p>{party.statement}</p></div>}
-            {negotiation?.introducer?.name && <div class="ix-pane-sec"><span class="ix-label">introduced by</span><p>{negotiation.introducer.name}</p></div>}
-            <div class="ix-orow">
-              <button type="button" class="ix-orow-head" aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}>
-                <span class="ix-orow-meta">
-                  <span class={`ix-pill ${state.tone}`}>{state.label}</span>
-                  {o.createdAt && <span class="ix-via">{ago(o.createdAt)} ago</span>}
-                  <span class="ix-via" style={{ marginLeft: 'auto' }}>{logOpen ? 'hide agent log ▴' : `agent log${negotiation ? ` · ${negotiation.turnCount}` : ''} ▾`}</span>
-                </span>
-                {o.headline && <span class="ix-orow-t">{o.headline}</span>}
-              </button>
-              {logOpen && (negotiation ? <AgentLog negotiation={negotiation} /> : <div class="ix-empty">{error || 'loading the agent log…'}</div>)}
-            </div>
-            <div class="ix-foot">
-              <button type="button" class="ix-link" onClick={() => say(`What do I have in common with ${o.peer.name ?? 'this match'}?`)}>ask chatgpt about {first} ›</button>
-            </div>
-          </>
-        ) : (
-          <div class="ix-chat-off">
-            {chatUrl
-              ? <>your chat with {first} is open on index.<div style={{ marginTop: 12 }}><button type="button" class="ix-link" onClick={() => openLink(chatUrl)}>open chat on index ›</button></div></>
-              : awaiting(o) ? `accept and your chat with ${first} starts on index.` : `no chat with ${first} yet. the agents are still talking.`}
-          </div>
-        )}
-      </div>
-    </aside>
-  );
-}
-
-/**
  * list_opportunities, get_opportunity, accept/reject: cards in the chat, and
  * they stay there. A tap opens that person in the Index app beside the chat.
  */
@@ -205,7 +125,7 @@ export function OpportunitiesView({ data }: { data: Record<string, unknown> }) {
   const items = (data.opportunities as Opportunity[] | undefined) ?? (single ? [single] : []);
   const d = useDecisions();
   const [showTalking, setShowTalking] = useState(false);
-  const open = (o: Opportunity) => openInIndex({ opportunityId: o.id }, `open ${o.peer.name ?? 'this match'} in index`);
+  const open = (o: Opportunity) => openWeb(o.url ?? `/o/${o.id}`);
   const card = (o: Opportunity) => <PersonCard key={o.id} o={o} d={d} onOpen={open} />;
   // One match asked for by name: just its card.
   if (single && items.length === 1) return <div class="ix-inline"><DecisionNotes d={d} />{card(single)}</div>;

@@ -53,7 +53,7 @@ export function ProfileView({ data }: { data: Record<string, unknown> }) {
   const profile = data.profile as Profile | undefined;
   return (
     <div class="ix-inline">
-      <InlineHead open={{ page: 'profile' }} line="open my profile in index">profile</InlineHead>
+      <InlineHead href="/profile">profile</InlineHead>
       {profile ? <ProfileCard profile={profile} missing={(data.missing as string[] | undefined) ?? []} /> : <div class="ix-empty">no profile yet.</div>}
     </div>
   );
