@@ -9,6 +9,7 @@ import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
 import { judgePair } from '../lib/introducer/judge';
+import { contactInviteEmail, invitedRecently, rotate, wantedContacts } from '../lib/introducer/invite';
 import { introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
 import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
@@ -157,6 +158,18 @@ export interface OpportunityProposalView {
   contact: { id: string; name: string; line: string; detail: string | null; avatar: string | null; ghostUserId: string | null };
   /** The draft intro, `metadata.introducer.context` once opened. */
   draft: string;
+}
+
+/**
+ * One of your contacts who is not on Index, and the people in your networks
+ * who could use an introduction to them, best first. `email` is the contact's
+ * own address, so you can invite them yourself; only you ever see it.
+ */
+export interface WantedContactView {
+  contact: OpportunityProposalView['contact'] & { email: string };
+  pairs: OpportunityProposalView[];
+  /** When you invited them to Index yourself; null when you haven't. */
+  invitedAt: string | null;
 }
 
 /** Someone you can help: one intent of theirs and the contacts of yours who fit it, best first. */
@@ -1019,6 +1032,44 @@ export class IntroducerService {
     await Promise.all(Array.from({ length: Math.min(REGENERATE_CONCURRENCY, items.length) }, worker));
   }
 
+  /**
+   * Invite one of your contacts to Index. Index sends the email, in an Index
+   * agent's voice: that you thought they should be here, the people looking
+   * for someone like them that you chose to name (or none), and your own note
+   * when you wrote one. Nothing goes to the people named. The invite is
+   * remembered on the pairs, so a later opportunity between the contact and
+   * someone who was looking for them is yours. At most one a day per contact.
+   */
+  async invited(userId: string, contactId: string, namedIds: string[], note = ''): Promise<{ ok: boolean; dryRun?: boolean; reason?: 'recent' | 'opted_out' | 'not_sent' }> {
+    // Test mode: a local API on a shared database sends and records nothing.
+    if (process.env.INTRODUCER_DRY_RUN === 'true') return { ok: true, dryRun: true };
+    const wanted = wantedContacts(await this.adapter.proposals(userId), toProposalView).find((w) => w.contact.id === contactId);
+    if (!wanted?.contact.email) return { ok: false };
+    if (invitedRecently(wanted.invitedAt)) return { ok: false, reason: 'recent' };
+    if (await this.adapter.isDoNotContact(wanted.contact.email)) return { ok: false, reason: 'opted_out' };
+    const named = wanted.pairs.filter((pair) => namedIds.includes(pair.id));
+    const off = introductionsOffLink(wanted.contact.email);
+    const seat = wanted.contact.ghostUserId ?? undefined;
+    const result = await executeSendEmail({
+      to: wanted.contact.email,
+      ...contactInviteEmail({
+        webAppUrl: WEB_APP_URL,
+        introducerName: await this.adapter.userName(userId),
+        contactName: wanted.contact.name,
+        people: named.map((pair) => ({ name: pair.member.name, line: pair.member.line })),
+        note,
+      }, off),
+      userId: seat,
+      // A reply goes to the contact's own agent on Index when they have a profile there, else to the team.
+      replyTo: (seat && replyAddress(seat)) || undefined,
+      headers: { 'List-Unsubscribe': `<${off}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+    }) as { skipped?: boolean };
+    if (result.skipped) return { ok: false, reason: 'not_sent' };
+    await this.adapter.recordInvite(userId, contactId, named.map((pair) => pair.id));
+    logger.info('Contact invited', { contactId, named: named.length });
+    return { ok: true };
+  }
+
   // ─── the desk ──────────────────────────────────────────────────────────────
 
   /**
@@ -1030,6 +1081,29 @@ export class IntroducerService {
   async proposals(userId: string): Promise<OpportunityProposalView[]> {
     this.topUpSoon(userId);
     return deskPairs(await this.adapter.proposals(userId)).map(toProposalView);
+  }
+
+  /**
+   * The same pairs turned around, for "contacts" on Introduce: your contacts
+   * who are not on Index, the most wanted first, each with the people in your
+   * networks who could use an introduction to them.
+   */
+  async wanted(userId: string, top = 0): Promise<WantedContactView[]> {
+    this.topUpSoon(userId);
+    const contacts = wantedContacts(await this.adapter.proposals(userId), toProposalView);
+    // Home shows the first few: next visit they give way to contacts not shown yet.
+    if (top > 0) this.shown(userId, contacts.slice(0, top).flatMap((contact) => contact.pairs.map((pair) => pair.id)));
+    return contacts;
+  }
+
+  /**
+   * These pairs were just put in front of the introducer, at the top of Home
+   * or in the morning email. Next time, pairs not shown yet come first.
+   * Never throws; test mode records nothing.
+   */
+  shown(userId: string, proposalIds: string[]): void {
+    if (process.env.INTRODUCER_DRY_RUN === 'true' || !proposalIds.length) return;
+    void this.adapter.markShown(userId, proposalIds).catch((error: unknown) => logger.warn('Marking pairs shown failed', { error: String(error) }));
   }
 
   // ─── people you can help ───────────────────────────────────────────────────
@@ -1068,20 +1142,21 @@ export class IntroducerService {
       return true;
     });
     // One row, as on Home: their other intents wait until this one is introduced or skipped.
-    return this.groupByIntent(rows).slice(0, 1).map(({ best: _best, ...group }) => group);
+    return this.groupByIntent(rows).slice(0, 1).map(({ best: _best, shownAt: _shownAt, ...group }) => group);
   }
 
   private async helpRows(userId: string): Promise<HelpRow[]> {
     // One row per person: their intent with the best pair. Their other intents wait their turn.
     const people = new Set<string>();
-    return this.groupByIntent(deskPairs(await this.adapter.proposals(userId)))
-      .filter((group) => !people.has(group.member.userId) && !!people.add(group.member.userId))
-      .map(({ best: _best, ...group }) => group);
+    const rows = this.groupByIntent(deskPairs(await this.adapter.proposals(userId)))
+      .filter((group) => !people.has(group.member.userId) && !!people.add(group.member.userId));
+    // People you were shown on an earlier visit, or morning, give way to ones you weren't.
+    return rotate(rows, (group) => group.shownAt).map(({ best: _best, shownAt: _shownAt, ...group }) => group);
   }
 
   /** Pairs as one row per intent, best pair first, each with its contacts. An intent whose pairs all failed has no row. */
-  private groupByIntent(rows: ProposalRow[]): (HelpRow & { best: number })[] {
-    const byIntent = new Map<string, HelpRow & { best: number }>();
+  private groupByIntent(rows: ProposalRow[]): (HelpRow & { best: number; shownAt: string | null })[] {
+    const byIntent = new Map<string, HelpRow & { best: number; shownAt: string | null }>();
     // Rows arrive best desk score first, so each intent's candidates do too.
     for (const row of rows) {
       if (row.status === 'failed') continue;
@@ -1093,9 +1168,11 @@ export class IntroducerService {
         member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar },
         candidates: [],
         best: 0,
+        shownAt: null,
       };
       byIntent.set(id, group);
       if (row.status === 'proposed') group.best = Math.max(group.best, row.score);
+      if (row.status === 'proposed' && row.shownAt && (!group.shownAt || row.shownAt > group.shownAt)) group.shownAt = row.shownAt;
       const view = toProposalView(row);
       group.candidates.push({ proposalId: view.id, status: row.status === 'opening' ? 'opening' : 'proposed', contact: view.contact, draft: view.draft });
     }
@@ -1393,6 +1470,8 @@ export class IntroducerService {
   private async memberIntros(): Promise<EmailPass> {
     let failed = false;
     let sent = 0;
+    // Contacts who joined on their introducer's invite: their new opportunities become introductions first.
+    await this.adapter.creditInvites().catch((error: unknown) => logger.warn('crediting invites failed', { error: String(error) }));
     const due = await this.adapter.memberIntrosDue(20);
     for (const row of due) {
       try {

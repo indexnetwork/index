@@ -441,7 +441,7 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
         </>
       )}
 
-      {!embedded && <PeopleYouCanHelp {...help} />}
+      {!embedded && <PeopleYouCanHelp {...help} senderName={user?.name} />}
 
       {(talking.length > 0 || working) && (
         <>

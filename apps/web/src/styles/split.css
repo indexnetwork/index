@@ -815,3 +815,35 @@ span.sv-hp-who { flex: none; display: inline-flex; }
   .sv-hp-cand { flex-wrap: wrap; }
   .sv-hp-act { margin-left: 38px; }
 }
+
+/* "you can help" by contact: the same pairs, turned around. "contacts | people" sits in the list head; a contact opens in place. */
+/* the invite, opened in place under a contact */
+/* A contact opened: the invite as it will be sent, one removable line per person it names. */
+.sv-wmsg { padding: 12px 14px; background: var(--sv-paper); border: 1px solid var(--sv-well-line); border-radius: 3px; font-size: 13.5px; line-height: 1.5; color: var(--sv-ink); }
+.sv-wmsg p { margin: 0; }
+.sv-wmsg ul { margin: 8px 0; padding: 0; list-style: none; }
+.sv-wmsg li { display: flex; align-items: baseline; gap: 12px; padding: 2px 0; }
+.sv-wmsg li > span { flex: 1; min-width: 0; }
+.sv-wmsg li b { font-weight: 600; }
+.sv-wmsg p + p { margin-top: 8px; }
+.sv .sv-wmsg .sv-link, .sv .sv-wadd .sv-link { flex: none; }
+.sv-wbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.sv-wbar .sv-wsp { flex: 1; }
+.sv-wadd { margin-top: 8px; font-size: 13px; }
+.sv-wadd > div { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; }
+.sv-wadd > div > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sv-ink2); }
+.sv-wadd b { color: var(--sv-ink); font-weight: 600; }
+/* A folded contact: the faces of the people looking for them, then what the first one wants. */
+.sv-hp-faces { display: inline-flex; vertical-align: middle; margin-right: 6px; }
+.sv-hp-faces > * { flex: none; box-shadow: 0 0 0 1.5px var(--sv-paper); border-radius: 3px; }
+.sv-hp-faces > * + * { margin-left: -5px; }
+.sv-hp-tease .sv-hp-ps { margin-right: 6px; }
+.sv-wmsg textarea { display: block; width: 100%; margin: 4px 0 8px; padding: 8px 10px; resize: vertical; background: var(--sv-tint); border: 1px dashed var(--sv-edge); border-radius: 3px; font: inherit; color: var(--sv-ink); outline: none; }
+.sv-wmsg textarea:focus { border-style: solid; background: var(--sv-paper); }
+.sv-wmsg .sv-wfrom { color: var(--sv-ink2); }
+.sv-wbar .sv-via { max-width: 46ch; text-align: right; }
+/* "skip" on a folded contact, beside the chevron, like the skip under a question. */
+.sv-hp-c { position: relative; }
+.sv .sv-hp-c:not(.on) > .sv-hp-line { padding-right: 86px; }
+.sv .sv-hp-c > .sv-hp-chev, .sv .sv-hp-c:not(.on) .sv-hp-chev { position: absolute; right: 20px; top: 50%; margin-top: -7px; }
+.sv .sv-hp-skipc { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); }

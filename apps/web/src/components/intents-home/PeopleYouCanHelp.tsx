@@ -7,10 +7,11 @@ import { ListHead } from "@/components/intents-home/SplitView";
 import { useUndo } from "@/components/intents-home/undo";
 import NeverMenu, { type NeverWho } from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
+import WantedContacts from "@/components/intents-home/WantedContacts";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useContactsImport } from "@/hooks/useContactsImport";
 import type { HelpState } from "@/components/intents-home/useHelpRows";
-import type { HelpCandidate, HelpRow, PickablePerson } from "@/services/introducer";
+import type { HelpCandidate, HelpRow, OpportunityProposal, PickablePerson, WantedContact } from "@/services/introducer";
 
 /** How many people Home shows; "show all ›" opens the rest on Introduce. */
 const SHOWN = 3;
@@ -24,10 +25,18 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || name;
  * with "introduce" and "skip". One line is open at a time. With nobody to help it renders nothing, unless you have
  * no contacts on Index yet: then it is the starter that connects them.
  *
+ * Home shows the same pairs by contact first ("contacts"): your contacts who
+ * are not on Index, with the people looking for someone like them under each.
+ * "people" switches back to one line per person.
+ *
  * With `forMember`, it is one person's profile instead: their line as on Home,
  * under the profile's own heading.
  */
-export default function PeopleYouCanHelp({ rows, setRows, service, status, forMember }: HelpState & { forMember?: string }) {
+export default function PeopleYouCanHelp({ rows, setRows, service, status, wanted, setWanted, forMember, senderName }: Omit<HelpState, "wanted" | "setWanted"> & Partial<Pick<HelpState, "wanted" | "setWanted">> & {
+  forMember?: string;
+  /** Your name, to sign the invite to a contact. */
+  senderName?: string | null;
+}) {
   const later = useUndo();
   const navigate = useNavigate();
   const { error: showError, info: showInfo } = useNotifications();
@@ -65,7 +74,8 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status, forMe
     }));
   }, [setRows]);
 
-  if (!rows) return null;
+  // On Home, wait for the contacts too, so the list doesn't swap under you.
+  if (!rows || (!forMember && wanted === null)) return null;
   // Nobody to help and no contacts yet: offer the way in instead of nothing.
   if (rows.length === 0) return !forMember && status && status.contacts.total === 0 ? <IntroduceStarter service={service} status={status} /> : null;
 
@@ -161,10 +171,61 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status, forMe
     });
   };
 
+  // Contacts someone is still looking for. They are the list when there are any: you invite the
+  // contact, rather than introduce people one by one.
+  const contacts = forMember ? [] : (wanted ?? [])
+    .map((w) => ({ ...w, pairs: w.pairs.filter((p) => p.status !== "opening") }))
+    .filter((w) => w.pairs.length > 0);
+  const view = contacts.length ? "contacts" : "people";
+
+  // "Send invite": Index emails the contact, naming those people, with your note. Nothing goes to them.
+  const invitedFrom = (contact: WantedContact, named: OpportunityProposal[], note: string) => {
+    const mark = (at: string | null) => setWanted?.((all) => all && all.map((w) => (w.contact.id === contact.contact.id ? { ...w, invitedAt: at } : w)));
+    mark(new Date().toISOString());
+    service.invited(contact.contact.id, named.map((p) => p.id), note)
+      .then((sent) => showInfo(sent.dryRun ? `test mode: no email went to ${first(contact.contact.name)}.` : `invite sent to ${first(contact.contact.name)}.`))
+      .catch(() => { mark(contact.invitedAt); showError(`couldn't send the invite to ${first(contact.contact.name)}.`); });
+  };
+
+  // "Skip" beside a person under a contact: that pair leaves both lists.
+  const skipFrom = (pair: OpportunityProposal) => {
+    const before = { wanted: wanted ?? null, rows };
+    setWanted?.((all) => all && all.flatMap((w) => {
+      const pairs = w.pairs.filter((p) => p.id !== pair.id);
+      return pairs.length ? [{ ...w, pairs }] : [];
+    }));
+    setRows((all) => all && all.flatMap((r) => {
+      const candidates = r.candidates.filter((c) => c.proposalId !== pair.id);
+      return candidates.length ? [{ ...r, candidates }] : [];
+    }));
+    const back = () => { setWanted?.(before.wanted); setRows(before.rows); };
+    later(`won't suggest ${first(pair.contact.name)} for ${first(pair.member.name)}`, () => {
+      service.skip(pair.id).catch(() => { showError("couldn't save that."); back(); });
+    }, back);
+  };
+
+  // "Skip" on a contact: you won't invite them, so every pair of theirs leaves both lists.
+  const skipContact = (contact: WantedContact) => {
+    const before = { wanted: wanted ?? null, rows };
+    const ids = new Set(contact.pairs.map((p) => p.id));
+    setWanted?.((all) => all && all.filter((w) => w.contact.id !== contact.contact.id));
+    setRows((all) => all && all.flatMap((r) => {
+      const candidates = r.candidates.filter((c) => !ids.has(c.proposalId));
+      return candidates.length ? [{ ...r, candidates }] : [];
+    }));
+    const back = () => { setWanted?.(before.wanted); setRows(before.rows); };
+    later(`skipped ${first(contact.contact.name)}`, () => {
+      Promise.all([...ids].map((id) => service.skip(id))).catch(() => { showError("couldn't save that."); back(); });
+    }, back);
+  };
+
+  const count = view === "contacts" ? contacts.length : rows.length;
+
   return (
     <>
-      {!forMember && <ListHead id="help" fold={rows.length > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>you can help · {rows.length}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>}
-      {(forMember ? rows : rows.slice(0, SHOWN)).map((row) => {
+      {!forMember && <ListHead id="help" fold={count > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>you can help · {count}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>}
+      {view === "contacts" && <WantedContacts contacts={contacts.slice(0, SHOWN)} senderName={senderName} onInvited={invitedFrom} onSkip={skipFrom} onSkipContact={skipContact} />}
+      {view === "people" && (forMember ? rows : rows.slice(0, SHOWN)).map((row) => {
         const open = row.intentId === openId;
         return (
           <div key={row.intentId} className={`sv-hp${open ? " on roomy" : ""}`}>
