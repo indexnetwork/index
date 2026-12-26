@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { callTool, openLink, say, tellModel } from '../bridge';
+import { callTool, say, tellModel } from '../bridge';
 import { Avatar, ago, firstName, useUndo, type Person } from '../ui';
 import { AgentLog, type Negotiation } from './negotiation';
 
@@ -184,11 +184,11 @@ export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; on
               <button type="button" class="ix-link" onClick={() => say(`What do I have in common with ${o.peer.name ?? 'this match'}?`)}>ask chatgpt about {first} ›</button>
             </div>
           </>
+        ) : chatUrl && o.peer.userId ? (
+          <PersonChat peerUserId={o.peer.userId} first={first} />
         ) : (
           <div class="ix-chat-off">
-            {chatUrl
-              ? <>your chat with {first} is open on index.<div style={{ marginTop: 12 }}><button type="button" class="ix-link" onClick={() => openLink(chatUrl)}>open chat on index ›</button></div></>
-              : awaiting(o) ? `accept and your chat with ${first} starts on index.` : `no chat with ${first} yet. the agents are still talking.`}
+            {awaiting(o) ? `accept and your chat with ${first} starts here.` : `no chat with ${first} yet. the agents are still talking.`}
           </div>
         )}
       </div>
@@ -196,3 +196,60 @@ export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; on
   );
 }
 
+
+type ChatMessage = { id: string; mine: boolean; text: string; at: string };
+
+/** The chat with a person, as web's chat page has it: the thread and a box to write in. */
+function PersonChat({ peerUserId, first }: { peerUserId: string; first: string }) {
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => callTool('get_chat', { peerUserId })
+      .then((payload) => { if (live) { setMessages(payload.messages as ChatMessage[]); setFailed(false); } })
+      .catch(() => { if (live) setFailed(true); });
+    void load();
+    // New messages from them: look again while the chat is open.
+    const timer = window.setInterval(load, 10000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [peerUserId]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages?.length]);
+  const send = () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    void callTool('send_chat_message', { peerUserId, text: body })
+      .then((payload) => { setText(''); setMessages((list) => [...(list ?? []), payload.message as ChatMessage]); })
+      .catch(() => setFailed(true))
+      .finally(() => setSending(false));
+  };
+  return (
+    <div class="ix-chat">
+      <div class="ix-chat-log">
+        {messages === null && !failed && <p class="ix-note">loading…</p>}
+        {messages?.length === 0 && <p class="ix-note">say hi to {first}.</p>}
+        {messages?.map((m) => (
+          <div key={m.id} class={`ix-msg${m.mine ? ' mine' : ''}`}>
+            <div class="ix-msg-text">{m.text}</div>
+            <div class="ix-msg-at">{ago(m.at)} ago</div>
+          </div>
+        ))}
+        {failed && <p class="ix-note">couldn't reach the chat. try again in a moment.</p>}
+        <div ref={end} />
+      </div>
+      <form class="ix-chat-box" onSubmit={(event) => { event.preventDefault(); send(); }}>
+        <textarea
+          rows={2}
+          value={text}
+          placeholder={`write to ${first}`}
+          onInput={(event) => setText((event.target as HTMLTextAreaElement).value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }}
+        />
+        <button type="submit" class="ix-btn" disabled={sending || !text.trim()}>send</button>
+      </form>
+    </div>
+  );
+}

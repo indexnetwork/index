@@ -71,6 +71,11 @@ function callIndexTool(name: string, args: Json) {
     case 'reject_opportunity': return indexResult({ opportunity: { ...findOpp(), status: 'rejected' }, chatUrl: null, message: 'Opportunity passed.' }, 'passed');
     case 'principal_send_message': return indexResult({ intentId: args.intentId, messages: [{ id: 'm-1', kind: 'answer', questionId: (args.messages as Json[])[0]?.questionId }] }, 'sent');
     case 'list_intents': return indexResult({ intents: fx.intents, totalWaitingOpportunities: 3, pagination: { page: 1, limit: 20, total: 3 } }, 'Intents');
+    case 'get_chat': return indexResult({ messages: [
+      { id: 'c-1', mine: false, text: 'Hi! Our agents said we should talk about the demo night.', at: new Date(Date.now() - 7200e3).toISOString() },
+      { id: 'c-2', mine: true, text: 'Yes, happy to. Does Thursday work for a call?', at: new Date(Date.now() - 3600e3).toISOString() },
+    ] }, '2 messages');
+    case 'send_chat_message': return indexResult({ message: { id: `c-${Date.now()}`, mine: true, text: args.text, at: new Date().toISOString() } }, 'Sent');
     case 'get_intent_conversation': return indexResult({ conversations: fx.conversations }, 'Questions');
     case 'get_my_profile': return indexResult({ profile: fx.profile, missing: ['location'] }, 'Profile');
     case 'open_index': {

@@ -193,6 +193,16 @@ a { color: inherit; }
 .ix-pane-sec p { margin: 0; font-size: 13.5px; line-height: 1.55; }
 .ix-label { font: 700 10.5px var(--ix-mono); letter-spacing: 2px; text-transform: uppercase; color: var(--ix-ink2); }
 .ix-chat-off { padding: 28px 22px; color: var(--ix-dim); font-size: 13px; }
+.ix-pane-body:has(.ix-chat) { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; }
+.ix-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ix-chat-log { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.ix-msg { max-width: 82%; align-self: flex-start; }
+.ix-msg.mine { align-self: flex-end; text-align: right; }
+.ix-msg-text { display: inline-block; text-align: left; padding: 8px 12px; border-radius: 14px; background: var(--ix-sel); font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ix-msg.mine .ix-msg-text { background: var(--ix-ink); color: var(--ix-paper); }
+.ix-msg-at { font: 400 10.5px var(--ix-mono); color: var(--ix-dim); margin-top: 3px; padding: 0 4px; }
+.ix-chat-box { flex: none; display: flex; gap: 8px; align-items: flex-end; padding: 10px 14px 14px; border-top: 1px solid var(--ix-line); }
+.ix-chat-box textarea { flex: 1; resize: none; border: 1px solid var(--ix-line); border-radius: var(--ix-radius); background: var(--ix-paper); color: var(--ix-ink); font: inherit; font-size: 13.5px; padding: 8px 10px; }
 
 /* Opportunity rows inside a person (Hermes idx-orow) */
 .ix-orow { border-top: 1px solid var(--ix-line); margin-top: 18px; }
