@@ -1079,11 +1079,15 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
     server.registerTool(
       'open_index',
       {
-        description: 'Open the owner\'s Index home in one view: matches waiting on them, questions from their agent, their intents, and their profile. Use when the owner asks to open or see Index. Hosts that show apps open it from their sidebar or side panel.' + LINK_HINT,
-        inputSchema: emptyInputSchema,
+        description: 'Open the owner\'s Index app beside the chat: matches waiting on them, questions from their agent, their intents, and their profile. Use when the owner asks to open or see Index, or to open one person or intent in it: pass opportunityId to open that match with its person pane, intentId to open that intent\'s page, or page for intents or profile. With no arguments it opens home. Hosts that show apps open it from their sidebar or side panel with no arguments.' + LINK_HINT,
+        inputSchema: z.object({
+          opportunityId: z.string().trim().min(1).optional(),
+          intentId: z.string().trim().min(1).optional(),
+          page: z.enum(['home', 'intents', 'profile']).optional(),
+        }).strict(),
         annotations: hints('Open Index', true, false, false, true),
       },
-      () => runTool('open_index', principal, async () => {
+      (input) => runTool('open_index', principal, async () => {
         const [presented, listed, incoming, profile] = await Promise.all([
           opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating'], limit: 20 }),
           intentService.listIntents(principal.userId, { limit: 50 }),
@@ -1101,6 +1105,23 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           .map((entry) => ({ intentId: entry.intentId, questions: entry.questions.map(questionView) }));
         const missing = profile ? missingProfileFields({ ...profile, socialCount: profile.socials.length }) : [];
         const waiting = opportunities.filter((o) => o.status === 'pending' && !o.viewerCommitted && !o.peerChat).length;
+        // Where the app opens: one match's person pane, one intent's page, or a page.
+        let open: { page: string; opportunityId?: string; intentId?: string } = { page: input.page ?? 'home' };
+        let focus: Record<string, unknown> | null = null;
+        if (input.opportunityId) {
+          const resolved = await resolveOpportunity(input.opportunityId, principal);
+          if ('error' in resolved) return resolved.error;
+          open = { page: 'home', opportunityId: resolved.id };
+          const listedCard = opportunities.find((o) => o.id === resolved.id);
+          if (!listedCard) {
+            const one = await opportunityService.getOpportunityWithPresentation(resolved.id, principal.userId);
+            if (one && !('error' in one)) focus = { ...one, peer: { ...one.peer, url: appLink('u', one.peer.userId) } };
+          }
+        } else if (input.intentId) {
+          const resolved = await resolveIntent(input.intentId, principal);
+          if ('error' in resolved) return resolved.error;
+          open = { page: 'intent', intentId: resolved.id };
+        }
         const questionCount = conversations.reduce((sum, entry) => sum + entry.questions.length, 0);
         return mcpSuccess({
           opportunities,
@@ -1108,7 +1129,9 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           conversations,
           profile: profile ? safeProfile(profile) : null,
           missing,
-        }, `Index home — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
+          open,
+          focus,
+        }, `Index opened beside the chat${open.opportunityId ? ' on that match' : open.intentId ? ' on that intent' : ''} — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
       }),
     );
   }

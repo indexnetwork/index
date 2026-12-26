@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { callTool, requestMode, tellModel, useHost } from '../bridge';
-import { InlineHead, PageCol, SecHead, Workspace } from '../ui';
-import { DecisionNotes, FaceStrip, PersonCard, PersonPane, awaiting, useDecisions, type Opportunity } from './opportunities';
+import { callTool, openInIndex, tellModel } from '../bridge';
+import { InlineHead, PageCol, SecHead } from '../ui';
+import { DecisionNotes, FaceStrip, PersonCard, awaiting, type Decisions, type Opportunity } from './opportunities';
 
 export type Intent = {
   id: string;
@@ -44,7 +44,7 @@ export function IntentList({ items, onOpen }: { items: Intent[]; onOpen: (i: Int
  * sections home has, for this intent only. Picking a person opens the pane.
  */
 export function IntentPage({ intent, onBack, onPick, picked, d }: {
-  intent: Intent; onBack: () => void; onPick: (o: Opportunity) => void; picked?: string; d: ReturnType<typeof useDecisions>;
+  intent: Intent; onBack: () => void; onPick: (o: Opportunity) => void; picked?: string; d: Decisions;
 }) {
   const [matches, setMatches] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState('');
@@ -82,29 +82,13 @@ export function IntentPage({ intent, onBack, onPick, picked, d }: {
   );
 }
 
-/** list_intents and get_intent: rows inline; an intent opens fullscreen as its own page. */
+/** list_intents and get_intent: rows in the chat; a tap opens that intent's page in the Index app. */
 export function IntentsView({ data }: { data: Record<string, unknown> }) {
-  const { displayMode } = useHost();
   const items = (data.intents as Intent[] | undefined) ?? (data.intent ? [data.intent as Intent] : []);
-  const [open, setOpen] = useState<Intent | null>(null);
-  const [person, setPerson] = useState<Opportunity | null>(null);
-  const d = useDecisions();
-
-  if (displayMode === 'inline' || !open) {
-    return (
-      <div class={displayMode === 'inline' ? 'ix-inline' : 'ix-full'}>
-        <InlineHead>intents · {items.length}</InlineHead>
-        <IntentList items={items} onOpen={(i) => { setOpen(i); void requestMode('fullscreen'); }} />
-      </div>
-    );
-  }
   return (
-    <div class="ix-full">
-      <Workspace
-        main={<IntentPage intent={open} d={d} picked={person?.id} onPick={setPerson} onBack={() => { setOpen(null); setPerson(null); }} />}
-        pane={person && <PersonPane o={person} d={d} onClose={() => setPerson(null)} />}
-        onDismiss={() => setPerson(null)}
-      />
+    <div class="ix-inline">
+      <InlineHead open={{ page: 'intents' }} line="open my intents in index">intents · {items.length}</InlineHead>
+      <IntentList items={items} onOpen={(i) => openInIndex({ intentId: i.id }, `open "${intentLabel(i)}" in index`)} />
     </div>
   );
 }

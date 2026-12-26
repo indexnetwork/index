@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { callTool, requestMode, tellModel, useHost } from '../bridge';
+import { callTool, openInIndex, tellModel } from '../bridge';
 import { Avatar, InlineHead, ago, firstName } from '../ui';
 
 export type Turn = { turnIndex: number; seatUserId: string; action: string; message: string; createdAt?: string };
@@ -63,7 +63,6 @@ function NegotiationCard({ n, onOpen, on }: { n: Negotiation; onOpen?: () => voi
 
 /** get_negotiation (one, with turns) and list_negotiations (cards; a tap reads the turns under it). */
 export function NegotiationView({ data }: { data: Record<string, unknown> }) {
-  const { displayMode, canDisplay } = useHost();
   const single = data.negotiation as Negotiation | undefined;
   const list = single ? [single] : (data.negotiations as Negotiation[] | undefined) ?? [];
   const [open, setOpen] = useState<Negotiation | null>(single ?? null);
@@ -89,8 +88,8 @@ export function NegotiationView({ data }: { data: Record<string, unknown> }) {
         <div key={n.opportunityId}>
           <NegotiationCard n={n} on={!single && open?.opportunityId === n.opportunityId} onOpen={single ? undefined : () => read(n)} />
           {open?.opportunityId === n.opportunityId && <AgentLog negotiation={open} />}
-          {open?.opportunityId === n.opportunityId && !open.outcome && displayMode !== 'pip' && canDisplay('pip') && (
-            <div class="ix-foot"><button type="button" class="ix-link" onClick={() => requestMode('pip')}>keep it on screen while they talk ›</button></div>
+          {open?.opportunityId === n.opportunityId && (
+            <div class="ix-foot"><button type="button" class="ix-link" onClick={() => openInIndex({ opportunityId: n.opportunityId }, `open ${n.counterparty.name ?? 'this match'} in index`)}>open {firstName(n.counterparty.name)} in index ›</button></div>
           )}
         </div>
       ))}

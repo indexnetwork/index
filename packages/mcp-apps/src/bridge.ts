@@ -89,4 +89,19 @@ export const tellModel = (text: string) => app.updateModelContext({ content: [{ 
 /** Post a follow-up message into the chat as the owner. */
 export const say = (text: string) => app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => undefined);
 
+export type IndexTarget = { opportunityId?: string; intentId?: string; page?: 'home' | 'intents' | 'profile' };
+
+/**
+ * A card can't open the Index app itself, so it asks the model to: a short
+ * line the owner sees, plus a note only the model reads naming the
+ * open_index call. The card stays in the chat; the app opens beside it.
+ */
+export const openInIndex = (target: IndexTarget, line: string) => app.sendMessage({
+  role: 'user',
+  content: [
+    { type: 'text', text: line },
+    { type: 'text', text: `Call the Index open_index tool with ${JSON.stringify(target)} now, then reply in one short line.`, annotations: { audience: ['assistant'] } },
+  ],
+}).catch(() => undefined);
+
 export const openLink = (url: string) => app.openLink({ url }).catch(() => undefined);

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { say, useHost } from '../bridge';
 import { PageCol, SecHead, Workspace, firstName } from '../ui';
@@ -34,8 +34,23 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
   const questions = waitingQuestions(data);
   const profile = data.profile as Profile | undefined;
   const missing = (data.missing as string[] | undefined) ?? [];
-  const [page, setPage] = useState<Page>({ name: 'home' });
-  const [person, setPerson] = useState<Opportunity | null>(null);
+  // Where the model asked the app to open (open_index's opportunityId, intentId or page).
+  const open = data.open as { page?: string; opportunityId?: string; intentId?: string } | undefined;
+  const focus = data.focus as Opportunity | null | undefined;
+  const target = (): { page: Page; person: Opportunity | null } => {
+    const intent = open?.intentId ? intents.find((i) => i.id === open.intentId) : undefined;
+    const page: Page = intent ? { name: 'intent', intent }
+      : open?.page === 'intents' ? { name: 'intents' }
+      : open?.page === 'profile' ? { name: 'profile' }
+      : { name: 'home' };
+    const person = open?.opportunityId ? opportunities.find((o) => o.id === open.opportunityId) ?? focus ?? null : null;
+    return { page, person };
+  };
+  const [page, setPage] = useState<Page>(() => target().page);
+  const [person, setPerson] = useState<Opportunity | null>(() => target().person);
+  // A later open_index call can land in this same app: follow it.
+  const openKey = JSON.stringify(open ?? null);
+  useEffect(() => { const next = target(); setPage(next.page); setPerson(next.person); }, [openKey]);
   const [showTalking, setShowTalking] = useState(false);
   const d = useDecisions();
 

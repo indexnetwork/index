@@ -73,6 +73,16 @@ export function attachWidgetsToTools(server: McpServer): void {
   }) as McpServer['registerTool'];
 }
 
+/**
+ * The Index app (home) opens only beside the chat, fullscreen; every other
+ * widget is a card in the chat and never moves. A card opens a person or an
+ * intent in the app by asking the model to call open_index.
+ */
+function displayModes(view: WidgetView) {
+  const mode = view === 'home' ? 'fullscreen' : 'inline';
+  return { availableDisplayModes: [mode], preferredDisplayMode: mode };
+}
+
 /** List one ui:// resource per widget view. */
 export function registerWidgetResources(server: McpServer): void {
   const ui = {
@@ -82,11 +92,12 @@ export function registerWidgetResources(server: McpServer): void {
   };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
+    const _meta = { ui, 'openai/ui': displayModes(view) };
     server.registerResource(
       `index-${view}`,
       uri,
-      { title: `Index ${view}`, mimeType: MCP_APP_MIME_TYPE, _meta: { ui } },
-      async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta: { ui } }] }),
+      { title: `Index ${view}`, mimeType: MCP_APP_MIME_TYPE, _meta },
+      async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta }] }),
     );
   }
 }

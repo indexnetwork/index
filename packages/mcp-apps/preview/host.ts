@@ -73,7 +73,11 @@ function callIndexTool(name: string, args: Json) {
     case 'list_intents': return indexResult({ intents: fx.intents, totalWaitingOpportunities: 3, pagination: { page: 1, limit: 20, total: 3 } }, 'Intents');
     case 'get_intent_conversation': return indexResult({ conversations: fx.conversations }, 'Questions');
     case 'get_my_profile': return indexResult({ profile: fx.profile, missing: ['location'] }, 'Profile');
-    case 'open_index': return indexResult({ opportunities: fx.opportunities, intents: fx.intents, conversations: fx.conversations, profile: fx.profile, missing: ['location'] }, 'Index home');
+    case 'open_index': {
+      const open = args.opportunityId ? { page: 'home', opportunityId: args.opportunityId }
+        : args.intentId ? { page: 'intent', intentId: args.intentId } : { page: args.page ?? 'home' };
+      return indexResult({ opportunities: fx.opportunities, intents: fx.intents, conversations: fx.conversations, profile: fx.profile, missing: ['location'], open, focus: null }, 'Index opened beside the chat');
+    }
     default: return { isError: true, content: [{ type: 'text' as const, text: `{"success":false,"code":"unknown_tool","error":"${name}"}` }] };
   }
 }
@@ -158,9 +162,19 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
     return { mode };
   };
   bridge.onmessage = async ({ content }) => {
-    const text = content.map((c) => (c.type === 'text' ? c.text : '')).join(' ');
-    logEvent('ui/message', text);
+    const hidden = (c: (typeof content)[number]) => (c as { annotations?: { audience?: string[] } }).annotations?.audience?.join() === 'assistant';
+    const text = content.filter((c) => !hidden(c)).map((c) => (c.type === 'text' ? c.text : '')).join(' ');
+    const note = content.filter(hidden).map((c) => (c.type === 'text' ? c.text : '')).join(' ');
+    logEvent('ui/message', note ? `${text} · model note: ${note}` : text);
     addUserMessage(text);
+    // Stand in for the model: a note naming open_index opens the app beside the chat.
+    const call = /open_index tool with (\{.*?\})/.exec(note);
+    if (call) {
+      setTimeout(() => {
+        addAssistant('Opened it in Index.');
+        openPanel(JSON.parse(call[1]!) as Json);
+      }, 600);
+    }
     return {};
   };
   bridge.onupdatemodelcontext = async ({ content }) => {
@@ -240,17 +254,19 @@ function applyTheme(next: Theme) {
   for (const { bridge } of bridges) void bridge.sendHostContextChange({ theme, styles: styles(theme) });
 }
 
-function openPanel() {
+function openPanel(args?: Json) {
   const panel = $('#panel');
-  if (panel.dataset.mounted) { document.body.classList.toggle('with-panel'); return; }
+  const slot = panel.querySelector<HTMLElement>('.panel-slot')!;
+  if (panel.dataset.mounted && !args) { document.body.classList.toggle('with-panel'); return; }
+  // A new open_index call replaces whatever the panel showed.
+  slot.replaceChildren();
   panel.dataset.mounted = '1';
   document.body.classList.add('with-panel');
-  const slot = panel.querySelector<HTMLElement>('.panel-slot')!;
   const shell = el('div', 'widget panel-widget');
   const inner = el('div', 'widget-slot');
   shell.append(inner);
   slot.append(shell);
-  mountWidget(inner, { view: 'home', tool: 'open_index', mode: 'fullscreen', available: ['fullscreen'], docked: true });
+  mountWidget(inner, { view: 'home', tool: 'open_index', args: args ?? {}, mode: 'fullscreen', available: ['fullscreen'], docked: true });
 }
 
 function openSidebarApp() {
@@ -281,16 +297,8 @@ function boot() {
 
   if (scene === 'panel') openPanel();
   if (scene === 'sidebar') openSidebarApp();
-  if (scene === 'fullscreen') {
-    const row = el('div', 'msg assistant');
-    row.append(widgetShell({ view: 'opportunities', tool: 'list_opportunities', args: {}, mode: 'fullscreen' }, 'for you'));
-    $('#thread').append(row);
-  }
-  if (scene === 'pip') {
-    const row = el('div', 'msg assistant');
-    row.append(widgetShell({ view: 'negotiation', tool: 'get_negotiation', args: { opportunityId: 'op-june' }, mode: 'pip' }, 'live'));
-    $('#thread').prepend(row);
-  }
+  // A card asked for a person: the app opens beside the chat on them.
+  if (scene === 'fullscreen') openPanel({ opportunityId: 'op-lena' });
 }
 
 function syncLinks() {

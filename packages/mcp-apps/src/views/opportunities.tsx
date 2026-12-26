@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { callTool, openLink, requestMode, say, tellModel, useHost } from '../bridge';
-import { Avatar, InlineHead, PageCol, SecHead, Workspace, ago, firstName, useUndo, type Person } from '../ui';
+import { callTool, openInIndex, openLink, say, tellModel } from '../bridge';
+import { Avatar, InlineHead, ago, firstName, useUndo, type Person } from '../ui';
 import { AgentLog, type Negotiation } from './negotiation';
 
 export type Opportunity = {
@@ -196,41 +196,24 @@ export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; on
   );
 }
 
-/** list_opportunities, get_opportunity, accept/reject: cards inline; fullscreen, the list with the person pane. */
+/**
+ * list_opportunities, get_opportunity, accept/reject: cards in the chat, and
+ * they stay there. A tap opens that person in the Index app beside the chat.
+ */
 export function OpportunitiesView({ data }: { data: Record<string, unknown> }) {
-  const { displayMode } = useHost();
   const single = (data.opportunity as Opportunity | undefined) ?? null;
   const items = (data.opportunities as Opportunity[] | undefined) ?? (single ? [single] : []);
-  const [open, setOpen] = useState<Opportunity | null>(single);
   const d = useDecisions();
-
-  useEffect(() => { if (displayMode === 'inline' && !single) setOpen(null); }, [displayMode]);
   const waiting = items.filter((o) => awaiting(o) && !d.decided[o.id]).length;
   const head = waiting === items.length ? `agents agreed. your call · ${waiting}` : `for you · ${items.length}`;
-
-  if (displayMode === 'inline') {
-    return (
-      <div class="ix-inline">
-        <InlineHead>{head}</InlineHead>
-        <DecisionNotes d={d} />
-        {!items.length && <div class="ix-empty">nothing waiting right now. your agent keeps looking.</div>}
-        {items.map((o) => <PersonCard key={o.id} o={o} d={d} onOpen={(next) => { setOpen(next); void requestMode('fullscreen'); }} />)}
-      </div>
-    );
-  }
   return (
-    <div class="ix-full">
-      <Workspace
-        main={(
-          <PageCol title="for you" sub={waiting ? `${waiting} waiting on you · accept and pass are yours alone` : undefined}>
-            <DecisionNotes d={d} />
-            <SecHead>{head}</SecHead>
-            {items.map((o) => <PersonCard key={o.id} o={o} d={d} on={open?.id === o.id} onOpen={setOpen} />)}
-          </PageCol>
-        )}
-        pane={open && <PersonPane o={open} d={d} onClose={() => setOpen(null)} />}
-        onDismiss={() => setOpen(null)}
-      />
+    <div class="ix-inline">
+      <InlineHead>{head}</InlineHead>
+      <DecisionNotes d={d} />
+      {!items.length && <div class="ix-empty">nothing waiting right now. your agent keeps looking.</div>}
+      {items.map((o) => (
+        <PersonCard key={o.id} o={o} d={d} onOpen={(next) => openInIndex({ opportunityId: next.id }, `open ${next.peer.name ?? 'this match'} in index`)} />
+      ))}
     </div>
   );
 }

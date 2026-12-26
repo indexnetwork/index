@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { requestMode, useHost } from './bridge';
+import { openInIndex, type IndexTarget } from './bridge';
 
 export type Person = { userId?: string; id?: string; name?: string | null; avatar?: string | null };
 
@@ -22,13 +22,10 @@ export function SecHead({ children, right }: { children: ComponentChildren; righ
   return <div class="ix-sec"><span>{children}</span>{right}</div>;
 }
 
-/** The inline card's head carries "open ⤢" when the host can go fullscreen. */
-export function InlineHead({ children }: { children: ComponentChildren }) {
-  const { canDisplay } = useHost();
+/** The inline card's head: the section, and "open in index ›" to see it in the Index app beside the chat. */
+export function InlineHead({ children, open, line }: { children: ComponentChildren; open?: IndexTarget; line?: string }) {
   return (
-    <SecHead right={canDisplay('fullscreen')
-      ? <button type="button" class="ix-open" onClick={() => requestMode('fullscreen')}>open ⤢</button>
-      : undefined}>
+    <SecHead right={<button type="button" class="ix-open" onClick={() => openInIndex(open ?? {}, line ?? 'open index')}>open in index ›</button>}>
       {children}
     </SecHead>
   );
