@@ -148,8 +148,7 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
           {missing.length > 0 && <span class="ix-dot" aria-label="profile has gaps" />}
         </button>
       </header>
-      <Workspace main={main} pane={person && <PersonPane o={person} d={d} onClose={() => setPerson(null)} />}
-        onDismiss={() => setPerson(null)} />
+      <Workspace main={main} pane={person && <PersonPane o={person} d={d} onClose={() => setPerson(null)} />} />
     </div>
   );
 }

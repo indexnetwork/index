@@ -231,6 +231,6 @@ a { color: inherit; }
 
 /* Narrow: the person sidebar slides over the page's right side; the page stays put behind it */
 .ix-workspace { position: relative; }
-.ix-workspace.narrow .ix-pane { position: absolute; top: 0; right: 0; bottom: 0; width: min(calc(100% - 44px), 520px); box-shadow: -8px 0 24px color-mix(in srgb, #000 14%, transparent); z-index: 2; }
-.ix-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ix-ink) 12%, transparent); z-index: 1; }
+/* Narrow: the person takes the whole app, over the tabs too; × goes back. */
+.ix-workspace.narrow .ix-pane { position: fixed; inset: 0; width: auto; border-left: 0; z-index: 20; }
 .ix-app.ix-inline .ix-workspace.narrow { min-height: 520px; }

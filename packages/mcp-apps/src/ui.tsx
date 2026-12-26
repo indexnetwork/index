@@ -53,14 +53,13 @@ export function useNarrow(limit = 680) {
 /**
  * The workspace (Hermes idx-workspace): the page, and the person you picked
  * in a sidebar on the right. The sidebar is always a sidebar: beside the
- * page when there's room, over its right side when there isn't.
+ * page when there's room, over the whole app when there isn't.
  */
-export function Workspace({ main, pane, onDismiss }: { main: ComponentChildren; pane?: ComponentChildren | null; onDismiss?: () => void }) {
+export function Workspace({ main, pane }: { main: ComponentChildren; pane?: ComponentChildren | null }) {
   const narrow = useNarrow();
   return (
     <div class={`ix-workspace${narrow ? ' narrow' : ''}`}>
       <main class="ix-main">{main}</main>
-      {pane && narrow && <div class="ix-scrim" onClick={onDismiss} aria-hidden="true" />}
       {pane}
     </div>
   );
