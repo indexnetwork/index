@@ -23,10 +23,12 @@ if (!built.success) {
 }
 const script = (await built.outputs[0]!.text()).replace(/<\/(script)/gi, '<\\/$1');
 const style = readFileSync(join(root, 'src/theme.css'), 'utf8');
+// The panel's label icon (ChatGPT reads the page favicon): Index's mark, white on a black tile.
+const ICON = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#000"/><path transform="translate(4 3.5)" d="M9.42398 4.27003V12.7313H6.57739V4.27003H9.42398L6.6103 1.5H3.75V9.94779L9.3897 15.5H12.25V7.05221L9.42398 4.27003Z" fill="#fff"/></svg>')}">`;
 
 export function page(view: string, js = script, css = style): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
-    + `<title>Index</title><style>${css}</style></head>`
+    + `<title>Index</title>${ICON}<style>${css}</style></head>`
     + `<body data-view="${view}"><div id="root"></div><script type="module">${js}</script></body></html>`;
 }
 
@@ -40,10 +42,11 @@ export const WIDGET_VIEWS = ${JSON.stringify(VIEWS)} as const;
 export type WidgetView = (typeof WIDGET_VIEWS)[number];
 const SCRIPT = ${JSON.stringify(script)};
 const STYLE = ${JSON.stringify(style)};
+const ICON = ${JSON.stringify(ICON)};
 /** One self-contained page per view: the shared bundle with \`data-view\` on <body>. */
 export function widgetHtml(view: WidgetView): string {
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Index</title><style>' + STYLE + '</style></head>'
+    + '<title>Index</title>' + ICON + '<style>' + STYLE + '</style></head>'
     + '<body data-view="' + view + '"><div id="root"></div><script type="module">' + SCRIPT + '</script></body></html>';
 }
 `);

@@ -64,6 +64,8 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
         .catch(() => undefined);
     }
   }, [openKey]);
+  // The panel's label (ChatGPT reads document.title): the person you're looking at, else Index.
+  useEffect(() => { document.title = person?.peer.name || 'Index'; }, [person?.peer.name]);
   const [showTalking, setShowTalking] = useState(false);
   const d = useDecisions();
 
