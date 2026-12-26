@@ -6,6 +6,7 @@
  * fixtures shaped like Index's real tool results.
  *
  *   ?theme=light|dark
+ *   ?scene=chat|link|sidebar
  */
 import { AppBridge, PostMessageTransport, type McpUiDisplayMode, type McpUiHostContext } from '@modelcontextprotocol/ext-apps/app-bridge';
 
@@ -13,9 +14,11 @@ import * as fx from './fixtures';
 
 type Json = Record<string, unknown>;
 type Theme = 'light' | 'dark';
+type Scene = 'chat' | 'link' | 'sidebar';
 
 const params = new URLSearchParams(location.search);
 let theme: Theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+const scene = (params.get('scene') ?? 'chat') as Scene;
 
 /* ── ChatGPT's palette, sent as the standard MCP Apps style variables ───── */
 const FONT_SANS = 'ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, "Apple Color Emoji", Arial, sans-serif';
@@ -70,6 +73,11 @@ function callIndexTool(name: string, args: Json) {
     case 'list_intents': return indexResult({ intents: fx.intents, totalWaitingOpportunities: 3, pagination: { page: 1, limit: 20, total: 3 } }, 'Intents');
     case 'get_intent_conversation': return indexResult({ conversations: fx.conversations }, 'Questions');
     case 'get_my_profile': return indexResult({ profile: fx.profile, missing: ['location'] }, 'Profile');
+    case 'open_index': {
+      const open = args.opportunityId ? { page: 'home', opportunityId: args.opportunityId }
+        : args.intentId ? { page: 'intent', intentId: args.intentId } : { page: args.page ?? 'home' };
+      return indexResult({ opportunities: fx.opportunities, intents: fx.intents, conversations: fx.conversations, profile: fx.profile, missing: ['location'], open, focus: null }, 'Index opened beside the chat');
+    }
     default: return { isError: true, content: [{ type: 'text' as const, text: `{"success":false,"code":"unknown_tool","error":"${name}"}` }] };
   }
 }
@@ -109,8 +117,9 @@ function confirmTool(name: string, args: Json): Promise<boolean> {
 }
 
 const bridges = new Set<{ bridge: AppBridge; frame: HTMLIFrameElement }>();
+let sidebarBridge: AppBridge | null = null;
 
-type Mount = { view: string; tool: string; args?: Json; mode?: McpUiDisplayMode; available?: McpUiDisplayMode[]; dims?: McpUiHostContext['containerDimensions']; docked?: boolean };
+type Mount = { view: string; tool: string; args?: Json; mode?: McpUiDisplayMode; available?: McpUiDisplayMode[]; dims?: McpUiHostContext['containerDimensions']; docked?: boolean; deepLink?: string };
 
 /**
  * Render one widget: an iframe on the real bundle, an AppBridge on it, then
@@ -130,6 +139,7 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
     deviceCapabilities: { hover: true, touch: false },
     toolInfo: { tool: { name: spec.tool, inputSchema: { type: 'object' } } },
     ...(spec.dims ? { containerDimensions: spec.dims } : {}),
+    ...(spec.deepLink ? { 'openai/deepLink': { url: spec.deepLink } } : {}),
   });
 
   const bridge = new AppBridge(null, { name: 'ChatGPT (local preview)', version: '0.1.0' },
@@ -165,7 +175,13 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
     logEvent('model context', (content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join(' '));
     return {};
   };
-  bridge.onopenlink = async ({ url }) => { logEvent('open link', url); return {}; };
+  bridge.onopenlink = async ({ url }) => {
+    logEvent('open link', url);
+    // A card's deep link into the sidebar app, as chatgpt.com/plugins/<id>/app/open_index?path= opens it.
+    const deep = /\/app\/open_index\?path=([^&]*)/.exec(url);
+    if (deep) openSidebarApp(decodeURIComponent(deep[1]!));
+    return {};
+  };
   bridge.oninitialized = () => {
     void bridge.sendToolInput({ arguments: spec.args ?? {} });
     void bridge.sendToolResult(callIndexTool(spec.tool, spec.args ?? {}) as never);
@@ -174,6 +190,7 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
   queueMicrotask(() => bridge.connect(new PostMessageTransport(frame.contentWindow!, frame.contentWindow!)).catch((error) => logEvent('error', String(error))));
   bridge.onerror = (error) => logEvent('error', String(error));
   bridges.add({ bridge, frame });
+  if (spec.docked) sidebarBridge = bridge;
   if (mode !== 'inline' && !spec.docked) setDisplay(slot, frame, mode, () => undefined);
 }
 
@@ -238,17 +255,44 @@ function applyTheme(next: Theme) {
   for (const { bridge } of bridges) void bridge.sendHostContextChange({ theme, styles: styles(theme) });
 }
 
+/** The Index sidebar app; a deep link opens it on that place, or moves it there if it's open. */
+function openSidebarApp(path?: string) {
+  document.body.classList.add('app-open');
+  $('#nav-index').classList.add('on');
+  const host = $('#app-surface');
+  if (host.dataset.mounted) {
+    if (path && sidebarBridge) void (sidebarBridge as unknown as { notification: (n: Json) => Promise<void> }).notification({ method: 'openai/notifications/navigate', params: { url: path } });
+    return;
+  }
+  host.dataset.mounted = '1';
+  const shell = el('div', 'widget app-widget');
+  const inner = el('div', 'widget-slot');
+  shell.append(inner);
+  host.append(shell);
+  mountWidget(inner, { view: 'home', tool: 'open_index', mode: 'fullscreen', available: ['fullscreen'], docked: true, deepLink: path });
+}
+
 function boot() {
   applyTheme(theme);
   conversation();
+  $('#nav-index').onclick = () => openSidebarApp('/');
+  $('#nav-chat').onclick = () => { document.body.classList.remove('app-open'); $('#nav-index').classList.remove('on'); };
+  $('#app-close').onclick = () => { document.body.classList.remove('app-open'); $('#nav-index').classList.remove('on'); };
   for (const b of document.querySelectorAll<HTMLAnchorElement>('[data-theme-set]')) {
     b.onclick = (event) => { event.preventDefault(); applyTheme(b.dataset.themeSet as Theme); syncLinks(); };
   }
   syncLinks();
 
+  if (scene === 'sidebar') openSidebarApp('/');
+  // A card's deep link: the sidebar app opens on that person.
+  if (scene === 'link') openSidebarApp('/o/op-lena');
 }
 
 function syncLinks() {
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-scene]')) {
+    a.href = `?scene=${a.dataset.scene}&theme=${theme}`;
+    a.classList.toggle('on', a.dataset.scene === scene);
+  }
   for (const b of document.querySelectorAll<HTMLAnchorElement>('[data-theme-set]')) b.classList.toggle('on', b.dataset.themeSet === theme);
 }
 

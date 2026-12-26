@@ -1,5 +1,8 @@
-import { openWeb } from '../bridge';
-import { InlineHead } from '../ui';
+import { useEffect, useState } from 'preact/hooks';
+
+import { callTool, openApp, tellModel } from '../bridge';
+import { InlineHead, PageCol, SecHead } from '../ui';
+import { DecisionNotes, FaceStrip, PersonCard, awaiting, type Decisions, type Opportunity } from './opportunities';
 
 export type Intent = {
   id: string;
@@ -36,13 +39,56 @@ export function IntentList({ items, onOpen }: { items: Intent[]; onOpen: (i: Int
   );
 }
 
+/**
+ * One intent's page (web /i/:id): "◂ intents", its words, then the same
+ * sections home has, for this intent only. Picking a person opens the pane.
+ */
+export function IntentPage({ intent, onBack, onPick, picked, d }: {
+  intent: Intent; onBack: () => void; onPick: (o: Opportunity) => void; picked?: string; d: Decisions;
+}) {
+  const [matches, setMatches] = useState<Opportunity[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    void tellModel(`The owner opened their intent "${intentLabel(intent)}" (intent ${intent.id}).`);
+    callTool('list_opportunities', { intentId: intent.id })
+      .then((done) => setMatches((done.opportunities as Opportunity[]) ?? []))
+      .catch((failure: Error) => setError(failure.message));
+  }, [intent.id]);
+
+  const yours = (matches ?? []).filter(awaiting);
+  const talking = (matches ?? []).filter((o) => o.status === 'negotiating');
+  const off = paused(intent);
+  return (
+    <PageCol back={{ label: 'intents', onClick: onBack }} title={intentLabel(intent)}
+      sub={<>{off ? `${off} · your agent isn't looking` : 'your agent is looking'}</>}>
+      <DecisionNotes d={d} />
+      {error && <div class="ix-err" role="alert">{error}</div>}
+      {!matches && !error && <div class="ix-empty">loading…</div>}
+      {matches && !yours.length && !talking.length && <div class="ix-empty">nothing for this intent yet. your agent keeps looking.</div>}
+      {yours.length > 0 && (
+        <>
+          <SecHead>agents agreed. your call · {yours.length}</SecHead>
+          {yours.map((o) => <PersonCard key={o.id} o={o} d={d} on={picked === o.id} onOpen={onPick} />)}
+        </>
+      )}
+      {talking.length > 0 && (
+        <>
+          <SecHead>in progress</SecHead>
+          <FaceStrip people={talking.map((o) => o.peer)} text={`your agent is talking with ${talking.length} ${talking.length === 1 ? 'person' : 'people'}`} />
+          {talking.map((o) => <PersonCard key={o.id} o={o} d={d} on={picked === o.id} onOpen={onPick} />)}
+        </>
+      )}
+    </PageCol>
+  );
+}
+
 /** list_intents and get_intent: rows in the chat; a tap opens that intent's page in the Index app. */
 export function IntentsView({ data }: { data: Record<string, unknown> }) {
   const items = (data.intents as Intent[] | undefined) ?? (data.intent ? [data.intent as Intent] : []);
   return (
     <div class="ix-inline">
       <InlineHead href="/intents">intents · {items.length}</InlineHead>
-      <IntentList items={items} onOpen={(i) => openWeb(i.url ?? `/i/${i.id}`)} />
+      <IntentList items={items} onOpen={(i) => openApp(`/i/${i.id}`)} />
     </div>
   );
 }

@@ -21,7 +21,11 @@ Bun.serve({
     if (pathname === '/host.js') return hostScript();
     if (pathname === '/icon.svg') return new Response(Bun.file(join(root, '../chatgpt-plugin/assets/icon.svg')));
     const widget = pathname.match(/^\/widgets\/([a-z]+)\.html$/);
-    if (widget) return new Response(Bun.file(join(root, 'dist', `${widget[1]}.html`)), { headers: { 'content-type': 'text/html' } });
+    // Stamp what the MCP server stamps, with a stand-in plugin id so cards deep-link.
+    if (widget) {
+      const html = (await Bun.file(join(root, 'dist', `${widget[1]}.html`)).text()).replace('<body ', '<body data-web="https://index.network" data-plugin="index-preview" ');
+      return new Response(html, { headers: { 'content-type': 'text/html' } });
+    }
     return new Response('not found', { status: 404 });
   },
 });

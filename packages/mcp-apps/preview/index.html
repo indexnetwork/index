@@ -72,8 +72,6 @@
   .widget.is-fullscreen ~ .composer-wrap { z-index: 30; }
 
   /* Side panel (thread entrypoint) */
-  #panel { width: 440px; flex: none; border-left: 1px solid var(--line); display: none; flex-direction: column; background: var(--main); }
-  body.with-panel #panel { display: flex; }
   .panel-head { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; font-weight: 500; font-size: 15px; border-bottom: 1px solid var(--line); }
   .panel-head .grow { flex: 1; }
   .panel-slot { flex: 1; min-height: 0; }
@@ -123,6 +121,8 @@
     <button class="sb-item" id="nav-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>New chat</button>
     <button class="sb-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search chats</button>
     <button class="sb-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>Library</button>
+    <div class="sb-label">Apps</div>
+    <button class="sb-item" id="nav-index"><img src="/icon.svg" alt="" class="app-icon">Index</button>
     <div class="sb-label">Chats</div>
     <div class="sb-chat on">Who should I meet this week</div>
     <div class="sb-chat">Pre-seed deck outline</div>
@@ -141,6 +141,10 @@
     <div class="body">
       <div id="scroll"><div id="thread"></div></div>
     </div>
+    <div id="app-view">
+      <header class="topbar"><div style="display:flex;align-items:center;gap:10px;font-weight:500"><button class="widget-close" id="app-close" aria-label="Close">✕</button><img src="/icon.svg" alt="" class="app-icon">Index</div></header>
+      <div id="app-surface"></div>
+    </div>
     <div class="composer-wrap">
       <div class="composer">
         <span class="round">＋</span><span class="grow">Ask anything</span><span class="round">🎙</span><span class="round send">↑</span>
@@ -150,7 +154,9 @@
   </div>
 
   <div id="preview-bar">
-    <div>preview · <a href="#" data-theme-set="light">light</a><a href="#" data-theme-set="dark">dark</a>
+    <div>preview ·
+      <a data-scene="chat">inline</a><a data-scene="link">card → sidebar app</a><a data-scene="sidebar">sidebar app</a>
+      · <a href="#" data-theme-set="light">light</a><a href="#" data-theme-set="dark">dark</a>
     </div>
     <div id="events"></div>
   </div>

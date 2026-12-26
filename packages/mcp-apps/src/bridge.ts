@@ -19,6 +19,8 @@ const emit = () => listeners.forEach((listener) => listener());
 
 function applyContext(next: McpUiHostContext) {
   context = { ...context, ...next };
+  const deep = (next as Json)['openai/deepLink'] as { url?: string } | undefined;
+  if (deep?.url) link = pathOf(deep.url);
   if (next.theme) applyDocumentTheme(next.theme);
   if (next.styles?.variables) applyHostStyleVariables(next.styles.variables);
   if (next.styles?.css?.fonts) applyHostFonts(next.styles.css.fonts);
@@ -47,6 +49,23 @@ app.ontoolinput = (params) => { input = (params.arguments ?? null) as Json | nul
 app.ontoolresult = (params) => { result = payloadOf(params as ToolResult); emit(); };
 app.onteardown = async () => ({});
 
+/*
+ * Deep links into the sidebar app. ChatGPT hands the app an Index web path:
+ * at open in hostContext["openai/deepLink"].url, later through
+ * openai/notifications/navigate, and on desktop a clicked index.network link
+ * arrives whole through openai/notifications/deepLink.
+ */
+let link: string | null = null;
+const pathOf = (url: string) => { try { const u = new URL(url, 'https://index.invalid'); return u.pathname + u.search; } catch { return null; } };
+const follow = (url: string) => { link = pathOf(url); emit(); };
+// Read straight off the host channel: registering them with the SDK would pull in a second zod (~250 KB).
+const LINK_NOTIFICATIONS = new Set(['openai/notifications/navigate', 'openai/notifications/deepLink']);
+window.addEventListener('message', (event) => {
+  if (event.source !== window.parent) return;
+  const message = event.data as { method?: string; params?: { url?: unknown } } | null;
+  if (message && LINK_NOTIFICATIONS.has(message.method ?? '') && typeof message.params?.url === 'string') follow(message.params.url);
+});
+
 export const ready = app.connect().then(() => {
   applyContext(app.getHostContext() ?? {});
 });
@@ -68,6 +87,7 @@ export function useHost() {
     displayMode: (context.displayMode ?? 'inline') as McpUiDisplayMode,
     canDisplay: (mode: McpUiDisplayMode) => (context.availableDisplayModes ?? []).includes(mode),
     tool: context.toolInfo?.tool?.name as string | undefined,
+    link,
   };
 }
 
@@ -98,4 +118,28 @@ export const openLink = (url: string) => app.openLink({ url }).catch(() => undef
 export const openWeb = (to: string) => {
   const base = (document.body.dataset.web ?? 'https://index.network').replace(/\/+$/, '');
   return openLink(/^https?:/.test(to) ? to : `${base}${to}`);
+};
+
+/** One place in Index, as an Index web path names it: /, /intents, /profile, /i/<id>, /o/<id>. */
+export type IndexTarget = { page: 'home' | 'intents' | 'profile' | 'intent'; opportunityId?: string; intentId?: string };
+
+export function targetOf(path: string | null | undefined): IndexTarget | null {
+  if (!path) return null;
+  const [, kind, id] = /^\/([a-z]+)\/?([^/?#]*)/.exec(path) ?? [];
+  if (kind === 'o' && id) return { page: 'home', opportunityId: id };
+  if (kind === 'i' && id) return { page: 'intent', intentId: id };
+  if (kind === 'intents') return { page: 'intents' };
+  if (kind === 'profile') return { page: 'profile' };
+  return { page: 'home' };
+}
+
+/**
+ * Open a place in the Index sidebar app: a ChatGPT deep link when the server
+ * stamped the plugin id (data-plugin), else that place on Index web (webUrl,
+ * or the same path), which ChatGPT desktop also opens in the app.
+ */
+export const openApp = (path: string, webUrl?: string) => {
+  const plugin = document.body.dataset.plugin;
+  if (!plugin) return openWeb(webUrl ?? path);
+  return openLink(`https://chatgpt.com/plugins/${encodeURIComponent(plugin)}/app/open_index?path=${encodeURIComponent(path)}`);
 };

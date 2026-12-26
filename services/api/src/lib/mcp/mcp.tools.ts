@@ -16,6 +16,7 @@ import { RuntimeConflictError } from '../agent/runtime-errors';
 import { actionLink, appLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
+import { mcpAppsEnabled } from './apps/mcp.apps';
 import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
 import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
@@ -1073,4 +1074,74 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
 
   registerOpportunityAction('accept_opportunity');
   registerOpportunityAction('reject_opportunity');
+
+  if (mcpAppsEnabled()) {
+    server.registerTool(
+      'open_index',
+      {
+        description: 'Open the owner\'s Index app in the ChatGPT sidebar: matches waiting on them, questions from their agent, their intents, and their profile. The owner opens it from the sidebar or a link; the model does not call it. url (an Index link) or opportunityId, intentId, or page pick where it opens; with nothing it opens home.' + LINK_HINT,
+        inputSchema: z.object({
+          url: z.string().trim().url().optional(),
+          opportunityId: z.string().trim().min(1).optional(),
+          intentId: z.string().trim().min(1).optional(),
+          page: z.enum(['home', 'intents', 'profile']).optional(),
+        }).strict(),
+        annotations: hints('Open Index', true, false, false, true),
+      },
+      (args) => runTool('open_index', principal, async () => {
+        // A desktop index.network link arrives whole: read the place from its path.
+        const linked = /^\/(o|i|intents|profile)(?:\/([^/?#]+))?/.exec(args.url ? new URL(args.url).pathname : '');
+        const input = {
+          ...args,
+          ...(linked?.[1] === 'o' && linked[2] && { opportunityId: linked[2] }),
+          ...(linked?.[1] === 'i' && linked[2] && { intentId: linked[2] }),
+          ...((linked?.[1] === 'intents' || linked?.[1] === 'profile') && { page: linked[1] as 'intents' | 'profile' }),
+        };
+        const [presented, listed, incoming, profile] = await Promise.all([
+          opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating'], limit: 20 }),
+          intentService.listIntents(principal.userId, { limit: 50 }),
+          negotiationService.list(principal.userId),
+          userService.findWithGraph(principal.userId),
+        ]);
+        const opportunities = 'error' in presented ? [] : presented.opportunities.map(opportunityCard);
+        const intents = listed.intents.map(conciseIntent);
+        const scopes = [
+          ...listed.intents.map((intent) => intent.id),
+          ...incoming.filter((row) => row.intentId === null).map((row) => negotiationScope(null, row.opportunityId)),
+        ];
+        const conversations = (await conversationService.intentConversations(principal.userId, scopes))
+          .filter((entry) => entry.questions.length > 0)
+          .map((entry) => ({ intentId: entry.intentId, questions: entry.questions.map(questionView) }));
+        const missing = profile ? missingProfileFields({ ...profile, socialCount: profile.socials.length }) : [];
+        const waiting = opportunities.filter((o) => o.status === 'pending' && !o.viewerCommitted && !o.peerChat).length;
+        // Where the app opens: one match's person pane, one intent's page, or a page.
+        let open: { page: string; opportunityId?: string; intentId?: string } = { page: input.page ?? 'home' };
+        let focus: Record<string, unknown> | null = null;
+        if (input.opportunityId) {
+          const resolved = await resolveOpportunity(input.opportunityId, principal);
+          if ('error' in resolved) return resolved.error;
+          open = { page: 'home', opportunityId: resolved.id };
+          const listedCard = opportunities.find((o) => o.id === resolved.id);
+          if (!listedCard) {
+            const one = await opportunityService.getOpportunityWithPresentation(resolved.id, principal.userId);
+            if (one && !('error' in one)) focus = { ...one, peer: { ...one.peer, url: appLink('u', one.peer.userId) } };
+          }
+        } else if (input.intentId) {
+          const resolved = await resolveIntent(input.intentId, principal);
+          if ('error' in resolved) return resolved.error;
+          open = { page: 'intent', intentId: resolved.id };
+        }
+        const questionCount = conversations.reduce((sum, entry) => sum + entry.questions.length, 0);
+        return mcpSuccess({
+          opportunities,
+          intents,
+          conversations,
+          profile: profile ? safeProfile(profile) : null,
+          missing,
+          open,
+          focus,
+        }, `Index opened${open.opportunityId ? ' on that match' : open.intentId ? ' on that intent' : ''} — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
+      }),
+    );
+  }
 }
