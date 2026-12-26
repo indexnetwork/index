@@ -103,6 +103,7 @@ export function IntentsView({ data }: { data: Record<string, unknown> }) {
       <Workspace
         main={<IntentPage intent={open} d={d} picked={person?.id} onPick={setPerson} onBack={() => { setOpen(null); setPerson(null); }} />}
         pane={person && <PersonPane o={person} d={d} onClose={() => setPerson(null)} />}
+        onDismiss={() => setPerson(null)}
       />
     </div>
   );

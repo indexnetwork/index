@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { callTool, openLink, requestMode, say, tellModel, useHost } from '../bridge';
-import { Avatar, InlineHead, PageCol, SecHead, Workspace, ago, firstName, useNarrow, useUndo, type Person } from '../ui';
+import { Avatar, InlineHead, PageCol, SecHead, Workspace, ago, firstName, useUndo, type Person } from '../ui';
 import { AgentLog, type Negotiation } from './negotiation';
 
 export type Opportunity = {
@@ -123,7 +123,6 @@ export function FaceStrip({ people, text, onClick }: { people: Person[]; text: s
  * profile, their intent, the agents' turns. Never a model-written case.
  */
 export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; onClose: () => void }) {
-  const narrow = useNarrow();
   const [tab, setTab] = useState<'summary' | 'chat'>('summary');
   const [negotiation, setNegotiation] = useState<Negotiation | null>(null);
   const [logOpen, setLogOpen] = useState(o.status === 'negotiating');
@@ -145,11 +144,9 @@ export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; on
   const chatUrl = o.peerChat?.url;
   const first = firstName(o.peer.name);
   return (
-    <aside class={`ix-pane${narrow ? ' alone' : ''}`} aria-label={o.peer.name ?? 'match'}>
+    <aside class="ix-pane" aria-label={o.peer.name ?? 'match'}>
       <div class="ix-pane-head">
-        {narrow
-          ? <div class="ix-pane-back"><button type="button" class="ix-back" onClick={onClose}>◂ back</button></div>
-          : <button type="button" class="ix-pane-close" aria-label="close" onClick={onClose}>×</button>}
+        <button type="button" class="ix-pane-close" aria-label="close" onClick={onClose}>×</button>
         <div class="ix-pane-id">
           <Avatar person={o.peer} size="lg" />
           <div class="ix-pane-who">
@@ -232,6 +229,7 @@ export function OpportunitiesView({ data }: { data: Record<string, unknown> }) {
           </PageCol>
         )}
         pane={open && <PersonPane o={open} d={d} onClose={() => setOpen(null)} />}
+        onDismiss={() => setOpen(null)}
       />
     </div>
   );

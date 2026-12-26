@@ -53,8 +53,8 @@ export function PageCol({ title, actions, sub, back, children }: {
   );
 }
 
-/** Narrow (the side panel, a phone): the pane replaces the column instead of sitting beside it. */
-export function useNarrow(limit = 760) {
+/** Narrow (the side panel, a phone): the pane slides over the page instead of sitting beside it. */
+export function useNarrow(limit = 680) {
   const [narrow, setNarrow] = useState(() => window.innerWidth < limit);
   useEffect(() => {
     const onResize = () => setNarrow(window.innerWidth < limit);
@@ -64,12 +64,17 @@ export function useNarrow(limit = 760) {
   return narrow;
 }
 
-/** The workspace (Hermes idx-workspace): the page, and the person you picked on the right. */
-export function Workspace({ main, pane }: { main: ComponentChildren; pane?: ComponentChildren | null }) {
+/**
+ * The workspace (Hermes idx-workspace): the page, and the person you picked
+ * in a sidebar on the right. The sidebar is always a sidebar: beside the
+ * page when there's room, over its right side when there isn't.
+ */
+export function Workspace({ main, pane, onDismiss }: { main: ComponentChildren; pane?: ComponentChildren | null; onDismiss?: () => void }) {
   const narrow = useNarrow();
   return (
-    <div class="ix-workspace">
-      {!(narrow && pane) && <main class="ix-main">{main}</main>}
+    <div class={`ix-workspace${narrow ? ' narrow' : ''}`}>
+      <main class="ix-main">{main}</main>
+      {pane && narrow && <div class="ix-scrim" onClick={onDismiss} aria-hidden="true" />}
       {pane}
     </div>
   );

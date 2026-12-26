@@ -228,3 +228,9 @@ a { color: inherit; }
 .ix-full > .ix-sec:first-child { padding-top: 18px; }
 .ix-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ix-orange); display: inline-block; margin-left: 2px; }
 .ix-page-head + .ix-irow { border-top: 1px solid var(--ix-line); margin-top: 14px; }
+
+/* Narrow: the person sidebar slides over the page's right side; the page stays put behind it */
+.ix-workspace { position: relative; }
+.ix-workspace.narrow .ix-pane { position: absolute; top: 0; right: 0; bottom: 0; width: min(calc(100% - 44px), 520px); box-shadow: -8px 0 24px color-mix(in srgb, #000 14%, transparent); z-index: 2; }
+.ix-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ix-ink) 12%, transparent); z-index: 1; }
+.ix-app.ix-inline .ix-workspace.narrow { min-height: 520px; }
