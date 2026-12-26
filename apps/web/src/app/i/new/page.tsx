@@ -287,8 +287,8 @@ export default function NewIntentPage() {
               </span>
             </span>}
           >
-            {/* First run can be put off: home opens without an intent, and this step comes back at "new intent". */}
-            <button type="button" onClick={() => goHome()}>{card ? "i'll do it later" : "close"}</button>
+            {/* First run cannot be put off: Index works from intents, so the first one is written here. */}
+            {!onboarding && <button type="button" onClick={() => goHome()}>close</button>}
           </PageHead>
           <OpenAgentLines.Provider value>
           <div className="pl-page pl-new-chat">{chat}</div>

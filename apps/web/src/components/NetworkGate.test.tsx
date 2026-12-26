@@ -40,10 +40,10 @@ describe("the gate for someone in no network", () => {
     api.requestIndexEarlyInvite.mockReset().mockResolvedValue({ network: EARLY, status: "pending" });
   });
 
-  it("shows the request in place of the app, and the wait once it is sent", async () => {
+  it("joins by itself in place of the app, and shows the wait", async () => {
     at();
-    fireEvent.click(await screen.findByRole("button", { name: ASK }));
     expect(await screen.findByText(/evaluating whether their users/, {}, { timeout: 5000 })).toBeTruthy();
+    expect(api.requestIndexEarlyInvite).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: ASK })).toBeNull();
     expect(screen.queryByText("the app")).toBeNull();
   }, 10_000);
@@ -118,17 +118,17 @@ describe("the gate for someone in no network", () => {
     expect(api.getIndexEarlyAccess).not.toHaveBeenCalled();
   });
 
-  it("lets first run go on to how-it-works and the first intent, then asks", async () => {
+  it("lets first run go on to how-it-works and the first intent, which cannot be skipped", async () => {
     state.finished = false;
     for (const path of ["/onboarding", "/i/new"]) {
       const view = at(path);
       expect(screen.getByText("the app")).toBeTruthy();
       view.unmount();
     }
-    // Skipped the intent and landed on home: the request page, not the app.
+    // Landed on home without an intent: back to the first intent, and no join yet.
     at("/");
-    expect(await screen.findByRole("button", { name: ASK })).toBeTruthy();
-    expect(screen.queryByText("the app")).toBeNull();
+    expect(await screen.findByText("the app")).toBeTruthy();
+    expect(api.requestIndexEarlyInvite).not.toHaveBeenCalled();
   });
 
   it("can sign out from the gate", async () => {
