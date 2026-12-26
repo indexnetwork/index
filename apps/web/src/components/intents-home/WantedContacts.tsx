@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import UserAvatar from "@/components/UserAvatar";
 import { wantedInviteParts } from "@/lib/invite";
 import { since } from "@/lib/since";
-import type { OpportunityProposal, WantedContact } from "@/services/introducer";
+import type { InviteWords, OpportunityProposal, WantedContact } from "@/services/introducer";
 
 /** How many people the invite names to start with. The rest wait behind "+ add from N more". */
 const SHOWN = 3;
@@ -24,15 +24,15 @@ function names(all: string[]): string {
  * an Index agent's voice: it names the first few people on Index who are looking
  * for someone like the contact, one line each. Remove a line and that person
  * is left out; remove them all and the invite says only that people are
- * looking. The one part you write is your own note, which is optional.
- * Nothing goes to the people named. If the contact joins and meets one of
+ * looking. The words around the list are yours to rewrite in place; until
+ * you do, Index sends its own. Nothing goes to the people named. If the contact joins and meets one of
  * them, it shows as introduced by you.
  */
 export default function WantedContacts({ contacts, senderName, onInvited, onSkip, onSkipContact }: {
   contacts: WantedContact[];
   senderName?: string | null;
-  /** "Send invite": Index emails the contact, naming the people in these pairs (or nobody), with your note. */
-  onInvited: (wanted: WantedContact, named: OpportunityProposal[], note: string) => void;
+  /** "Send invite": Index emails the contact, naming the people in these pairs (or nobody), in your words where you rewrote them. */
+  onInvited: (wanted: WantedContact, named: OpportunityProposal[], words: InviteWords) => void;
   /** "Skip" beside a person: that pair leaves. */
   onSkip: (pair: OpportunityProposal) => void;
   /** "Skip" beside "send invite": you won't invite this contact, so they leave with all their pairs. */
@@ -43,8 +43,8 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
   const [addingTo, setAddingTo] = useState<string | null>(null);
   // Pairs you added or removed yourself; until then the first few are named.
   const [picks, setPicks] = useState<Record<string, boolean>>({});
-  // Your own note to each contact, the only part of the invite you write.
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  // The words you rewrote in each contact's invite; what you haven't touched follows the list.
+  const [edits, setEdits] = useState<Record<string, InviteWords>>({});
 
   return (
     <>
@@ -56,7 +56,15 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
         const named = pairs.filter(picked);
         const rest = pairs.filter((pair, at) => !picked(pair, at));
         const parts = wantedInviteParts({ name: contact.name, people: named.map((p) => ({ name: p.member.name, line: p.member.line })), senderName });
-        const note = notes[contact.id] ?? "";
+        const edit = edits[contact.id] ?? {};
+        const opening = edit.opening ?? `${parts.hello}\n\n${parts.intro}`;
+        const closing = edit.closing ?? parts.close;
+        const write = (part: keyof InviteWords, text: string) => setEdits((all) => ({ ...all, [contact.id]: { ...all[contact.id], [part]: text } }));
+        // Only what you rewrote goes up; Index words the rest the same way it shows here.
+        const words = (): InviteWords => ({
+          ...(edit.opening?.trim() ? { opening: edit.opening.trim() } : {}),
+          ...(edit.closing?.trim() ? { closing: edit.closing.trim() } : {}),
+        });
         const pick = (pair: OpportunityProposal, on: boolean) => setPicks((all) => ({ ...all, [pair.id]: on }));
         return (
           <div key={contact.id} className={`sv-hp sv-hp-c${open ? " on roomy" : ""}`}>
@@ -90,8 +98,14 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
             {open && (
               <div className="sv-hp-open">
                 <div className="sv-wmsg" role="group" aria-label={`invite to ${name}`}>
-                  <p>{parts.hello}</p>
-                  <p>{parts.intro}</p>
+                  <textarea
+                    className="sv-wedit"
+                    value={opening}
+                    onChange={(event) => write("opening", event.target.value)}
+                    rows={3}
+                    maxLength={1000}
+                    aria-label={`the opening of your invite to ${name}`}
+                  />
                   {named.length > 0 && (
                     <ul>
                       {named.map((pair, at) => (
@@ -102,16 +116,14 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
                       ))}
                     </ul>
                   )}
-                  <p className="sv-wfrom">{parts.from}</p>
                   <textarea
-                    value={note}
-                    onChange={(event) => setNotes((all) => ({ ...all, [contact.id]: event.target.value }))}
+                    className="sv-wedit"
+                    value={closing}
+                    onChange={(event) => write("closing", event.target.value)}
                     rows={2}
                     maxLength={1000}
-                    placeholder={`add a note to ${name} in your own words. optional.`}
-                    aria-label={`your note to ${name}`}
+                    aria-label={`the close of your invite to ${name}`}
                   />
-                  <p>{parts.close}</p>
                 </div>
                 <div className="sv-wbar">
                   {rest.length > 0 && (
@@ -127,7 +139,7 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
                     className="sv-btn go"
                     disabled={!!wanted.invitedAt}
                     title={wanted.invitedAt ? `${name} was invited ${since(wanted.invitedAt)}` : `index emails this to ${contact.email}`}
-                    onClick={() => onInvited(wanted, named, note.trim())}
+                    onClick={() => onInvited(wanted, named, words())}
                   >{wanted.invitedAt ? "invited" : "send invite"}</button>
                 </div>
                 {addingTo === contact.id && rest.length > 0 && (

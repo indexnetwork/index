@@ -82,7 +82,7 @@ test('contacts shown before give way to others, and ones already invited come la
 const email = (over: Partial<Parameters<typeof contactInviteEmail>[0]> = {}) => contactInviteEmail({
   webAppUrl: 'https://index.example', introducerName: 'Sam Example', contactName: 'Jonas Meyer',
   people: [{ name: 'Ada Kaya', line: 'is raising a seed round.' }, { name: 'Tomas Ruiz', line: 'wants infra investors' }],
-  note: '', ...over,
+  ...over,
 }, 'https://index.example/off');
 
 test('the invite is from an Index agent, names the people chosen, and says how to stop', () => {
@@ -105,12 +105,16 @@ test('the sentence follows how many people are named', () => {
   expect(nobody.html).not.toContain('<ul>');
 });
 
-test("the introducer's note is quoted as theirs, escaped, and capped", () => {
-  const sent = email({ note: '  You\'d like <b>these</b> two.\nCall me.  ' });
-  expect(sent.text).toContain("From Sam:\nYou'd like <b>these</b> two.\nCall me.");
+test("the introducer's rewritten opening and close go as written, escaped and capped, with the join link kept", () => {
+  const sent = email({ opening: '  Hey Jonas,\n\nYou\'d like <b>these</b> two.  ', closing: 'Sign up, it takes a minute.' });
+  expect(sent.text.startsWith("Hey Jonas,\n\nYou'd like <b>these</b> two.")).toBe(true);
+  expect(sent.text).not.toContain("I'm an agent on Index.");
+  expect(sent.text).toContain('Sign up, it takes a minute.\n\nJoin Index with this email: https://index.example/login');
   expect(sent.html).toContain('&lt;b&gt;these&lt;/b&gt;');
   expect(sent.html).not.toContain('<b>these</b>');
-  expect(email({ note: 'x'.repeat(5000) }).text).toContain(`From Sam:\n${'x'.repeat(1000)}\n`);
+  expect(sent.html).toContain('<a href="https://index.example/login">Join Index with this email</a>');
+  expect(email({ opening: 'x'.repeat(5000) }).text).toContain(`${'x'.repeat(1000)}\n`);
+  expect(email({ opening: 'x'.repeat(5000) }).text).not.toContain('x'.repeat(1001));
 });
 
 test('names and lines from profiles cannot inject markup or break the layout', () => {

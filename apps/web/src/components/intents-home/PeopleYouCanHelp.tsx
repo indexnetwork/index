@@ -11,7 +11,7 @@ import WantedContacts from "@/components/intents-home/WantedContacts";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { useContactsImport } from "@/hooks/useContactsImport";
 import type { HelpState } from "@/components/intents-home/useHelpRows";
-import type { HelpCandidate, HelpRow, OpportunityProposal, PickablePerson, WantedContact } from "@/services/introducer";
+import type { HelpCandidate, HelpRow, InviteWords, OpportunityProposal, PickablePerson, WantedContact } from "@/services/introducer";
 
 /** How many people Home shows; "show all ›" opens the rest on Introduce. */
 const SHOWN = 3;
@@ -179,10 +179,10 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status, wante
   const view = contacts.length ? "contacts" : "people";
 
   // "Send invite": Index emails the contact, naming those people, with your note. Nothing goes to them.
-  const invitedFrom = (contact: WantedContact, named: OpportunityProposal[], note: string) => {
+  const invitedFrom = (contact: WantedContact, named: OpportunityProposal[], words: InviteWords) => {
     const mark = (at: string | null) => setWanted?.((all) => all && all.map((w) => (w.contact.id === contact.contact.id ? { ...w, invitedAt: at } : w)));
     mark(new Date().toISOString());
-    service.invited(contact.contact.id, named.map((p) => p.id), note)
+    service.invited(contact.contact.id, named.map((p) => p.id), words)
       .then((sent) => showInfo(sent.dryRun ? `test mode: no email went to ${first(contact.contact.name)}.` : `invite sent to ${first(contact.contact.name)}.`))
       .catch(() => { mark(contact.invitedAt); showError(`couldn't send the invite to ${first(contact.contact.name)}.`); });
   };

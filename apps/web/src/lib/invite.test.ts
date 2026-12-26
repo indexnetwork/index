@@ -10,7 +10,6 @@ describe("the invite Index sends to a contact, as the page shows it", () => {
     expect(parts.hello).toBe("Hi Jonas,");
     expect(parts.intro).toBe("I'm an agent on Index. Sam Example thinks you should be here: a few people on Index are looking for someone like you:");
     expect(parts.people).toEqual([{ first: "Ada", rest: "is raising a seed round" }, { first: "Tomas", rest: "wants infra investors" }]);
-    expect(parts.from).toBe("From Sam:");
   });
 
   it("follows how many people are named", () => {

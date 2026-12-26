@@ -76,39 +76,49 @@ export function wantedContacts(rows: ProposalRow[], view: (row: ProposalRow) => 
 
 /**
  * The invite to one of the introducer's contacts, sent by Index in the
- * voice of an Index agent. Fixed: who is writing and for whom, the people
- * the introducer chose to name with what each is looking for, and how to
- * join. The introducer's own words are only the note, quoted as theirs.
+ * voice of an Index agent: who is writing and for whom, the people the
+ * introducer chose to name with what each is looking for, and how to join.
+ * The introducer may rewrite the opening and the close; the list of people,
+ * the join link and the way to stop these emails always go as Index words them.
  */
-export function contactInviteEmail(row: { webAppUrl: string; introducerName: string; contactName: string | null; people: { name: string; line: string }[]; note: string }, offLink: string) {
+export function contactInviteEmail(row: { webAppUrl: string; introducerName: string; contactName: string | null; people: { name: string; line: string }[]; opening?: string; closing?: string }, offLink: string) {
   const oneLine = (s: string) => s.replace(/[\r\n\t\f\v\0]+/g, ' ').trim().slice(0, 200);
+  const own = (s: string | undefined) => (s ?? '').replace(/\0/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 1000);
   const who = oneLine(row.introducerName) || 'Someone you know';
-  const me = firstName(who);
-  const hello = row.contactName?.trim() ? `Hi ${firstName(row.contactName)},` : 'Hi,';
   const people = row.people.map((person) => {
     const line = oneLine(person.line).replace(/\.$/, '');
     return line ? `${firstName(oneLine(person.name))} ${line}` : oneLine(person.name);
   });
+  // The opening and the close are the introducer's to rewrite; what they left is worded here.
+  const hello = row.contactName?.trim() ? `Hi ${firstName(row.contactName)},` : 'Hi,';
   const intro = `I'm an agent on Index. ${who} thinks you should be here: ${people.length === 0
     ? 'people on Index are looking for someone like you.'
     : `${people.length === 1 ? 'someone' : 'a few people'} on Index ${people.length === 1 ? 'is' : 'are'} looking for someone like you:`}`;
-  const note = row.note.replace(/\0/g, '').trim().slice(0, 1000);
-  const link = `${row.webAppUrl}/login`;
+  const opening = own(row.opening) || `${hello}\n\n${intro}`;
   const cta = 'Join Index with this email';
-  const how = 'Your agent talks to theirs first, so you only meet the people worth your time.';
+  const closing = own(row.closing) || `${cta}. Your agent talks to theirs first, so you only meet the people worth your time.`;
+  const link = `${row.webAppUrl}/login`;
   const off = 'Not interested? Stop these emails';
+  const paragraphs = (text: string) => text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const html = (text: string) => paragraphs(text).map((p) => `<p style="white-space: pre-line;">${escapeHtml(p)}</p>`).join('\n  ');
+  // The join link rides on its own words when the close still has them, else it follows the close.
+  const at = closing.indexOf(cta);
+  const closingHtml = at >= 0
+    ? html(closing).replace(escapeHtml(cta), `<a href="${escapeHtml(link)}">${cta}</a>`)
+    : `${html(closing)}\n  <p><a href="${escapeHtml(link)}">${cta}</a></p>`;
+  // In plain text the link goes where the close says to join, or after it.
+  const closingText = closing.startsWith(`${cta}.`)
+    ? `${cta}: ${link}\n${closing.slice(cta.length + 1).trim()}`
+    : `${closing}\n\n${cta}: ${link}`;
   return {
     subject: `${who} invited you to Index`,
     html: `<div style="font-family: Arial, sans-serif;">
-  <p>${escapeHtml(hello)}</p>
-  <p>${escapeHtml(intro)}</p>${people.length ? `
-  <ul>${people.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}${note ? `
-  <p>${escapeHtml(`From ${me}:`)}</p>
-  <blockquote style="margin: 0 0 16px; padding-left: 12px; border-left: 3px solid #ddd; white-space: pre-line;">${escapeHtml(note)}</blockquote>` : ''}
-  <p><a href="${escapeHtml(link)}">${cta}</a>. ${escapeHtml(how)}</p>
+  ${html(opening)}${people.length ? `
+  <ul>${people.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
+  ${closingHtml}
   <p style="color: #666; font-size: 12px; margin-top: 24px;"><a href="${escapeHtml(offLink)}" style="color: #666;">${off}</a></p>
 </div>`,
-    text: [hello, intro, ...(people.length ? [people.map((line) => `- ${line}`).join('\n')] : []), ...(note ? [`From ${me}:\n${note}`] : []), `${cta}: ${link}\n${how}`, `${off}: ${offLink}`].join('\n\n'),
+    text: [opening, ...(people.length ? [people.map((line) => `- ${line}`).join('\n')] : []), closingText, `${off}: ${offLink}`].join('\n\n'),
   };
 }
 

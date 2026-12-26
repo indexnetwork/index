@@ -43,6 +43,12 @@ export interface OpportunityProposal {
  * your invite, naming any of those people or none. `email` is the contact's own
  * address, where it goes.
  */
+/** The words of an invite you rewrote: the opening above the people named, and the close below them. Left out, Index words them itself. */
+export interface InviteWords {
+  opening?: string;
+  closing?: string;
+}
+
 export interface WantedContact {
   contact: OpportunityProposal['contact'] & { email: string };
   pairs: OpportunityProposal[];
@@ -179,7 +185,7 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
    * Index emails this contact your invite, naming the people in these pairs (or nobody) and carrying your note,
    * and remembers it: if they join and meet someone who was looking for them, it shows as introduced by you.
    */
-  invited: (contactId: string, named: string[], note: string) => api.post<{ ok: true; dryRun?: boolean }>(`/introducer/contacts/${contactId}/invite`, { named, note }),
+  invited: (contactId: string, named: string[], words: InviteWords) => api.post<{ ok: true; dryRun?: boolean }>(`/introducer/contacts/${contactId}/invite`, { named, ...words }),
   introductions: () => api.get<{ introductions: IntroductionProgress[] }>('/introducer/introductions').then((r) => r.introductions),
   /** "Clear" on Introduce: every introduction of yours that has ended leaves the list. */
   clearIntroductions: () => api.post<{ cleared: number }>('/introducer/introductions/clear'),

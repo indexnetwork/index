@@ -838,9 +838,10 @@ span.sv-hp-who { flex: none; display: inline-flex; }
 .sv-hp-faces > * { flex: none; box-shadow: 0 0 0 1.5px var(--sv-paper); border-radius: 3px; }
 .sv-hp-faces > * + * { margin-left: -5px; }
 .sv-hp-tease .sv-hp-ps { margin-right: 6px; }
-.sv-wmsg textarea { display: block; width: 100%; margin: 4px 0 8px; padding: 8px 10px; resize: vertical; background: var(--sv-tint); border: 1px dashed var(--sv-edge); border-radius: 3px; font: inherit; color: var(--sv-ink); outline: none; }
-.sv-wmsg textarea:focus { border-style: solid; background: var(--sv-paper); }
-.sv-wmsg .sv-wfrom { color: var(--sv-ink2); }
+/* The invite's own words, editable in place: they read as the message until you click into them. */
+.sv-wmsg .sv-wedit { display: block; width: 100%; margin: 0 -6px; padding: 2px 6px; box-sizing: content-box; field-sizing: content; min-height: 1.5em; resize: none; overflow: hidden; background: transparent; border: 0; border-radius: 3px; font: inherit; line-height: inherit; color: inherit; outline: none; }
+.sv-wmsg .sv-wedit:hover { background: var(--sv-tint); }
+.sv-wmsg .sv-wedit:focus { background: var(--sv-tint); box-shadow: inset 0 0 0 1px var(--sv-edge); }
 .sv-wbar .sv-via { max-width: 46ch; text-align: right; }
 /* "skip" on a folded contact, beside the chevron, like the skip under a question. */
 .sv-hp-c { position: relative; }
