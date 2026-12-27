@@ -54,7 +54,7 @@ Post nothing when nothing new is actionable. Write `~/.index/brief.json` back. L
 
 First check that live events still arrive: call `list_event_subscriptions`. If the "Index events" subscription is missing or marked `failing`, subscribe it again as in Setup; if that fails too, add one plain line that live updates are off. A fresh person this run finds, whom the events routine should already have named, points the same way. Never add polling to make up for it.
 
-Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, `list_negotiations`, and `list_introductions`. Page with `limit` and `offset` until a page is short. Skip paused or archived intents.
+Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, `list_negotiations`, and `list_introductions`. Page with `limit` and `offset` until `pagination.hasMore` is false. Skip paused or archived intents.
 
 A person is fresh when their opportunity is `pending`, `viewerCommitted` is not true, and their id is not in `shown`. An item with `priorOpportunity` or `peerChat` is someone they already know: never present it as new, and never let it be the only reason to post.
 

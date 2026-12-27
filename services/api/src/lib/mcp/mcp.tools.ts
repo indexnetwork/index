@@ -725,6 +725,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       negotiating: opportunity.status === 'negotiating',
       createdAt: opportunity.createdAt,
       updatedAt: opportunity.updatedAt,
+      expiresAt: opportunity.expiresAt ?? null,
       peer: { ...opportunity.peer, url: appLink('u', opportunity.peer.userId) },
       viewerRole: opportunity.viewerRole,
       headline: opportunity.headline,
@@ -736,7 +737,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'list_opportunities',
     {
-      description: 'Use when the owner asks who they should meet or what matches are waiting, and in every context check: whenever their conversation, mail, calendar, or meeting notes show a goal another person could help with. Read-only. Pass accepted or expired in statuses to find older matches the new context makes relevant again. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those.' + LINK_HINT,
+      description: 'Use when the owner asks who they should meet or what matches are waiting, and in every context check: whenever their conversation, mail, calendar, or meeting notes show a goal another person could help with. Read-only. Pass accepted or expired in statuses to find older matches the new context makes relevant again. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those. Every opportunity is its own card, even several with the same person for different goals. Order is stable: pending ones waiting on the owner first, then pending ones waiting on the other side, negotiating, accepted, expired, rejected; newest first within each, then by id. offset and limit page over that whole ordered set; keep reading while pagination.hasMore is true, from pagination.nextOffset. A card with presentationPending has no summary yet; read it with get_opportunity.' + LINK_HINT,
       inputSchema: z.object({
         intentId: z.string().trim().min(1).optional(),
         statuses: z.array(z.enum(['pending', 'negotiating', 'accepted', 'rejected', 'expired'])).min(1).optional(),
@@ -757,10 +758,17 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       const result = await opportunityService.presentOpportunitiesForViewer(principal.userId, {
         intentId: resolvedIntentId,
         statuses: input.statuses ?? ['negotiating', 'pending'],
-        limit: limit + offset,
+        limit,
+        offset,
+        perOpportunity: true,
       });
       if ('error' in result) return mcpError('opportunities_unavailable', result.error);
-      const opportunities = result.opportunities.slice(offset, offset + limit).map(opportunityCard);
+      const opportunities = result.opportunities.map((opportunity) => ({
+        ...opportunityCard(opportunity),
+        ...(opportunity.presentationPending ? { presentationPending: true } : {}),
+      }));
+      const total = result.meta.totalMatching ?? opportunities.length;
+      const hasMore = result.meta.hasMore === true;
       const lines = opportunities.map((opportunity) =>
         `- ${opportunityLine(opportunity.peer.name, opportunity.peer.url, opportunity.headline, opportunity.status, opportunity.priorOpportunity, opportunity.viewerCommitted)}`);
       return mcpSuccess({
@@ -769,8 +777,13 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           limit,
           offset,
           count: opportunities.length,
+          total,
+          hasMore,
+          nextOffset: hasMore ? offset + limit : null,
         },
-      }, lines.length ? ['Opportunities:', ...lines].join('\n') : 'No opportunities.');
+      }, lines.length
+        ? ['Opportunities:', ...lines, ...(hasMore ? [`Showing ${offset + 1}–${offset + opportunities.length} of ${total}; more from offset ${offset + limit}.`] : [])].join('\n')
+        : (offset > 0 ? `No opportunities past offset ${offset} (${total} in all).` : 'No opportunities.'));
     }),
   );
 

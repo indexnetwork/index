@@ -11,6 +11,7 @@
 
 ### Added
 
+- `listOpportunityCards` takes `perOpportunity` and `offset`: every visible opportunity is its own card (several with one person stay separate), ordered pending-waiting-on-viewer, pending-committed, negotiating, accepted, expired, rejected, newest first, then by id, and paged over the whole ordered set with no recency window. It returns `totalMatching` and `hasMore`, and a card whose presenter fails comes back as an identity card with `presentationPending` instead of being dropped. The default one-card-per-person list is unchanged.
 - `OpportunityCard` gains `updatedAt`, when the opportunity last changed. It is stamped live on every read, so a cached card never carries a stale time.
 - `decideNegotiationResume(state, userId)` lets a seat take the first turn of a new round on a negotiation paused with nobody to move, refusing with `not_paused` while a seat has the turn; `Negotiations.resume` applies it. Nothing resumes on its own: a seat resumes when its owner's new context bears on the pair.
 - `currentRound(turns)` returns the turns of the round in progress, and `observeNegotiation` returns `remainingTurns` for it.

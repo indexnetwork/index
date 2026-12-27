@@ -52,7 +52,8 @@ export interface PresentedOpportunity {
 
 export interface PresentedOpportunityList {
   opportunities: PresentedOpportunity[];
-  meta: { totalOpportunities: number };
+  /** totalMatching and hasMore are set only for a per-opportunity list. */
+  meta: { totalOpportunities: number; totalMatching?: number; hasMore?: boolean };
 }
 
 export interface ChatContextCardInput {
