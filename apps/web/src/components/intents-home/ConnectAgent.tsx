@@ -179,6 +179,62 @@ function ConnectDialog({ onClose, load }: {
   );
 }
 
+/** "not now" on Home's agent note keeps it away this long. */
+const NOTE_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+const NOTE_SNOOZE_KEY = "index:home-agent-note-snoozed";
+
+function snoozedUntil(): number {
+  try {
+    return Number(localStorage.getItem(NOTE_SNOOZE_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Home's note, one at a time: first "you're working without your own agent",
+ * until one connects or "not now" puts it away for a week.
+ * (The discovery-balance note takes this spot next, once a balance exists.)
+ */
+export function HomeAgentNote() {
+  const load = useLoadAgents();
+  const [open, setOpen] = useState(false);
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [snoozed, setSnoozed] = useState(() => snoozedUntil() > Date.now());
+
+  const check = useCallback(() => {
+    void load().then((list) => setConnected(list.agents.length + list.connections.length > 0));
+  }, [load]);
+
+  useEffect(() => { check(); }, [check]);
+
+  const notNow = () => {
+    try { localStorage.setItem(NOTE_SNOOZE_KEY, String(Date.now() + NOTE_SNOOZE_MS)); } catch { /* still hides for this visit */ }
+    setSnoozed(true);
+  };
+
+  // Still checking, connected, or put away: nothing to say (the dialog stays until it closes).
+  const show = connected === false && !snoozed;
+  if (!show && !open) return null;
+
+  return (
+    <>
+      {show && (
+        <div className="sv-note" role="note">
+          <p className="sv-note-t">you're working without your own agent.</p>
+          <p>
+            connect claude, chatgpt, grok or cursor and it can write your intents, hear about new people as they show up, and tidy things each morning.{" "}
+            <button type="button" className="sv-note-go" onClick={() => setOpen(true)}>connect ›</button>
+            <span className="sv-note-sep" aria-hidden> · </span>
+            <button type="button" className="sv-note-later" onClick={notNow}>not now</button>
+          </p>
+        </div>
+      )}
+      {open && <ConnectDialog load={load} onClose={() => { setOpen(false); check(); }} />}
+    </>
+  );
+}
+
 /** Above the sidebar's menu: "connect your agent". */
 export default function ConnectAgent() {
   const load = useLoadAgents();

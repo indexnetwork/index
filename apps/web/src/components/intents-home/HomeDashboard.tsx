@@ -5,6 +5,7 @@ import "@/styles/intents-home.css";
 import "@/styles/plain.css";
 import { PageView, ListHead } from "@/components/intents-home/SplitView";
 import QuestionCard from "@/components/intents-home/QuestionCard";
+import { HomeAgentNote } from "@/components/intents-home/ConnectAgent";
 import PeopleYouCanHelp from "@/components/intents-home/PeopleYouCanHelp";
 import { useHelpRows } from "@/components/intents-home/useHelpRows";
 import { useUndo } from "@/components/intents-home/undo";
@@ -105,6 +106,7 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
         </span>
       }
     >
+      <HomeAgentNote />
       {page}
     </PageView>
   );
