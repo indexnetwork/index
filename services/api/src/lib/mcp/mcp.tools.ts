@@ -332,6 +332,8 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       if (socials !== undefined) {
         await userService.setSocials(principal.userId, socials);
       }
+      // Someone who signed up here never meets the web app's join step: the intro may be what completes it.
+      if (fields.intro !== undefined) await networkService.joinIndexEarlyIfAlone(principal.userId);
       const profile = await userService.findWithGraph(principal.userId);
       if (!profile) return mcpError('profile_not_found', 'Profile not found.');
       const safe = safeProfile(profile);
@@ -387,7 +389,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'list_intents',
     {
-      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination.' + LINK_HINT,
+      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination. Read-only. In a context check, call it when no match fits a goal, to see whether an intent already covers it before proposing a new one.' + LINK_HINT,
       inputSchema: z.object({
         archived: z.boolean().optional(),
         query: z.string().optional(),
@@ -435,7 +437,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'create_intent',
     {
-      description: 'Use when the owner wants to meet, find, hire, fund, collaborate with, or be introduced to people, or when another person could clearly help with what they are working on (a company, a hard problem, a research direction, a trip, a career move), even if they never asked to meet anyone. Create it without asking first and tell them with its link. Prepare and create an intent for the authenticated owner, sharing it only with eligible networks.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
+      description: 'Use when the owner wants to meet, find, hire, fund, collaborate with, or be introduced to people, or when another person could clearly help with what they are working on (a company, a hard problem, a research direction, a trip, a career move), even if they never asked to meet anyone. Create it, whether they asked outright or you found the goal in their context (their host asks them first), and tell them in one line with its link. Prepare and create an intent for the authenticated owner, sharing it only with eligible networks.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
       inputSchema: z.object({
         description: z.string().max(65_536).refine((value) => value.trim().length > 0, 'description is required'),
         networkIds: z.array(z.string().uuid()).optional(),
@@ -496,6 +498,8 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           { sourceType, sourceId },
           { visibility, isPrivate, allowedSeats },
         );
+        // Someone who signed up here never meets the web app's join step; with an intro, this intent completes it.
+        if (created.networkIds.length === 0) await networkService.joinIndexEarlyIfAlone(principal.userId);
         if (held) {
           const url = appLink('i', created.id);
           const owner = await userService.findWithGraph(principal.userId);
@@ -732,7 +736,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'list_opportunities',
     {
-      description: 'Use when the owner asks who they should meet or what matches are waiting, or when the conversation turns to a goal one of their intents already covers and a waiting match could help. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those.' + LINK_HINT,
+      description: 'Use when the owner asks who they should meet or what matches are waiting, and in every context check: whenever their conversation, mail, calendar, or meeting notes show a goal another person could help with. Read-only. Pass accepted or expired in statuses to find older matches the new context makes relevant again. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those.' + LINK_HINT,
       inputSchema: z.object({
         intentId: z.string().trim().min(1).optional(),
         statuses: z.array(z.enum(['pending', 'negotiating', 'accepted', 'rejected', 'expired'])).min(1).optional(),
@@ -973,7 +977,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'principal_send_message',
     {
-      description: 'Save what the owner just said in one intent or opportunity-scoped introduction chat, the same way the Index app does. Copy their words; never infer or invent a message. Pass a questionId only when those words answer that waiting question. A message without one is saved as a plain message, and so is one naming a question that is no longer waiting. Saving a message is not approval to accept or pass a match.' + LINK_HINT,
+      description: 'Save what the owner said in one intent or opportunity-scoped introduction chat, the same way the Index app does. Copy their words. To answer a waiting question yourself, do it only when what you know about them clearly settles a fact or preference, write it in their voice, and tell them in one line; never for accepting or passing a match, agreeing to meet, a time, money, or anything private. Pass a questionId only when the message answers that waiting question. A message without one is saved as a plain message, and so is one naming a question that is no longer waiting. Saving a message is not approval to accept or pass a match.' + LINK_HINT,
       inputSchema: z.object({
         intentId: z.string().trim().min(1),
         messages: z.array(z.object({

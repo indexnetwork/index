@@ -18,12 +18,14 @@ import { networksService as publicNetworks } from "@/services/networks";
 import { useBack } from "@/hooks/useBack";
 import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
 import { Placeholder } from "@/components/ui/Placeholder";
+import NetworkDashboard from "@/components/NetworkDashboard";
+import SiteLayout from "@/app/site/SiteLayout";
 
 const logger = log.page.from("handle");
 
 type Holder =
   | { kind: "user"; id: string }
-  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only"; takesRequests?: boolean };
+  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only"; takesRequests?: boolean; publicDashboard?: boolean };
 
 /**
  * `index.network/<handle>`: a username or a network's link name. The two
@@ -87,13 +89,20 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   const [failed, setFailed] = useState(false);
   const autoJoined = useRef(false);
 
-  const isMember = !!networks?.some((n) => n.id === network.id);
   const open = network.joinPolicy === "anyone";
+  const isMember = !!networks?.some((n) => n.id === network.id);
+  const tab = useParams()["*"];
+  // Its owners chose to share the live dashboard with anyone.
+  // /dashboard is the old address of /stats.
+  const publicDashboard = !!network.publicDashboard && (tab === "stats" || tab === "dashboard");
+  useEffect(() => {
+    if (tab === "dashboard") navigate(`/${handle}/stats${window.location.search}`, { replace: true });
+  }, [tab, handle, navigate]);
   // The invite page's numbers and summary. Open networks show them, and so does one
   // that can be asked for an invite; other invite-only ones keep them behind the invite.
   const shown = open || !!network.takesRequests;
   const pulse = useLivePulse(
-    shown && !isMember ? network.id : null,
+    shown && !isMember && !publicDashboard ? network.id : null,
     () => publicNetworks.getPublicNetworkPulse(network.id),
     () => publicNetworks.getPublicNetworkSummary(network.id),
   );
@@ -193,6 +202,9 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
 
   if (isMember) return <NetworkDetailPage key={network.id} networkIdOverride={network.id} basePath={`/${handle}`} />;
 
+  // A dashboard its owners share publicly: anyone can watch it, signed in or not.
+  if (publicDashboard) return <PublicNetworkDashboard handle={handle} network={network} />;
+
   return (
     <NetworkJoinPage
       scroll
@@ -213,6 +225,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             <p className="invite-hint" role="status">
               {failed ? "couldn't join right now. try again in a moment." : "your agent starts looking among its members right away."}
             </p>
+            {network.publicDashboard && <p className="invite-hint"><Link to={`/${handle}/stats`}>open live stats ›</Link></p>}
           </div>
         ) : canRequest ? (
           <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
@@ -234,6 +247,29 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
         )}
       </div>
     </NetworkJoinPage>
+  );
+}
+
+/** A network's live dashboard for anyone, when its owners share it publicly. */
+function PublicNetworkDashboard({ handle, network }: { handle: string; network: Extract<Holder, { kind: "network" }> }) {
+  const load = useCallback((query: string) => publicNetworks.getPublicNetworkDashboard(network.id, query), [network.id]);
+  useEffect(() => {
+    const before = document.title;
+    document.title = `${network.title} · live stats | Index Network`;
+    return () => { document.title = before; };
+  }, [network.title]);
+  return (
+    <SiteLayout className="nd-site">
+      <header className="nd-site-head">
+        <NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={44} />
+        <div className="nd-site-hero">
+          <p className="nd-k">live stats · a network on index</p>
+          <h1 className="nd-site-title">{network.title}</h1>
+        </div>
+        <Link className="nd-site-join" to={`/${handle}`}>join {network.title} ›</Link>
+      </header>
+      <NetworkDashboard networkId={network.id} load={load} />
+    </SiteLayout>
   );
 }
 

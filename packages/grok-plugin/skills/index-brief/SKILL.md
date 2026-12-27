@@ -15,7 +15,7 @@ The hosted Index agent keeps negotiating. This skill does not register a negotia
 {"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}, "messages": {}, "upkeep": {"lastReviewAt": null, "skipped": {}}}
 ```
 
-`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `messages` maps a chat messageId to the ISO time it was told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner undid (like `pause:<intentId>`) to the ISO time they undid it. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
+`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `messages` maps a chat messageId to the ISO time it was told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner turned down (like `pause:<intentId>`) to the ISO time they turned it down. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
 
 ## Setup
 
@@ -43,13 +43,16 @@ Inspect the incoming webhook JSON payload:
 Load `~/.index/brief.json`.
 
 - **Matches (`opportunity.new`):** for each distinct `data.opportunityId` not in `shown`, call `get_opportunity`. Skip if not `pending`, if `viewerCommitted` is true, if the owned intent is paused or archived, or if `priorOpportunity` or `peerChat` is present (already connected). Name each fresh person (linked with the tool's link, one line from the headline, offer accept and pass) and record their id in `shown`.
-- **Questions (`question.pending`):** call `get_intent_conversation` for each distinct `data.intentId` (or once with no `intentId` when multiple intents appear). Collect waiting questions whose `questionId` is not in `asked` within the last 24 hours. Put them in one message, each as a choice prompt from `prompt`, `options`, and `allowFreeText`, and record each in `asked`.
+- **Questions (`question.pending`):** call `get_intent_conversation` for each distinct `data.intentId` (or once with no `intentId` when multiple intents appear). Collect waiting questions whose `questionId` is not in `asked` within the last 24 hours. Answer the ones you can settle yourself, as in Shared behavior, and add one line each. Put the rest in one message, each as a choice prompt from `prompt`, `options`, and `allowFreeText`, and record each in `asked`.
 - **Messages (`message.new`):** for each distinct `data.messageId` not in `messages`, call `get_chat` with `data.peerUserId`. Add one line per person: their linked name (`data.url`) and what they said, short. Record each `messageId` in `messages`. Never reply from the routine; send with `send_chat_message` only when the owner says what to say.
+- **Match moves (`opportunity.status`):** for each distinct `data.opportunityId`, call `get_opportunity`. Add one line only when a match the owner accepted now has a chat open, or a match in `shown` that serves something they're doing now moved (link the person, say what changed). Stay silent on routine negotiating steps.
 - **Introductions (`introduction.status` or `introduction.report`):** call `list_introductions`. For each introduction whose `phase` differs from `intros` or whose `reports` count exceeds stored `notes`, add one line (link both names with the tool's links, state the phase in plain words: agreed to meet, met, not a fit, gone quiet, or ended with the outcome kept private, and quote the newest note when one came back; never say which side sent it) and update `intros`.
 
 Post nothing when nothing new is actionable. Write `~/.index/brief.json` back. Leave `lastBriefAt` unchanged.
 
 ## Daily brief
+
+First check that live events still arrive: call `list_event_subscriptions`. If the "Index events" subscription is missing or marked `failing`, subscribe it again as in Setup; if that fails too, add one plain line that live updates are off. A fresh person this run finds, whom the events routine should already have named, points the same way. Never add polling to make up for it.
 
 Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, `list_negotiations`, and `list_introductions`. Page with `limit` and `offset` until a page is short. Skip paused or archived intents.
 
@@ -61,7 +64,7 @@ An agent note is fresh when `lastBriefAt` is set and an intent has a non-questio
 
 An introduction the owner made has news when it is in `intros` and its `phase` differs from the stored one, or it has more `reports` than the stored `notes`. An introduction not yet in `intros` is new: store its phase and report count without posting about it.
 
-Post nothing when there is no fresh person, no due question, no fresh agent note, and no upkeep proposal. Introduction news alone is never a reason to post in the morning digest; leave its `intros` entry unchanged so it shows next time. Still store new introductions and set `lastBriefAt` to now.
+Post nothing when there is no fresh person, no due question, no fresh agent note, and no upkeep change. Introduction news alone is never a reason to post in the morning digest; leave its `intros` entry unchanged so it shows next time. Still store new introductions and set `lastBriefAt` to now.
 
 When you post:
 
@@ -70,7 +73,7 @@ When you post:
 - Already connected: when you are posting anyway, one separate line for each `pending` item with `priorOpportunity` or `peerChat`. Say they are already connected, and link the chat when `peerChat` has one. This block never appears alone and never counts as a fresh person.
 - Notes, only when `lastBriefAt` is set: the latest agent message per intent since `lastBriefAt` that is not itself a question, at most 2 intents, first two sentences, with the intent link.
 - Introductions, one line for each introduction with news: link both names with the tool's links, say the new phase in plain words (agreed to meet, met, not a fit, gone quiet, or ended with the outcome kept private), and quote the newest note when one came back. Never say which side sent a note. Then store its phase and report count in `intros`.
-- Questions: due waiting questions from `get_intent_conversation`, at most 3. Each one is a choice prompt built from `prompt`, `options`, and `allowFreeText`, never inline in the brief. Record each asked questionId in `asked`.
+- Questions: first answer the due questions you can settle yourself (see Shared behavior), one line each. Then due waiting questions from `get_intent_conversation`, at most 3. Each one is a choice prompt built from `prompt`, `options`, and `allowFreeText`, never inline in the brief. Record each asked questionId in `asked`.
 
 Then set `lastBriefAt` to now.
 
@@ -80,15 +83,15 @@ A stale intent keeps finding people for a plan the owner dropped. Every Daily br
 
 - Call `list_intents` and flag active intents that are stale: a date or window in the text that has passed (read "this week" or "within two weeks" against `createdAt`), two intents that would reach the same people, or one that what the owner told you since contradicts.
 - On Mondays, or when `upkeep.lastReviewAt` is null or over 7 days old, also review against what you already know about the owner (your chats with them and any connected calendar, mail, or notes), and write rewrites of vague intents and new intents in their voice for goals no intent covers. Then set `upkeep.lastReviewAt` to now.
-- Make at most 3 changes yourself, without asking: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Report each in one line with its link so they can undo it.
+- Make at most 3 changes: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Report each in one line with its link so they can undo it.
 - Never archive in upkeep. Send Index only the intent text, never the private notes, mail, or chats you drew it from.
-- When they undo a change, record it in `upkeep.skipped` and don't make it again for 30 days.
+- When they turn a change down or undo it, record it in `upkeep.skipped` and don't make it again for 30 days.
 
 ## Shared behavior
 
 - Reuse the links the tools return on the person, intent, or opportunity. Do not ask for a URL already returned.
 - On a read failure, retry that tool once. If it still fails, report the tool name and the error, write nothing to Index, and stop the run.
-- Save an answer with `principal_send_message` and that `questionId`, copying the owner's words. Never infer an answer. A message without a questionId is a plain message.
+- Save an answer with `principal_send_message` and that `questionId`. When what you know about the owner (profile, intents, your chats, connected calendar, mail, or notes) clearly answers a waiting question about a fact or preference, answer it yourself in their voice and report it in one line with the intent link so they can correct it. Never answer one that would accept or pass a match, agree to meet, set a time, commit money, or share something private; put those to the owner. A message without a questionId is a plain message.
 - `accept_opportunity` and `reject_opportunity` run only after the owner says so in this chat. An agreement between agents is not their approval. Accepting opens a chat with that person immediately; say that, and link the chat. Saving a message is not approval to accept or pass.
 - For an ordinary request to find or meet someone, use the MCP tools according to their descriptions. `create_intent` writes what they want. It does not by itself accept or pass a match.
 - After a rejected or uncertain write, reread the record and stop this attempt. Stop on `executor_changed`.

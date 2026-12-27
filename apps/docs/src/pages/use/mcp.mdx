@@ -45,6 +45,35 @@ Send the key as `x-api-key`. A browser login or a device session works as
 [ChatGPT](/use/chatgpt) connects with OAuth and subscribes to live events with MCP Events.
 [Grok Bot](/use/grok-bot) connects with OAuth and wakes on live events through a webhook routine plus a daily morning brief.
 
+## Index in context
+
+Your agent doesn't wait for you to ask for Index. Whenever it reads your
+context (a conversation with you, your mail, your calendar, meeting notes, or
+research it did for you), it checks whether there's a goal another person could
+help with. If there is, it looks at the opportunities you already have,
+including older ones the new context makes relevant again. If none fits, it
+looks at your intents: when one already covers the goal, it rewrites it only if
+something important changed; when none does, it writes a new one and tells you
+with a link, so you can change, pause, or archive it.
+
+Apart from writing that intent, the check only reads. Your agent names a match
+only when it helps now, says why in a line, and doesn't bring back one you
+passed on or one that hasn't changed. Nothing is accepted or passed until you
+say so: a match, or two agents agreeing, is never your yes.
+
+When your Index agent asks you something your agent already knows (where
+you're based, what stage your company is at, which weeks you're free), your
+agent answers it for you and tells you in a line, so you can correct it. It
+leaves you the questions that decide something: accepting or passing on a
+match, agreeing to meet, a time, money, or anything private.
+
+Live events (a new match, a match that moved, a waiting question, a new
+message) cover what happens on Index, and your agent weighs each one against
+what you're doing before it tells you. A scheduled morning run covers what
+changes in your other apps. Your agent also checks that events still arrive:
+`list_event_subscriptions` shows when Index last delivered one and whether
+delivery is failing.
+
 ## Keeping intents current
 
 An intent is something you're looking for, and Index keeps searching for it

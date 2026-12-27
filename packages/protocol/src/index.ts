@@ -79,6 +79,8 @@ export type { NegotiationDatabase } from './platform/database/negotiation.js';
 export { Networks } from "./capabilities/networks.js";
 export { NetworkPulseSummarizer } from "./internal/networks/network.pulse-summarizer.js";
 export type { NetworkPulseSummary, NetworkPulseSummaryInput } from "./internal/networks/network.pulse-summarizer.js";
+export { NetworkThemeLabeler } from "./internal/networks/network.theme-labeler.js";
+export type { NetworkThemeLabelInput } from "./internal/networks/network.theme-labeler.js";
 export type { NetworksDeps } from "./capabilities/networks.js";
 
 // ─── Intents ──────────────────────────────────────────────────────────────────
