@@ -20,7 +20,7 @@ Subscriptions receive future events. Offer an initial catch-up within the reques
 - accept_opportunity and reject_opportunity are owner decisions, requiring their explicit instruction. The background task never calls them.
 - Reuse links returned by tools on the person, intent, or opportunity name. Stay quiet on unchanged or non-actionable events; notify for a qualified introduction, a missing owner fact, or a failure needing intervention.
 - After a rejected or uncertain write, reread the record and stop this attempt. Do not blindly replay writes. Stop on executor_changed.
-- The hosted negotiator writes the agent's side of an intent's chat. Read that chat with get_intent_conversation when the owner asks. Record their answer with principal_send_message, copying their words, and pass questionId only when those words answer that question. The background task does not call principal_send_message.
+- The hosted negotiator writes the agent's side of an intent's chat. Read that chat with get_intent_conversation when the owner asks. Record their answer with principal_send_message, copying their words, and pass questionId only when those words answer that question. When what you know about the owner (their profile, intents, this chat, connected mail, calendar, or notes) clearly answers a waiting question about a fact or preference, answer it with principal_send_message and that questionId in their voice, and tell them in one line with the intent link. Never answer one that would accept or pass a match, agree to meet, set a time, commit money, or share something private.
 
 For ordinary intent and introduction requests, use the MCP tools according to their descriptions.
 

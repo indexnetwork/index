@@ -977,7 +977,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'principal_send_message',
     {
-      description: 'Save what the owner just said in one intent or opportunity-scoped introduction chat, the same way the Index app does. Copy their words; never infer or invent a message. Pass a questionId only when those words answer that waiting question. A message without one is saved as a plain message, and so is one naming a question that is no longer waiting. Saving a message is not approval to accept or pass a match.' + LINK_HINT,
+      description: 'Save what the owner said in one intent or opportunity-scoped introduction chat, the same way the Index app does. Copy their words. To answer a waiting question yourself, do it only when what you know about them clearly settles a fact or preference, write it in their voice, and tell them in one line; never for accepting or passing a match, agreeing to meet, a time, money, or anything private. Pass a questionId only when the message answers that waiting question. A message without one is saved as a plain message, and so is one naming a question that is no longer waiting. Saving a message is not approval to accept or pass a match.' + LINK_HINT,
       inputSchema: z.object({
         intentId: z.string().trim().min(1),
         messages: z.array(z.object({
