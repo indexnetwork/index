@@ -36,17 +36,16 @@ const SYSTEM = [
 ].join(' ');
 
 /**
- * Whether an applicant is spam. Hard rules first: a shadowbanned account is
- * spam, and so is a day-old account with no bio and no intents. Otherwise one
+ * Whether an applicant is spam. A shadowbanned account is spam. Someone who
+ * has written nothing yet is not: an invite link files the request the moment
+ * the account exists, before its owner could write a bio or an intent, so
+ * they are waitlisted and judged again once they write one. Otherwise one
  * model call judges the intents. A failed call is never spam.
  */
 export async function spamCheck(applicant: SpamApplicant, signal?: AbortSignal): Promise<SpamVerdict> {
   // Owners read `why`: it never says how the account was flagged.
   if (applicant.shadowbanned) return { spam: true, why: 'Looked like spam' };
   const bio = applicant.bio?.trim() ?? '';
-  if (applicant.accountAgeDays < 1 && !bio && applicant.intents.length === 0) {
-    return { spam: true, why: 'Brand-new account with no bio and no intents' };
-  }
   if (applicant.intents.length === 0 && !bio) return { spam: false, why: 'Nothing to judge' };
 
   try {

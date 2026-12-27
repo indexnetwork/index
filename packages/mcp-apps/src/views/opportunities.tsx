@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { callTool, say, tellModel } from '../bridge';
+import { callTool, tellModel } from '../bridge';
 import { Avatar, ago, firstName, useUndo, type Person } from '../ui';
-import { AgentLog, type Negotiation } from './negotiation';
 
 export type Opportunity = {
   id: string;
@@ -68,17 +67,20 @@ export function useDecisions() {
 }
 export type Decisions = ReturnType<typeof useDecisions>;
 
+/** Accept and pass, while it's waiting on the owner. */
+export function DecideButtons({ o, d, onPass }: { o: Opportunity; d: Decisions; onPass?: () => void }) {
+  const busy = d.busy === o.id;
+  return (
+    <span class="ix-btns" onClick={(event) => event.stopPropagation()}>
+      <button type="button" class="ix-btn go" disabled={busy} aria-busy={busy} onClick={() => d.decide(o, 'accepted')}>{busy ? 'accepting' : 'accept'}</button>
+      <button type="button" class="ix-btn" disabled={busy} onClick={() => (onPass ? onPass() : d.decide(o, 'rejected'))}>pass</button>
+    </span>
+  );
+}
+
 function Actions({ o, d }: { o: Opportunity; d: Decisions }) {
   const decided = d.decided[o.id];
-  const busy = d.busy === o.id;
-  if (awaiting(o) && !decided) {
-    return (
-      <span class="ix-btns" onClick={(event) => event.stopPropagation()}>
-        <button type="button" class="ix-btn go" disabled={busy} aria-busy={busy} onClick={() => d.decide(o, 'accepted')}>{busy ? 'accepting' : 'accept'}</button>
-        <button type="button" class="ix-btn" disabled={busy} onClick={() => d.decide(o, 'rejected')}>pass</button>
-      </span>
-    );
-  }
+  if (awaiting(o) && !decided) return <DecideButtons o={o} d={d} />;
   const state = stateOf(o, decided);
   return <span class={`ix-pill ${state.tone}`}>{state.label}</span>;
 }
@@ -117,90 +119,10 @@ export function FaceStrip({ people, text, onClick }: { people: Person[]; text: s
   );
 }
 
-/**
- * The person pane (web PersonPane, Hermes idx-pane): × close, the person,
- * accept and pass on top, then "summary · chat". Only real things: their own
- * profile, their intent, the agents' turns. Never a model-written case.
- */
-export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; onClose: () => void }) {
-  const [tab, setTab] = useState<'summary' | 'chat'>('summary');
-  const [negotiation, setNegotiation] = useState<Negotiation | null>(null);
-  const [logOpen, setLogOpen] = useState(o.status === 'negotiating');
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    setNegotiation(null);
-    setError('');
-    setTab('summary');
-    setLogOpen(o.status === 'negotiating');
-    void tellModel(`The owner is looking at their match with ${o.peer.name ?? 'someone'} (opportunity ${o.id}).`);
-    callTool('get_negotiation', { opportunityId: o.id })
-      .then((done) => setNegotiation(done.negotiation as Negotiation))
-      .catch(() => setError('no agent log for this one yet.'));
-  }, [o.id]);
-
-  const party = negotiation?.counterparty;
-  const state = stateOf(o, d.decided[o.id]);
-  const chatUrl = o.peerChat?.url;
-  const first = firstName(o.peer.name);
-  return (
-    <aside class="ix-pane" aria-label={o.peer.name ?? 'match'}>
-      <div class="ix-pane-head">
-        <button type="button" class="ix-pane-close" aria-label="close" onClick={onClose}>×</button>
-        <div class="ix-pane-id">
-          <Avatar person={o.peer} size="lg" />
-          <div class="ix-pane-who">
-            <div class="ix-pane-name">{o.peer.name || 'Someone'}</div>
-            <div class="ix-pane-sub">{party?.location ?? (negotiation ? '' : '·')}</div>
-          </div>
-          <Actions o={o} d={d} />
-        </div>
-        <nav class="ix-pane-tabs">
-          {(['summary', 'chat'] as const).map((name) => (
-            <button key={name} type="button" class={`ix-pane-tab${tab === name ? ' on' : ''}`} onClick={() => setTab(name)}>{name}</button>
-          ))}
-        </nav>
-      </div>
-      <div class="ix-pane-body">
-        <DecisionNotes d={d} />
-        {tab === 'summary' ? (
-          <>
-            {!negotiation && !error && <div class="ix-pane-sec"><p class="ix-note">loading…</p></div>}
-            {party?.bio && <div class="ix-pane-sec"><span class="ix-label">about</span><p>{party.bio}</p></div>}
-            {party?.statement && <div class="ix-pane-sec"><span class="ix-label">looking for</span><p>{party.statement}</p></div>}
-            {negotiation?.introducer?.name && <div class="ix-pane-sec"><span class="ix-label">introduced by</span><p>{negotiation.introducer.name}</p></div>}
-            <div class="ix-orow">
-              <button type="button" class="ix-orow-head" aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}>
-                <span class="ix-orow-meta">
-                  <span class={`ix-pill ${state.tone}`}>{state.label}</span>
-                  {o.createdAt && <span class="ix-via">{ago(o.createdAt)} ago</span>}
-                  <span class="ix-via" style={{ marginLeft: 'auto' }}>{logOpen ? 'hide agent log ▴' : `agent log${negotiation ? ` · ${negotiation.turnCount}` : ''} ▾`}</span>
-                </span>
-                {o.headline && <span class="ix-orow-t">{o.headline}</span>}
-              </button>
-              {logOpen && (negotiation ? <AgentLog negotiation={negotiation} /> : <div class="ix-empty">{error || 'loading the agent log…'}</div>)}
-            </div>
-            <div class="ix-foot">
-              <button type="button" class="ix-link" onClick={() => say(`What do I have in common with ${o.peer.name ?? 'this match'}?`)}>ask chatgpt about {first} ›</button>
-            </div>
-          </>
-        ) : chatUrl && o.peer.userId ? (
-          <PersonChat peerUserId={o.peer.userId} first={first} />
-        ) : (
-          <div class="ix-chat-off">
-            {awaiting(o) ? `accept and your chat with ${first} starts here.` : `no chat with ${first} yet. the agents are still talking.`}
-          </div>
-        )}
-      </div>
-    </aside>
-  );
-}
-
-
 type ChatMessage = { id: string; mine: boolean; text: string; at: string };
 
 /** The chat with a person, as web's chat page has it: the thread and a box to write in. */
-function PersonChat({ peerUserId, first }: { peerUserId: string; first: string }) {
+export function PersonChat({ peerUserId, first, onCount }: { peerUserId: string; first: string; onCount?: (count: number) => void }) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState('');
@@ -216,7 +138,10 @@ function PersonChat({ peerUserId, first }: { peerUserId: string; first: string }
     const timer = window.setInterval(load, 10000);
     return () => { live = false; window.clearInterval(timer); };
   }, [peerUserId]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages?.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+    if (messages) onCount?.(messages.length);
+  }, [messages?.length]);
   const send = () => {
     const body = text.trim();
     if (!body || sending) return;

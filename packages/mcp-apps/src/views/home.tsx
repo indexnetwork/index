@@ -3,7 +3,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { callTool, say, targetOf, useHost, type IndexTarget } from '../bridge';
 import { PageCol, SecHead, Workspace, firstName } from '../ui';
 import { IntentList, IntentPage, type Intent } from './intents';
-import { DecisionNotes, FaceStrip, PersonCard, PersonPane, awaiting, stateOf, useDecisions, type Opportunity } from './opportunities';
+import { DecisionNotes, FaceStrip, PersonCard, awaiting, stateOf, useDecisions, type Opportunity } from './opportunities';
+import { PersonPane } from './person';
 import { ProfileCard, type Profile } from './profile';
 import { QuestionList, waitingQuestions } from './questions';
 

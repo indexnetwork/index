@@ -77,6 +77,13 @@ function callIndexTool(name: string, args: Json) {
     ] }, '2 messages');
     case 'send_chat_message': return indexResult({ message: { id: `c-${Date.now()}`, mine: true, text: args.text, at: new Date().toISOString() } }, 'Sent');
     case 'get_intent_conversation': return indexResult({ conversations: fx.conversations }, 'Questions');
+    case 'get_person': {
+      const data = fx.person(String(args.userId));
+      if (!data) return { isError: true, content: [{ type: 'text' as const, text: '{"success":false,"code":"not_found","error":"That person was not found."}' }] };
+      return indexResult(args.opportunitiesOnly ? { opportunities: data.opportunities } : data, 'Person');
+    }
+    case 'introduce_contact': return indexResult({ dryRun: true }, 'Test mode: nothing was sent');
+    case 'skip_contact_suggestion': case 'skip_person_help': return indexResult({}, 'Skipped');
     case 'get_my_profile': return indexResult({ profile: fx.profile, missing: ['location'] }, 'Profile');
     case 'open_index': {
       const open = args.opportunityId ? { page: 'home', opportunityId: args.opportunityId }

@@ -260,16 +260,35 @@ export async function presentOpportunityCard(
 }
 
 /**
- * List the viewer's opportunities in the given statuses as presented cards,
- * one card per counterpart. An accepted row keeps that person's slot over a
- * newer pending or negotiating one, and a pending row this viewer already
- * committed to keeps it over a newer unanswered one. Among the same rank,
- * newest wins. A rejected or expired row never takes the slot from a live
- * one. Cards whose presentation fails are dropped.
+ * Order for a per-opportunity list: what waits on the viewer first, then what
+ * waits on the other side, then live negotiations, then agreed, then closed.
+ */
+function actionableRank(opportunity: Opportunity, viewerId: string): number {
+  if (opportunity.status === 'pending') return viewerHasCommitted(opportunity, viewerId) ? 1 : 0;
+  if (opportunity.status === 'negotiating') return 2;
+  if (opportunity.status === 'accepted') return 3;
+  if (opportunity.status === 'expired') return 4;
+  return 5;
+}
+
+/**
+ * List the viewer's opportunities in the given statuses as presented cards.
+ *
+ * By default there is one card per counterpart: an accepted row keeps that
+ * person's slot over a newer pending or negotiating one, and a pending row this
+ * viewer already committed to keeps it over a newer unanswered one. Among the
+ * same rank, newest wins. A rejected or expired row never takes the slot from a
+ * live one. Cards whose presentation fails are dropped.
+ *
+ * With `perOpportunity`, every visible opportunity is its own row, in a stable
+ * order (see actionableRank, then newest, then id), paged by `offset` and
+ * `limit` over that whole ordered set. A card whose presenter fails comes back
+ * as an identity card with `presentationPending` instead of being dropped, so
+ * pages never shift.
  *
  * @param deps - Database, cache, and presenter.
- * @param input - Viewer, statuses, optional network/intent scope, limit, cache bypass, skeleton mode. Accepted rows are read without the recency window.
- * @returns The cards and the number of opportunities selected.
+ * @param input - Viewer, statuses, optional network/intent scope, limit, offset (per-opportunity only), cache bypass, skeleton mode. Accepted rows are read without the recency window.
+ * @returns The cards, the number of opportunities selected, and, per opportunity, the total matching and whether more follow.
  */
 export async function listOpportunityCards(
   deps: OpportunityCardsDeps,
@@ -280,16 +299,19 @@ export async function listOpportunityCards(
     networkId?: string;
     intentId?: string;
     limit: number;
+    offset?: number;
+    perOpportunity?: boolean;
     noCache?: boolean;
     skeleton?: boolean;
   },
-): Promise<{ cards: OpportunityCard[]; totalOpportunities: number }> {
+): Promise<{ cards: OpportunityCard[]; totalOpportunities: number; totalMatching?: number; hasMore?: boolean }> {
   const { viewerId, intentId } = input;
   const scope = {
     ...(input.identityOnly ? { identityOnly: true } : {}),
     ...(input.networkId ? { networkId: input.networkId } : {}),
     ...(intentId ? { scopeType: 'intent' as const, scopeId: intentId } : {}),
   };
+  if (input.perOpportunity) return listOpportunityCardPage(deps, { ...input, scope });
   // Accepted rows are few and always win a person's slot, so they are read apart,
   // not left to fall outside the newest-rows window the other statuses share.
   const others = input.statuses.filter((status) => status !== 'accepted');
@@ -324,10 +346,66 @@ export async function listOpportunityCards(
     return true;
   }).slice(0, input.limit);
 
+  const cards = await presentCards(deps, viewerId, opportunities, { intentId, noCache: input.noCache, skeleton: input.skeleton });
+  return {
+    cards: cards.filter((card): card is OpportunityCard => card !== null),
+    totalOpportunities: opportunities.length,
+  };
+}
+
+/** Per-opportunity listing: every visible row, stably ordered, paged over the whole set. */
+async function listOpportunityCardPage(
+  deps: OpportunityCardsDeps,
+  input: {
+    viewerId: string;
+    statuses: OpportunityStatus[];
+    intentId?: string;
+    limit: number;
+    offset?: number;
+    noCache?: boolean;
+    skeleton?: boolean;
+    scope: { identityOnly?: boolean; networkId?: string; scopeType?: 'intent'; scopeId?: string };
+  },
+): Promise<{ cards: OpportunityCard[]; totalOpportunities: number; totalMatching: number; hasMore: boolean }> {
+  const { viewerId, intentId } = input;
+  const offset = input.offset ?? 0;
+  // No recency window: a page must be a slice of the whole ordered set, or
+  // offsets past the window read nothing and adjacent pages can overlap.
+  const raw = await deps.database.getOpportunitiesForUser(viewerId, { statuses: input.statuses, ...input.scope });
+  const requested = new Set(input.statuses);
+  const byId = new Map<string, Opportunity>();
+  for (const opp of raw) {
+    if (requested.has(opp.status) && canUserSeeOpportunity(opp.actors, opp.status, viewerId)) byId.set(opp.id, opp);
+  }
+  const ordered = [...byId.values()].sort((a, b) =>
+    actionableRank(a, viewerId) - actionableRank(b, viewerId)
+    || b.createdAt.getTime() - a.createdAt.getTime()
+    || a.id.localeCompare(b.id));
+  const page = ordered.slice(offset, offset + input.limit);
+  const presented = await presentCards(deps, viewerId, page, { intentId, noCache: input.noCache, skeleton: input.skeleton });
+  const cards = await Promise.all(page.map(async (opp, i) => presented[i]
+    // The presenter failed: keep the row as an identity card so the page holds its place.
+    ?? await presentOpportunityCard(deps, opp, viewerId, { intentId, skeleton: true, noCache: true }).catch(() => null)));
+  return {
+    cards: cards.filter((card): card is OpportunityCard => card !== null),
+    totalOpportunities: page.length,
+    totalMatching: ordered.length,
+    hasMore: offset + page.length < ordered.length,
+  };
+}
+
+/** Present `opportunities` in order, from cache where it fits; null where presentation failed. */
+async function presentCards(
+  deps: OpportunityCardsDeps,
+  viewerId: string,
+  opportunities: Opportunity[],
+  options: { intentId?: string; noCache?: boolean; skeleton?: boolean },
+): Promise<(OpportunityCard | null)[]> {
+  const { intentId, noCache, skeleton } = options;
   const peerContexts = await loadPeerContext(deps.database, viewerId, opportunities);
   const cacheable = (opp: Opportunity) => opp.status !== 'negotiating';
   const keyFor = (opp: Opportunity) => buildOpportunityCardCacheKey(opp.id, viewerId, intentId);
-  const cacheableOpps = input.noCache ? [] : opportunities.filter(cacheable);
+  const cacheableOpps = noCache ? [] : opportunities.filter(cacheable);
   const cached = new Map<string, OpportunityCard>();
   if (cacheableOpps.length > 0) {
     try {
@@ -354,7 +432,7 @@ export async function listOpportunityCards(
         // The stored card was already read above, so a miss here doesn't read it again.
         const card = await presentOpportunityCard(deps, opp, viewerId, {
           intentId,
-          skeleton: input.skeleton,
+          skeleton,
           noCache: true,
           peerContext: peerContexts.get(opp.id),
         });
@@ -366,8 +444,5 @@ export async function listOpportunityCards(
     })));
   }
 
-  return {
-    cards: cards.filter((card): card is OpportunityCard => card !== null),
-    totalOpportunities: opportunities.length,
-  };
+  return cards;
 }

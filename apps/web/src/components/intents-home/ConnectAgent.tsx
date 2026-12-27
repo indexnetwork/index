@@ -179,6 +179,101 @@ function ConnectDialog({ onClose, load }: {
   );
 }
 
+/** "not now" on Home's agent note keeps it away this long. */
+const NOTE_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+const NOTE_SNOOZE_KEY = "index:home-agent-note-snoozed";
+
+function snoozedUntil(): number {
+  try {
+    return Number(localStorage.getItem(NOTE_SNOOZE_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The low discovery balance note. Built, not shown yet: flip this on to show it.
+ * Until there is a balance, "low" means most of this month's cap is spent.
+ */
+const SHOW_BALANCE_NOTE = false;
+/** Share of the budget spent at which the balance reads as low. */
+const LOW_BALANCE_AT = 0.8;
+
+/** Whether the discovery budget is running low; null while unknown or when the note is off. */
+function useLowBalance(): boolean | null {
+  const agents = useAgents();
+  const [low, setLow] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!SHOW_BALANCE_NOTE) return;
+    let live = true;
+    void agents.budget()
+      .then((budget) => {
+        if (live) setLow(budget.enabled && budget.monthlyCents > 0 && budget.spentCents >= budget.monthlyCents * LOW_BALANCE_AT);
+      })
+      .catch(() => { if (live) setLow(false); });
+    return () => { live = false; };
+  }, [agents]);
+  return low;
+}
+
+/**
+ * Home's note, one at a time: first "you're working without your own agent",
+ * until one connects or "not now" puts it away for a week; then, in the same
+ * spot, the low discovery balance note.
+ */
+export function HomeAgentNote() {
+  const load = useLoadAgents();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [snoozed, setSnoozed] = useState(() => snoozedUntil() > Date.now());
+  const low = useLowBalance();
+
+  const check = useCallback(() => {
+    void load().then((list) => setConnected(list.agents.length + list.connections.length > 0));
+  }, [load]);
+
+  useEffect(() => { check(); }, [check]);
+
+  const notNow = () => {
+    try { localStorage.setItem(NOTE_SNOOZE_KEY, String(Date.now() + NOTE_SNOOZE_MS)); } catch { /* still hides for this visit */ }
+    setSnoozed(true);
+  };
+
+  // Still checking, connected, or put away: nothing to say (the dialog stays until it closes).
+  const show = connected === false && !snoozed;
+  // Only once the agent note is out of the way, and never while it's still being checked.
+  const showBalance = !show && connected !== null && low === true;
+  if (!show && !open && !showBalance) return null;
+
+  return (
+    <>
+      {show && (
+        <div className="sv-note" role="note">
+          <p className="sv-note-t">you're working without your own agent.</p>
+          <p>
+            connect claude, chatgpt, grok or cursor and it can write your intents, hear about new people as they show up, and tidy things each morning.{" "}
+            <button type="button" className="sv-note-go" onClick={() => setOpen(true)}>connect ›</button>
+            <span className="sv-note-sep" aria-hidden> · </span>
+            <button type="button" className="sv-note-later" onClick={notNow}>not now</button>
+          </p>
+        </div>
+      )}
+      {showBalance && (
+        <div className="sv-note" role="note">
+          <p className="sv-note-t">the discovery balance is getting low.</p>
+          <p>
+            i'm going after the strongest matches first so it lasts.{" "}
+            {/* No top-up exists yet; agent settings is where it will live. */}
+            <button type="button" className="sv-note-go" onClick={() => navigate(settingsPath("agents"))}>top up ›</button>
+          </p>
+        </div>
+      )}
+      {open && <ConnectDialog load={load} onClose={() => { setOpen(false); check(); }} />}
+    </>
+  );
+}
+
 /** Above the sidebar's menu: "connect your agent". */
 export default function ConnectAgent() {
   const load = useLoadAgents();

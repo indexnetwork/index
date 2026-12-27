@@ -276,6 +276,8 @@ export class OpportunityService {
       offset?: number;
       noCache?: boolean;
       presentation?: 'full' | 'skeleton';
+      /** Every opportunity its own row, stably ordered and paged by offset, instead of one card per person. */
+      perOpportunity?: boolean;
     },
   ): Promise<PresentedOpportunityList | { error: string }> {
     if (options?.peerUserId && options.statuses) {
@@ -306,19 +308,20 @@ export class OpportunityService {
     }
 
     try {
-      const { cards, totalOpportunities } = await listOpportunityCards(this.getCardsDeps(), {
+      const { cards, totalOpportunities, totalMatching, hasMore } = await listOpportunityCards(this.getCardsDeps(), {
         viewerId: userId,
         identityOnly: options?.identityOnly,
         statuses: options?.statuses ?? (options?.status ? [options.status] : DEFAULT_LIST_STATUSES),
         networkId: options?.networkId,
         intentId: options?.intentId,
         limit: options?.limit ?? 50,
+        ...(options?.perOpportunity ? { perOpportunity: true, offset: options.offset } : {}),
         noCache: options?.noCache,
         skeleton: options?.presentation === 'skeleton',
       });
       return {
         opportunities: await flagUnverifiedPeers(cards.map(cardToPresentedOpportunity)),
-        meta: { totalOpportunities },
+        meta: { totalOpportunities, ...(options?.perOpportunity ? { totalMatching, hasMore } : {}) },
       };
     } catch (e) {
       logger.error('listOpportunityCards failed', { userId, error: e });

@@ -18,6 +18,11 @@ export function appLink(kind: 'u' | 'i' | 'o' | 'q', id: string): string {
   return `${APP_URL}/${kind}/${encodeURIComponent(id)}`;
 }
 
+/** Any other page of the web app, by path (e.g. a network's `/<key>`). */
+export function webLink(path: string): string {
+  return `${APP_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 function secret(): string {
   const value = process.env.BETTER_AUTH_SECRET;
   if (!value) throw new Error('BETTER_AUTH_SECRET is required to sign opportunity links');

@@ -5,7 +5,7 @@ export type Person = { userId?: string; id?: string; name?: string | null; avata
 
 export const firstName = (name?: string | null) => (name || 'them').split(' ')[0]!;
 
-export function Avatar({ person, size }: { person: Person; size?: 'lg' | 'xl' }) {
+export function Avatar({ person, size }: { person: Person; size?: 'xs' | 'sm' | 'lg' | 'xl' }) {
   const [broken, setBroken] = useState(false);
   const initials = (person.name || '?').split(/\s+/).map((part) => part[0]).slice(0, 2).join('');
   return (

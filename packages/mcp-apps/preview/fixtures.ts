@@ -106,3 +106,35 @@ export const profile: Json = {
 
 export const ownerId = OWNER;
 export const allPeople = people;
+
+/** One person's pane (get_person): profile, shared networks, who you could introduce them to, every opportunity between you. */
+export function person(userId: string): Json | null {
+  const key = (Object.keys(people) as PersonKey[]).find((k) => people[k].userId === userId);
+  if (!key) return null;
+  const p = people[key];
+  const pairs = opportunities.filter((o) => (o.peer as { userId: string }).userId === userId).map((o) => ({
+    id: o.id, status: o.status, viewerCommitted: o.viewerCommitted, createdAt: o.createdAt,
+    expiresAt: o.status === 'pending' ? new Date(Date.now() + 2 * 86_400_000).toISOString() : null,
+    headline: o.headline, mainText: o.headline, personalizedSummary: `${p.name.split(' ')[0]} and you both care about climate data in Europe.`,
+    introducer: key === 'june' ? { userId: 'u-mika', name: 'Mika Halvorsen', avatar: null, context: 'You two should meet before the next demo night.' } : null,
+    presentationPending: false, peerChat: o.peerChat,
+  }));
+  if (key === 'june') pairs.push({
+    id: 'op-june-old', status: 'expired', viewerCommitted: false, createdAt: hoursAgo(24 * 40), expiresAt: null,
+    headline: 'June was looking for speakers on grid data', mainText: '', personalizedSummary: '', introducer: null, presentationPending: false, peerChat: null,
+  });
+  return {
+    person: {
+      userId: p.userId, name: p.name, username: key, avatar: p.avatar, intro: p.bio, location: p.location, emailVerified: true,
+      url: `${WEB}/u/${p.userId}`, socials: [{ label: 'linkedin', value: `linkedin.com/in/${key}` }, { label: 'x', value: `@${key}` }, { label: 'custom', value: `${key}.example.com` }],
+    },
+    networks: [{ id: 'n-lisbon', title: 'Lisbon Climate', members: 1240, url: `${WEB}/lisbon-climate` }],
+    help: key === 'june' ? [{
+      intentId: 'in-june-speakers', intentText: 'founders building in climate for the next demo night',
+      intentFull: 'Wants to meet founders building in climate to feature at the next demo night in Lisbon.',
+      member: { userId: p.userId, name: p.name, avatar: null },
+      candidates: [{ proposalId: 'pr-1', status: 'proposed', draft: 'June, meet Ana: she runs a grid-storage startup and would be a great demo.', contact: { id: 'ct-1', name: 'Ana Ribeiro', line: 'Founder at a grid-storage startup', detail: null, avatar: null, ghostUserId: 'u-ana' } }],
+    }] : [],
+    opportunities: pairs,
+  };
+}

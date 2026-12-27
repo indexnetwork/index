@@ -5,7 +5,7 @@ import { WIDGET_VIEWS, widgetHtml, type WidgetView } from './widgets.generated';
 /**
  * Index's UI as MCP Apps widgets (ChatGPT, Grok and other MCP Apps hosts).
  *
- * Off unless MCP_APPS_ENABLED=true, and kept off in production. With it off the
+ * Off unless MCP_APPS_ENABLED=true (on in dev and production). With it off the
  * server lists no ui:// resources, no tool carries `_meta.ui`, and results
  * have no structuredContent: byte for byte what hosts got before.
  *

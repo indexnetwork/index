@@ -11,10 +11,10 @@ The hosted Index agent keeps negotiating. This does not register a negotiator, d
 `~/.index/brief.json` is the continuity file:
 
 ```json
-{"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}, "upkeep": {"lastReviewAt": null, "skipped": {}}}
+{"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}, "messages": {}, "upkeep": {"lastReviewAt": null, "skipped": {}}}
 ```
 
-`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner turned down (like `pause:<intentId>`) to the ISO time they turned it down. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
+`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `messages` maps a chat messageId to the ISO time it was told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner turned down (like `pause:<intentId>`) to the ISO time they turned it down. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
 
 ## Setup
 
@@ -43,6 +43,7 @@ Load `~/.index/brief.json`.
 
 - **Matches (`opportunity.new`):** for each distinct `data.opportunityId` not in `shown`, call `get_opportunity`. Skip if not `pending`, if `viewerCommitted` is true, if the owned intent is paused or archived, or if `priorOpportunity` or `peerChat` is present (already connected). Name each fresh person (linked with the tool's link, one line from the headline, offer accept and pass) and record their id in `shown`.
 - **Questions (`question.pending`):** call `get_intent_conversation` for each distinct `data.intentId` (or once with no `intentId` when multiple intents appear). Collect waiting questions whose `questionId` is not in `asked` within the last 24 hours. Answer the ones you can settle yourself, as in Shared behavior, and add one line each. Put the rest in one message, each as a choice prompt from `prompt`, `options`, and `allowFreeText`, and record each in `asked`.
+- **Messages (`message.new`):** for each distinct `data.messageId` not in `messages`, call `get_chat` with `data.peerUserId`. Add one line per person: their linked name (`data.url`) and what they said, short. Record each `messageId` in `messages`. Never reply from the routine; send with `send_chat_message` only when the owner says what to say.
 - **Match moves (`opportunity.status`):** for each distinct `data.opportunityId`, call `get_opportunity`. Add one line only when a match the owner accepted now has a chat open, or a match in `shown` that serves something they're doing now moved (link the person, say what changed). Stay silent on routine negotiating steps.
 - **Introductions (`introduction.status` or `introduction.report`):** call `list_introductions`. For each introduction whose `phase` differs from `intros` or whose `reports` count exceeds stored `notes`, add one line (link both names with the tool's links, state the phase in plain words: agreed to meet, met, not a fit, gone quiet, or ended with the outcome kept private, and quote the newest note when one came back; never say which side sent it) and update `intros`.
 
@@ -52,7 +53,7 @@ Post nothing when nothing new is actionable. Write `~/.index/brief.json` back. L
 
 First check that live events still arrive: call `list_event_subscriptions`. If the "Index events" subscription is missing or marked `failing`, subscribe it again as in Setup; if that fails too, add one plain line that live updates are off. A fresh person this run finds, whom the events routine should already have named, points the same way. Never add polling to make up for it.
 
-Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, `list_negotiations`, and `list_introductions`. Page with `limit` and `offset` until a page is short. Skip paused or archived intents.
+Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, `list_negotiations`, and `list_introductions`. Page with `limit` and `offset` until `pagination.hasMore` is false. Skip paused or archived intents.
 
 A person is fresh when their opportunity is `pending`, `viewerCommitted` is not true, and their id is not in `shown`. An item with `priorOpportunity` or `peerChat` is someone they already know: never present it as new, and never let it be the only reason to post.
 

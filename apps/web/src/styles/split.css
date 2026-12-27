@@ -677,6 +677,16 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv .sv-open { margin-left: auto; flex: none; background: none; border: 0; padding: 0; font: 500 11px var(--sv-mono); color: var(--sv-ink); white-space: nowrap; cursor: pointer; }
 .sv .sv-open:hover { text-decoration: underline; text-underline-offset: 3px; }
 .sv-card.done .sv-open { margin-left: auto; }
+/* Home's one note at a time (no agent connected; later, a low balance): light orange, it needs you but isn't an alarm */
+.sv-note { padding: 12px 20px; background: #fff4e4; border-bottom: 1px solid #f1d9b6; font-size: 13.5px; line-height: 1.45; color: var(--sv-ink2); }
+.sv-note p { margin: 0; }
+.sv-note p + p { margin-top: 6px; }
+.sv-note .sv-note-t { color: var(--sv-ink); font-weight: 600; }
+.sv .sv-note-go, .sv .sv-note-later { background: none; border: 0; padding: 0; font: 500 12px var(--sv-mono); white-space: nowrap; cursor: pointer; }
+.sv .sv-note-go { color: var(--sv-ink); text-decoration: underline; text-underline-offset: 2px; }
+.sv .sv-note-later { color: var(--sv-dim); }
+.sv .sv-note-later:hover { color: var(--sv-ink); }
+.sv-note-sep { color: var(--sv-dim); }
 /* a heading that carries its list's "show all ›" on the right */
 .sv-lh-fold { display: flex; align-items: baseline; gap: 12px; }
 .sv .sv-lh-fold .sv-open { text-transform: none; letter-spacing: 0; }
