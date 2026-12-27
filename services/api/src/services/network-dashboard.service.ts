@@ -49,6 +49,8 @@ export interface DashboardTheme {
 }
 
 export interface NetworkDashboard {
+  /** Whether anyone can watch it at <key>/dashboard, and whether this viewer may change that. */
+  sharing: { public: boolean; canChange: boolean };
   live: DashboardLiveRow & { at: string };
   activity: (DashboardActivityRow & { at: string }) | null;
   themes: {
@@ -297,16 +299,27 @@ async function buildThemes(networkId: string, clusters: Cluster[]): Promise<NonN
  */
 export class NetworkDashboardService {
   /**
-   * The dashboard when this viewer may see it: anyone for an open network,
-   * members only for an invite-only one. Null otherwise (the caller 404s).
+   * The dashboard when this viewer may see it: members always, anyone else
+   * only when its owners share it publicly. Null otherwise (the caller 404s).
    */
   async forViewer(networkId: string, userId: string | null): Promise<NetworkDashboard | null> {
     const access = await networkDashboardDatabaseAdapter.access(networkId, userId);
-    if (!access.exists || (!access.open && !access.member)) return null;
-    return this.get(networkId);
+    if (!access.exists || (!access.shared && !access.member)) return null;
+    return { ...(await this.get(networkId)), sharing: { public: access.shared, canChange: access.owner } };
   }
 
-  private async get(networkId: string): Promise<NetworkDashboard> {
+  /**
+   * Share the dashboard with anyone, or with members only. Owners only.
+   * @throws Error "Access denied" when the caller isn't an owner.
+   */
+  async setPublic(networkId: string, userId: string, shared: boolean): Promise<{ public: boolean }> {
+    const access = await networkDashboardDatabaseAdapter.access(networkId, userId);
+    if (!access.exists || !access.owner) throw new Error('Access denied: Not an owner of this network');
+    await networkDashboardDatabaseAdapter.setShared(networkId, shared);
+    return { public: shared };
+  }
+
+  private async get(networkId: string): Promise<Omit<NetworkDashboard, "sharing">> {
     const live = cached(caches.live, networkId, LIVE_TTL_MS, async () => ({
       ...(await networkDashboardDatabaseAdapter.live(networkId)),
       at: new Date().toISOString(),

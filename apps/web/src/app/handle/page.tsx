@@ -25,7 +25,7 @@ const logger = log.page.from("handle");
 
 type Holder =
   | { kind: "user"; id: string }
-  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only"; takesRequests?: boolean };
+  | { kind: "network"; id: string; title: string; imageUrl: string | null; joinPolicy: "anyone" | "invite_only"; takesRequests?: boolean; publicDashboard?: boolean };
 
 /**
  * `index.network/<handle>`: a username or a network's link name. The two
@@ -92,11 +92,13 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   const open = network.joinPolicy === "anyone";
   const isMember = !!networks?.some((n) => n.id === network.id);
   const tab = useParams()["*"];
+  // Its owners chose to share the live dashboard with anyone.
+  const publicDashboard = !!network.publicDashboard && tab === "dashboard";
   // The invite page's numbers and summary. Open networks show them, and so does one
   // that can be asked for an invite; other invite-only ones keep them behind the invite.
   const shown = open || !!network.takesRequests;
   const pulse = useLivePulse(
-    shown && !isMember && !(open && tab === "dashboard") ? network.id : null,
+    shown && !isMember && !publicDashboard ? network.id : null,
     () => publicNetworks.getPublicNetworkPulse(network.id),
     () => publicNetworks.getPublicNetworkSummary(network.id),
   );
@@ -196,8 +198,8 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
 
   if (isMember) return <NetworkDetailPage key={network.id} networkIdOverride={network.id} basePath={`/${handle}`} />;
 
-  // An open network's dashboard is public: anyone can watch it, signed in or not.
-  if (open && tab === "dashboard") return <PublicNetworkDashboard handle={handle} network={network} />;
+  // A dashboard its owners share publicly: anyone can watch it, signed in or not.
+  if (publicDashboard) return <PublicNetworkDashboard handle={handle} network={network} />;
 
   return (
     <NetworkJoinPage
@@ -219,7 +221,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             <p className="invite-hint" role="status">
               {failed ? "couldn't join right now. try again in a moment." : "your agent starts looking among its members right away."}
             </p>
-            <p className="invite-hint"><Link to={`/${handle}/dashboard`}>open the live dashboard ›</Link></p>
+            {network.publicDashboard && <p className="invite-hint"><Link to={`/${handle}/dashboard`}>open the live dashboard ›</Link></p>}
           </div>
         ) : canRequest ? (
           <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
@@ -244,7 +246,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   );
 }
 
-/** An open network's live dashboard for anyone, members or not. */
+/** A network's live dashboard for anyone, when its owners share it publicly. */
 function PublicNetworkDashboard({ handle, network }: { handle: string; network: Extract<Holder, { kind: "network" }> }) {
   const load = useCallback(() => publicNetworks.getPublicNetworkDashboard(network.id), [network.id]);
   useEffect(() => {

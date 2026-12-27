@@ -9,6 +9,8 @@ export type HandleHolder =
     kind: 'network'; id: string; title: string; imageUrl: string | null; joinPolicy: 'anyone' | 'invite_only';
     /** Whether someone without an invitation can ask its owners for one. */
     takesRequests: boolean;
+    /** Whether its owners share the live dashboard at <key>/dashboard with anyone. */
+    publicDashboard: boolean;
   };
 
 /** Whose handle is being set, so keeping your own handle is not "taken". */
@@ -50,7 +52,7 @@ export class HandleDatabaseAdapter {
       .limit(1);
     if (user) return { kind: 'user', id: user.id };
 
-    const [network] = await db.select({ id: networks.id, title: networks.title, imageUrl: networks.imageUrl, permissions: networks.permissions })
+    const [network] = await db.select({ id: networks.id, title: networks.title, imageUrl: networks.imageUrl, permissions: networks.permissions, metadata: networks.metadata })
       .from(networks)
       .where(options.includeDeleted ? eq(networks.key, handle) : and(eq(networks.key, handle), isNull(networks.deletedAt)))
       .limit(1);
@@ -62,6 +64,7 @@ export class HandleDatabaseAdapter {
         imageUrl: network.imageUrl,
         joinPolicy: network.permissions?.joinPolicy === 'anyone' ? 'anyone' : 'invite_only',
         takesRequests: takesInviteRequests(network.id, network.permissions),
+        publicDashboard: network.metadata?.publicDashboard === true,
       };
     }
     return null;

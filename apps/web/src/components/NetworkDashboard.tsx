@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 
 import { fmtAgo, fmtCount, fmtDuration, fmtMoney, localHeat, pct, type DashboardFeedKind, type NetworkDashboardActivity, type NetworkDashboardData, type NetworkDashboardDay, type NetworkDashboardTheme } from "@/lib/network-dashboard";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -14,7 +15,12 @@ const REFRESH_MS = 15_000;
  * for, the market for discovery, and how the network moves over time. Counts
  * only, never names. Refreshes every 15 seconds while the tab is visible.
  */
-export default function NetworkDashboard({ networkId, load }: { networkId: string; load: () => Promise<NetworkDashboardData> }) {
+export default function NetworkDashboard({ networkId, load, sharing }: {
+  networkId: string;
+  load: () => Promise<NetworkDashboardData>;
+  /** Members' view: where the public copy lives, and how to switch it. Left out on the public page. */
+  sharing?: { networkKey: string | null; setPublic: (isPublic: boolean) => Promise<boolean> };
+}) {
   const [data, setData] = useState<NetworkDashboardData | null>(null);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -32,7 +38,7 @@ export default function NetworkDashboard({ networkId, load }: { networkId: strin
         const next = await loadRef.current();
         if (cancelled) return;
         // A part that timed out on the server keeps what was shown before.
-        setData((prev) => ({ live: next.live, activity: next.activity ?? prev?.activity ?? null, themes: next.themes ?? prev?.themes ?? null }));
+        setData((prev) => ({ sharing: next.sharing, live: next.live, activity: next.activity ?? prev?.activity ?? null, themes: next.themes ?? prev?.themes ?? null }));
         setFailed(false);
       } catch {
         if (!cancelled) setFailed(true);
@@ -57,6 +63,9 @@ export default function NetworkDashboard({ networkId, load }: { networkId: strin
   const change = live.opportunities7d - live.opportunitiesPrev7d;
   return (
     <div className="nd">
+      {sharing && <SharingBar state={data.sharing} networkKey={sharing.networkKey} setPublic={sharing.setPublic}
+        onChange={(isPublic) => setData((prev) => prev && { ...prev, sharing: { ...prev.sharing, public: isPublic } })} />}
+
       {/* ── now ─────────────────────────────────────────────── */}
       <section className="nd-hero">
         <div>
@@ -106,6 +115,49 @@ export default function NetworkDashboard({ networkId, load }: { networkId: strin
       {activity && <Activity activity={activity} opportunities7d={live.opportunities7d} />}
 
       <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. live numbers refresh every 15 seconds, market numbers every minute, and themes are regrouped every 15 minutes.</p>
+    </div>
+  );
+}
+
+// ─── sharing ────────────────────────────────────────────────────────────────
+
+/** Owners switch the public copy at <key>/dashboard on and off; other members only see whether it is on. */
+function SharingBar({ state, networkKey, setPublic, onChange }: {
+  state: NetworkDashboardData["sharing"];
+  networkKey: string | null;
+  setPublic: (isPublic: boolean) => Promise<boolean>;
+  onChange: (isPublic: boolean) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const path = networkKey ? `/${networkKey}/dashboard` : null;
+  if (!state.canChange && !state.public) return null;
+  const toggle = async () => {
+    setSaving(true);
+    setFailed(false);
+    try {
+      onChange(await setPublic(!state.public));
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const link = path && <Link to={path} target="_blank" rel="noreferrer">index.network{path} ›</Link>;
+  return (
+    <div className="nd-share" role="group" aria-label="public sharing">
+      {state.canChange ? (
+        <button type="button" role="switch" aria-checked={state.public} className="nd-switch" disabled={saving || (!path && !state.public)} onClick={() => void toggle()}>
+          <span className="nd-switch-track" aria-hidden><span className="nd-switch-dot" /></span>
+          share publicly
+        </button>
+      ) : <span className="nd-k">shared publicly</span>}
+      <span className="nd-share-note">
+        {failed ? "couldn't change that. try again in a moment."
+          : state.public ? <>anyone with the link can watch: {link ?? "no link yet"}</>
+          : path ? "only members can see this dashboard."
+          : "only members can see this dashboard. give the network a link name in its settings to share it."}
+      </span>
     </div>
   );
 }

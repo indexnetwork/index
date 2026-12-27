@@ -181,6 +181,10 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
 
   const hasSteward = network?.permissions?.steward?.enabled === true;
   const loadDashboard = useCallback(() => networksService.getNetworkDashboard(networkId), [networksService, networkId]);
+  const dashboardSharing = useMemo(() => ({
+    networkKey: networkKey ?? null,
+    setPublic: (isPublic: boolean) => networksService.setNetworkDashboardSharing(networkId, isPublic),
+  }), [networkKey, networksService, networkId]);
 
   // Redirect invalid tab slugs and non-owner tab access to the base path
   useEffect(() => {
@@ -238,7 +242,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
             : network && <>
               <Tabs.Content value="home"><NetworkHomePanel key={network.id} network={network} /></Tabs.Content>
               <Tabs.Content value="overview"><NetworkOverviewPanel network={network} isOwner={isOwner} /></Tabs.Content>
-              <Tabs.Content value="dashboard" style={{ padding: '0 20px' }}>{activeTab === 'dashboard' && <NetworkDashboard networkId={network.id} load={loadDashboard} />}</Tabs.Content>
+              <Tabs.Content value="dashboard" style={{ padding: '0 20px' }}>{activeTab === 'dashboard' && <NetworkDashboard networkId={network.id} load={loadDashboard} sharing={dashboardSharing} />}</Tabs.Content>
               {isOwner && <>
                 <Tabs.Content value="settings" className="pl pl-netdetail-panel" style={{ padding: '0 20px' }}><NetworkSettingsPanel network={network} onDeleted={handleDeleted} activeTab="settings" /></Tabs.Content>
                 <Tabs.Content value="access" className="pl pl-netdetail-panel" style={{ padding: '0 20px' }}><NetworkSettingsPanel network={network} onDeleted={handleDeleted} activeTab="access" /></Tabs.Content>
@@ -302,7 +306,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
               <NetworkOverviewPanel network={network} isOwner={isOwner} />
             </Tabs.Content>
             <Tabs.Content value="dashboard">
-              {activeTab === 'dashboard' && <NetworkDashboard networkId={network.id} load={loadDashboard} />}
+              {activeTab === 'dashboard' && <NetworkDashboard networkId={network.id} load={loadDashboard} sharing={dashboardSharing} />}
             </Tabs.Content>
             {isOwner && (
               <>

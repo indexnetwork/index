@@ -390,6 +390,12 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
 
   // Get current user's overview for a network: their intents
   /** A member's view of the network dashboard; works for invite-only networks too. */
+  /** Share the network's dashboard with anyone, or with members only. Owners only. */
+  setNetworkDashboardSharing: async (networkId: string, isPublic: boolean): Promise<boolean> => {
+    const response = await api.patch<{ sharing?: { public: boolean } }>(`/networks/${networkId}/dashboard/sharing`, { public: isPublic });
+    return response.sharing?.public ?? isPublic;
+  },
+
   getNetworkDashboard: async (networkId: string): Promise<NetworkDashboardData> => {
     const response = await api.get<{ dashboard?: NetworkDashboardData }>(`/networks/${networkId}/dashboard`);
     if (!response.dashboard) throw new Error('Network not found');

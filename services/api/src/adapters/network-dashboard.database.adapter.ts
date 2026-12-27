@@ -88,15 +88,27 @@ export interface DashboardThemeMarketRow {
 }
 
 export class NetworkDashboardDatabaseAdapter {
-  /** Whether the network exists and anyone may join it, and whether this person is a member. */
-  async access(networkId: string, userId: string | null): Promise<{ exists: boolean; open: boolean; member: boolean }> {
+  /**
+   * Whether the network exists, whether its owners share the dashboard with
+   * anyone, and whether this person is a member or an owner.
+   */
+  async access(networkId: string, userId: string | null): Promise<{ exists: boolean; shared: boolean; member: boolean; owner: boolean }> {
     const [row] = rowsOf(await db.execute(sql`
-      select n.permissions->>'joinPolicy' as join_policy,
-        ${userId ? sql`exists (select 1 from network_members m where m.network_id = n.id and m.user_id = ${userId} and m.deleted_at is null)` : sql`false`} as member
+      select coalesce((n.metadata->>'publicDashboard')::boolean, false) as shared,
+        ${userId ? sql`(select array_to_string(m.permissions, ',') from network_members m where m.network_id = n.id and m.user_id = ${userId} and m.deleted_at is null)` : sql`null`} as perms
       from networks n where n.id = ${networkId} and n.deleted_at is null
     `));
-    if (!row) return { exists: false, open: false, member: false };
-    return { exists: true, open: row.join_policy === 'anyone', member: row.member === true };
+    if (!row) return { exists: false, shared: false, member: false, owner: false };
+    const perms = row.perms == null ? null : String(row.perms).split(',');
+    return { exists: true, shared: row.shared === true, member: perms !== null, owner: !!perms?.includes('owner') };
+  }
+
+  /** Share the dashboard with anyone, or with members only. */
+  async setShared(networkId: string, shared: boolean): Promise<void> {
+    await db.execute(sql`
+      update networks set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('publicDashboard', ${shared}::boolean), updated_at = now()
+      where id = ${networkId} and deleted_at is null
+    `);
   }
 
   async live(networkId: string): Promise<DashboardLiveRow> {

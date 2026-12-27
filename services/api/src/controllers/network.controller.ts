@@ -708,8 +708,8 @@ export class NetworkController {
   }
 
   /**
-   * An open network's live dashboard: counts, activity over time and themes,
-   * no names. 404 for invite-only networks; members read theirs from
+   * A network's live dashboard when its owners share it publicly: counts,
+   * activity over time and themes, no names. 404 otherwise; members read it from
    * GET /:id/dashboard.
    * IMPORTANT: This must come before GET /public/:id and GET /:id.
    */
@@ -720,13 +720,28 @@ export class NetworkController {
     return Response.json({ dashboard });
   }
 
-  /** The same dashboard for a member, invite-only networks included. */
+  /** The same dashboard for a member, shared publicly or not. */
   @Get('/:id/dashboard')
   @UseGuards(AuthGuard)
   async getNetworkDashboard(_req: Request, user: AuthenticatedUser, params: Record<string, string>) {
     const dashboard = await networkDashboardService.forViewer(params.id, user.id);
     if (!dashboard) return Response.json({ error: 'Network not found' }, { status: 404 });
     return Response.json({ dashboard });
+  }
+
+  /** Share the dashboard with anyone, or with members only. Owner-only. Body: `{ public: boolean }`. */
+  @Patch('/:id/dashboard/sharing')
+  @UseGuards(AuthGuard)
+  async setNetworkDashboardSharing(req: Request, user: AuthenticatedUser, params: Record<string, string>) {
+    const body = await req.json().catch(() => ({})) as { public?: unknown };
+    if (typeof body.public !== 'boolean') return Response.json({ error: 'public must be true or false' }, { status: 400 });
+    try {
+      return Response.json({ sharing: await networkDashboardService.setPublic(params.id, user.id, body.public) });
+    } catch (err: unknown) {
+      const msg = errorMessage(err);
+      if (msg.includes('Access denied')) return Response.json({ error: msg }, { status: 403 });
+      throw err;
+    }
   }
 
   /**

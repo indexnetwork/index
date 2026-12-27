@@ -315,3 +315,15 @@
 .nd table.nd-board, .nd table.nd-flows { border: 0 none; }
 /* On a phone the board scrolls sideways; its order book stays in view. */
 .nd-board-detail .nd-book { position: sticky; left: 0; max-width: min(100%, calc(100vw - 82px)); }
+
+/* public sharing */
+.nd-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0 14px; margin-bottom: 6px; border-bottom: 1px solid var(--nd-line); font-size: 12.5px; }
+.nd-share-note { color: var(--nd-ink-2); }
+.nd-share-note a { color: var(--nd-ink); text-decoration: underline; text-underline-offset: 2px; }
+.nd .nd-switch { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; color: var(--nd-ink); cursor: pointer; box-shadow: none; }
+.nd .nd-switch:disabled { cursor: default; opacity: .5; }
+.nd .nd-switch:focus-visible { outline: 2px solid var(--nd-ink); outline-offset: 3px; border-radius: 2px; }
+.nd-switch-track { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--nd-line); transition: background .15s; }
+.nd-switch-dot { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.08); transition: transform .15s; }
+.nd-switch[aria-checked="true"] .nd-switch-track { background: var(--nd-ink); }
+.nd-switch[aria-checked="true"] .nd-switch-dot { transform: translateX(12px); }

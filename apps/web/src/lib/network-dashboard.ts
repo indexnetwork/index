@@ -65,6 +65,8 @@ export interface NetworkDashboardTheme {
 export interface NetworkDashboardFlow { a: number; b: number; agreed: number; opportunities: number }
 
 export interface NetworkDashboardData {
+  /** Whether anyone can watch it at <key>/dashboard, and whether this viewer may change that. */
+  sharing: { public: boolean; canChange: boolean };
   live: NetworkDashboardLive;
   activity: NetworkDashboardActivity | null;
   themes: { at: string; items: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[] } | null;
