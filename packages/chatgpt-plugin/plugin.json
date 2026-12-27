@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "index-network",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Index Network - find who could help with what you do, and let the right people find you.",
   "author": {
     "name": "Index Network",
