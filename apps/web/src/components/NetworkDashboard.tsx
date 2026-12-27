@@ -67,25 +67,21 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
         onChange={(isPublic) => setData((prev) => prev && { ...prev, sharing: { ...prev.sharing, public: isPublic } })} />}
 
       {/* ── now ─────────────────────────────────────────────── */}
-      <section className="nd-hero">
-        <div>
-          <div className="nd-k">opportunities · last 7 days</div>
-          <div className="nd-hero-n">{fmtCount(live.opportunities7d)}</div>
-          <div className="nd-hero-sub">
-            {live.opportunitiesPrev7d === 0 && live.opportunities7d === 0
-              ? "none yet this week or last"
-              : <>{change > 0 ? "↑" : change < 0 ? "↓" : "→"} {Math.abs(change)} vs the week before · both people said yes</>}
-          </div>
-        </div>
+      <div className="nd-now">
+        <span className="nd-k">right now</span>
         <LiveBadge at={live.at} now={now} stale={failed} />
-      </section>
+      </div>
 
       <section className="nd-stats" aria-label="right now">
-        <Stat n={live.members} label="members" />
-        <Stat n={live.liveIntents} label="live intents" />
-        <Stat n={live.negotiatingNow} label="negotiating now" pulse={live.negotiatingNow > 0} />
-        <Stat n={live.agentsActiveHour} label="agents active" note="last hour" />
-        <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" />
+        <Stat n={live.opportunities7d} label="opportunities" note="last 7 days · both people said yes"
+          sub={live.opportunitiesPrev7d === 0 && live.opportunities7d === 0 ? "none this week or last"
+            : `${change > 0 ? "↑" : change < 0 ? "↓" : "→"} ${fmtCount(Math.abs(change))} vs the week before`}
+          tone={change > 0 ? "up" : change < 0 ? "down" : undefined} />
+        <Stat n={live.members} label="members" sub={`+${fmtCount(live.membersJoined7d)} joined this week`} />
+        <Stat n={live.liveIntents} label="live intents" sub={`+${fmtCount(live.intentsWritten7d)} written this week`} />
+        <Stat n={live.negotiatingNow} label="negotiating now" pulse={live.negotiatingNow > 0} sub={`+${fmtCount(live.negotiationsStarted24h)} started in 24 hours`} />
+        <Stat n={live.agentsActiveHour} label="agents active" note="last hour" sub={`${fmtCount(live.agentsActiveDay)} in 24 hours`} />
+        <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" sub={`${fmtCount(live.outsideAgentsDay)} in 24 hours`} />
       </section>
 
       {activity && <Card title="daily · last 90 days" note="each on its own scale" full>
@@ -173,12 +169,13 @@ function LiveBadge({ at, now, stale }: { at: string; now: number; stale: boolean
   );
 }
 
-function Stat({ n, label, note, pulse }: { n: number; label: string; note?: string; pulse?: boolean }) {
+function Stat({ n, label, note, sub, tone, pulse }: { n: number; label: string; note?: string; sub?: string; tone?: "up" | "down"; pulse?: boolean }) {
   return (
     <div className="nd-stat">
       <div className="nd-stat-n">{pulse && <span className="nd-pulse" aria-hidden />}{fmtCount(n)}</div>
       <div className="nd-stat-l">{label}</div>
       {note && <div className="nd-stat-note">{note}</div>}
+      {sub && <div className={`nd-stat-sub${tone ? ` nd-${tone}` : ""}`}>{sub}</div>}
     </div>
   );
 }

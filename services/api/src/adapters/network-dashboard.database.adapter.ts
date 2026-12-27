@@ -44,6 +44,12 @@ export interface DashboardLiveRow {
   negotiatingNow: number;
   agentsActiveHour: number;
   outsideAgentsHour: number;
+  /** The second line under each number. */
+  membersJoined7d: number;
+  intentsWritten7d: number;
+  negotiationsStarted24h: number;
+  agentsActiveDay: number;
+  outsideAgentsDay: number;
   feed: Array<{ kind: DashboardFeedKind; at: string }>;
 }
 
@@ -127,12 +133,25 @@ export class NetworkDashboardDatabaseAdapter {
           (select count(*) from acc where at > now() - interval '7 days') as opp_7d,
           (select count(*) from acc where at > now() - interval '14 days' and at <= now() - interval '7 days') as opp_prev_7d,
           (select count(*) from net where status = 'negotiating') as negotiating,
+          (select count(*) from network_members m join users u on u.id = m.user_id
+            where m.network_id = ${networkId} and m.deleted_at is null and u.deleted_at is null
+              and m.created_at > now() - interval '7 days') as members_7d,
+          (select count(*) from intent_networks n join intents i on i.id = n.intent_id
+            where ${liveIntent(networkId)} and n.created_at > now() - interval '7 days') as intents_7d,
+          (select count(*) from opportunity_events e join net on net.id = e.opportunity_id
+            where e.type = 'opened' and e.at > now() - interval '24 hours') as opened_24h,
+          (select count(distinct t.seat_user_id) filter (where t.created_at > now() - interval '1 hour') from negotiation_turns t
+            join negotiations g on g.id = t.negotiation_id join net on net.id = g.opportunity_id
+            where t.created_at > now() - interval '24 hours') as agents_hour,
           (select count(distinct t.seat_user_id) from negotiation_turns t
             join negotiations g on g.id = t.negotiation_id join net on net.id = g.opportunity_id
-            where t.created_at > now() - interval '1 hour') as agents_hour,
+            where t.created_at > now() - interval '24 hours') as agents_day,
+          (select count(*) filter (where a.last_seen_at > now() - interval '1 hour') from agents a join network_members m on m.user_id = a.owner_id
+            and m.network_id = ${networkId} and m.deleted_at is null
+            where a.type = 'external' and a.deleted_at is null and a.last_seen_at > now() - interval '24 hours') as outside_hour,
           (select count(*) from agents a join network_members m on m.user_id = a.owner_id
             and m.network_id = ${networkId} and m.deleted_at is null
-            where a.type = 'external' and a.deleted_at is null and a.last_seen_at > now() - interval '1 hour') as outside_hour
+            where a.type = 'external' and a.deleted_at is null and a.last_seen_at > now() - interval '24 hours') as outside_day
       `),
       // The latest few of each kind, so one burst of negotiations doesn't hide everything else.
       db.execute(sql`
@@ -166,6 +185,11 @@ export class NetworkDashboardDatabaseAdapter {
       negotiatingNow: num(c.negotiating),
       agentsActiveHour: num(c.agents_hour),
       outsideAgentsHour: num(c.outside_hour),
+      membersJoined7d: num(c.members_7d),
+      intentsWritten7d: num(c.intents_7d),
+      negotiationsStarted24h: num(c.opened_24h),
+      agentsActiveDay: num(c.agents_day),
+      outsideAgentsDay: num(c.outside_day),
       feed: rowsOf(feed).map((r) => ({ kind: String(r.kind) as DashboardFeedKind, at: iso(r.at) })),
     };
   }

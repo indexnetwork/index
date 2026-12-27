@@ -11,6 +11,11 @@ export interface NetworkDashboardLive {
   negotiatingNow: number;
   agentsActiveHour: number;
   outsideAgentsHour: number;
+  membersJoined7d: number;
+  intentsWritten7d: number;
+  negotiationsStarted24h: number;
+  agentsActiveDay: number;
+  outsideAgentsDay: number;
   feed: Array<{ kind: DashboardFeedKind; at: string }>;
 }
 
