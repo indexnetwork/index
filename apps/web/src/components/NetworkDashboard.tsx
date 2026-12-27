@@ -55,8 +55,8 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
 
   if (!data) {
     return failed
-      ? <EmptyState tone="error" message="couldn't load this network's dashboard." action={{ label: "try again", onClick: () => { setFailed(false); setReload((r) => r + 1); } }} />
-      : <Placeholder.Window rows={6} label="loading the dashboard" />;
+      ? <EmptyState tone="error" message="couldn't load this network's stats." action={{ label: "try again", onClick: () => { setFailed(false); setReload((r) => r + 1); } }} />
+      : <Placeholder.Window rows={6} label="loading the stats" />;
   }
 
   const { live, activity, themes } = data;
@@ -117,7 +117,7 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
 
 // ─── sharing ────────────────────────────────────────────────────────────────
 
-/** Owners switch the public copy at <key>/dashboard on and off; other members only see whether it is on. */
+/** Owners switch the public copy at <key>/stats on and off; other members only see whether it is on. */
 function SharingBar({ state, networkKey, setPublic, onChange }: {
   state: NetworkDashboardData["sharing"];
   networkKey: string | null;
@@ -126,7 +126,7 @@ function SharingBar({ state, networkKey, setPublic, onChange }: {
 }) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const path = networkKey ? `/${networkKey}/dashboard` : null;
+  const path = networkKey ? `/${networkKey}/stats` : null;
   if (!state.canChange && !state.public) return null;
   const toggle = async () => {
     setSaving(true);
@@ -151,8 +151,8 @@ function SharingBar({ state, networkKey, setPublic, onChange }: {
       <span className="nd-share-note">
         {failed ? "couldn't change that. try again in a moment."
           : state.public ? <>anyone with the link can watch: {link ?? "no link yet"}</>
-          : path ? "only members can see this dashboard."
-          : "only members can see this dashboard. give the network a link name in its settings to share it."}
+          : path ? "only members can see these stats."
+          : "only members can see these stats. give the network a link name in its settings to share them."}
       </span>
     </div>
   );

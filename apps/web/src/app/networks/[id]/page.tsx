@@ -47,6 +47,8 @@ const URL_TO_TAB: Record<string, TabValue> = {
   home: 'home',
   intents: 'overview',
   overview: 'overview',
+  stats: 'dashboard',
+  // Old links, from before the tab moved to /stats.
   dashboard: 'dashboard',
   settings: 'settings',
   contacts: 'access',
@@ -56,7 +58,7 @@ const URL_TO_TAB: Record<string, TabValue> = {
 const TAB_TO_URL: Record<TabValue, string | undefined> = {
   home: undefined,
   overview: 'intents',
-  dashboard: 'dashboard',
+  dashboard: 'stats',
   settings: 'settings',
   access: 'contacts',
   steward: 'steward',
@@ -233,7 +235,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
           actions={ready && !isOwner && <button type="button" className="sv-btn sm" onClick={() => setLeaveRequested(true)}>leave</button>}
           sub={ready ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><NetworkAccessTag isPublic={isPublic} long /><span>{[network._count?.members !== undefined ? `${network._count.members} people` : null, isOwner ? "owner" : "member"].filter(Boolean).join(" · ")}</span></span> : undefined}
           seg={ready && <Tabs.List className="sv-seg" aria-label="network views">
-            {tabs.map((tab) => <Tabs.Trigger key={tab} value={tab} aria-pressed={activeTab === tab}>{tab === "overview" ? "intents" : tab}</Tabs.Trigger>)}
+            {tabs.map((tab) => <Tabs.Trigger key={tab} value={tab} aria-pressed={activeTab === tab}>{tab === "overview" ? "intents" : tab === "dashboard" ? "stats" : tab}</Tabs.Trigger>)}
           </Tabs.List>}
         >
           {loading ? <Placeholder.Window rows={4} label="loading this network" />
@@ -294,7 +296,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
             </div>
               <Tabs.List style={{ display: "flex", gap: 2 }}>
                 {(isOwner ? ['home', 'overview', 'dashboard', 'settings', 'access', ...(hasSteward ? ['steward'] : [])] : ['home', 'overview', 'dashboard']).map((tab) => (
-                  <Tabs.Trigger key={tab} value={tab} style={{ padding: "8px 14px", border: "none", borderBottom: activeTab === tab ? "1px solid var(--ink)" : "1px solid transparent", marginBottom: -1, background: "transparent", fontSize: 13, fontWeight: activeTab === tab ? 500 : 400, color: activeTab === tab ? "var(--ink)" : "var(--ink-2)", textTransform: "capitalize", cursor: "pointer" }}>{tab === "overview" ? "intents" : tab}</Tabs.Trigger>
+                  <Tabs.Trigger key={tab} value={tab} style={{ padding: "8px 14px", border: "none", borderBottom: activeTab === tab ? "1px solid var(--ink)" : "1px solid transparent", marginBottom: -1, background: "transparent", fontSize: 13, fontWeight: activeTab === tab ? 500 : 400, color: activeTab === tab ? "var(--ink)" : "var(--ink-2)", textTransform: "capitalize", cursor: "pointer" }}>{tab === "overview" ? "intents" : tab === "dashboard" ? "stats" : tab}</Tabs.Trigger>
                 ))}
               </Tabs.List>
           </div>

@@ -93,7 +93,11 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   const isMember = !!networks?.some((n) => n.id === network.id);
   const tab = useParams()["*"];
   // Its owners chose to share the live dashboard with anyone.
-  const publicDashboard = !!network.publicDashboard && tab === "dashboard";
+  // /dashboard is the old address of /stats.
+  const publicDashboard = !!network.publicDashboard && (tab === "stats" || tab === "dashboard");
+  useEffect(() => {
+    if (tab === "dashboard") navigate(`/${handle}/stats${window.location.search}`, { replace: true });
+  }, [tab, handle, navigate]);
   // The invite page's numbers and summary. Open networks show them, and so does one
   // that can be asked for an invite; other invite-only ones keep them behind the invite.
   const shown = open || !!network.takesRequests;
@@ -221,7 +225,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             <p className="invite-hint" role="status">
               {failed ? "couldn't join right now. try again in a moment." : "your agent starts looking among its members right away."}
             </p>
-            {network.publicDashboard && <p className="invite-hint"><Link to={`/${handle}/dashboard`}>open the live dashboard ›</Link></p>}
+            {network.publicDashboard && <p className="invite-hint"><Link to={`/${handle}/stats`}>open live stats ›</Link></p>}
           </div>
         ) : canRequest ? (
           <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
@@ -251,7 +255,7 @@ function PublicNetworkDashboard({ handle, network }: { handle: string; network: 
   const load = useCallback(() => publicNetworks.getPublicNetworkDashboard(network.id), [network.id]);
   useEffect(() => {
     const before = document.title;
-    document.title = `${network.title} · live dashboard | Index Network`;
+    document.title = `${network.title} · live stats | Index Network`;
     return () => { document.title = before; };
   }, [network.title]);
   return (
@@ -259,7 +263,7 @@ function PublicNetworkDashboard({ handle, network }: { handle: string; network: 
       <header className="nd-site-head">
         <NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={44} />
         <div className="nd-site-hero">
-          <p className="nd-k">live dashboard · a network on index</p>
+          <p className="nd-k">live stats · a network on index</p>
           <h1 className="nd-site-title">{network.title}</h1>
         </div>
         <Link className="nd-site-join" to={`/${handle}`}>join {network.title} ›</Link>
