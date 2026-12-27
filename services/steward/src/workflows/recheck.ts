@@ -3,6 +3,8 @@ import { lastCheckedAt, recordChecked, remember } from '../memory';
 import type { StewardHandler } from '../intake';
 import { getRegistration, type Registration } from '../registrations';
 import { door, matchRefs } from './door';
+import { spamCheck } from '../spam';
+import type { JoinRequest } from '../index-client';
 
 /** Quiet time after the first join or intent before a network is rechecked. */
 export const RECHECK_DEBOUNCE_MS = 60_000;
@@ -70,7 +72,7 @@ export async function recheckWorkflow(reg: Registration, scope: RecheckScope, si
 
   const queue: Array<() => Promise<void>> = [
     ...stuck.map((person) => () => door(reg, person.userId, signal)),
-    ...waiting.map((person) => () => recheckOne(reg, client, person.userId, scope.full === 'all' || scope.full.has(person.userId), signal)),
+    ...waiting.map((person) => () => recheckOne(reg, client, person, scope.full === 'all' || scope.full.has(person.userId), signal)),
   ];
   const worker = async (): Promise<void> => {
     for (let job = queue.shift(); job && !signal.aborted; job = queue.shift()) {
@@ -85,7 +87,8 @@ export async function recheckWorkflow(reg: Registration, scope: RecheckScope, si
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
 }
 
-async function recheckOne(reg: Registration, client: IndexClient, userId: string, full: boolean, signal: AbortSignal): Promise<void> {
+async function recheckOne(reg: Registration, client: IndexClient, person: JoinRequest, full: boolean, signal: AbortSignal): Promise<void> {
+  const userId = person.userId;
   const since = full ? undefined : await lastCheckedAt(reg.networkId, userId);
   let trial: TrialMatchResult;
   try {
@@ -96,6 +99,11 @@ async function recheckOne(reg: Registration, client: IndexClient, userId: string
   }
   if (signal.aborted) return;
   if (trial.matches.length === 0) {
+    await recordChecked(reg.networkId, userId, trial.checkedAt, signal);
+    return;
+  }
+  // Waitlisted before they wrote anything, they never had their words judged at the door: judge them now.
+  if ((await spamCheck(person, signal)).spam) {
     await recordChecked(reg.networkId, userId, trial.checkedAt, signal);
     return;
   }
