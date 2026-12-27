@@ -23,6 +23,14 @@ export interface AgentConnection {
   lastActiveAt: string;
 }
 
+/** The discovery budget of the agent taking your turns (GET /agent-budget); only the fields the web reads. */
+export interface AgentBudget {
+  /** False where the platform doesn't run budgets; then nothing is ever held back. */
+  enabled: boolean;
+  monthlyCents: number;
+  spentCents: number;
+}
+
 /** An agent that took the seat itself over MCP (Grok Bot and the like), rather than one registered by hand. */
 export function isMcpSeatAgent(agent: Agent): boolean {
   return typeof agent.metadata?.mcpClientId === "string";
@@ -65,6 +73,9 @@ export const createAgentsService = (api: ReturnType<typeof useAuthenticatedAPI>)
   delete: async (agentId: string): Promise<void> => {
     await api.delete<void>(`/agents/${agentId}`);
   },
+
+  /** What the agent taking your turns may spend on discovery, and what it has spent. */
+  budget: async (): Promise<AgentBudget> => api.get<AgentBudget>('/agent-budget'),
 
   listConnections: async (): Promise<AgentConnection[]> => {
     const response = await api.get<{ connections?: AgentConnection[] }>('/agents/connections');
