@@ -88,6 +88,10 @@ the notes or mail behind it.
 | Choose what people who introduce me learn | `set_introducer_reports` |
 | Read one or every intent's chat | `get_intent_conversation` |
 | Answer in one intent's chat | `principal_send_message` |
+| Put a waiting question to me as a tap form (ChatGPT) | `show_question` |
+| Fill ChatGPT's @ picker with my matches and intents | `search_mentions` |
+| Read my chat with a person | `get_chat` |
+| Send a message in my chat with a person | `send_chat_message` |
 | Subscribe a webhook URL to Index events | `subscribe_events` |
 | List active event subscriptions | `list_event_subscriptions` |
 | Remove webhook event subscriptions | `unsubscribe_events` |
@@ -97,6 +101,7 @@ the notes or mail behind it.
 | List negotiations where it is my turn | `list_my_turns` |
 | Take a turn in one negotiation | `submit_turn` |
 | Ask me a question during a negotiation | `ask_owner` |
+| Report a problem with an Index tool | `give_feedback` |
 
 `get_intent_conversation` returns a `conversations` list, one entry per intent, each with its chat and questions still waiting. Pass `intentId` for one intent, or omit it to read every non-archived intent in one call. `principal_send_message` saves what the owner just said. Pass `questionId` only when those words answer that question. The hosted negotiator writes the agent's side of the same chat.
 

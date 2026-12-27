@@ -64,6 +64,19 @@ function appleAppSiteAssociation(): string {
   });
 }
 
+// ChatGPT desktop opens index.network match and intent links in the Index
+// sidebar app without asking when this file names the MCP server behind it
+// (the deepLink entrypoint on open_index, services/api/src/lib/mcp/apps).
+const OPENAI_DEEP_LINK_PATH = "/.well-known/openai-deep-link-association.json";
+const OPENAI_DEEP_LINK_ASSOCIATION = JSON.stringify({
+  targets: [
+    { mcpUrl: "https://protocol.index.network/mcp" },
+    { mcpUrl: "https://protocol.dev.index.network/mcp" },
+    // ChatGPT runs Index as a hosted app, so its links verify by app id (dev Index App).
+    { appId: "asdk_app_6b2f4116c5dc8191bcd175b07fe1753d" },
+  ],
+});
+
 interface WebHandlerOptions {
   distDir?: string;
   template?: string;
@@ -187,6 +200,12 @@ export function createWebHandler(options: WebHandlerOptions = {}): (req: Request
           "Cache-Control": AASA_CACHE_CONTROL,
           "Content-Type": "application/json",
         },
+      });
+    }
+
+    if (pathname === OPENAI_DEEP_LINK_PATH && (req.method === "GET" || req.method === "HEAD")) {
+      return new Response(req.method === "HEAD" ? null : OPENAI_DEEP_LINK_ASSOCIATION, {
+        headers: { "Cache-Control": "public, max-age=300", "Content-Type": "application/json" },
       });
     }
 

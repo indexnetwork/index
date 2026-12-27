@@ -122,7 +122,7 @@ export async function dispatchRecord(record: UserEventRecord, coalescer?: EventC
     await dispatchSeatWake(record, frame, coalescer);
     return;
   }
-  const event = toMcpEvent(frame, record.id);
+  const event = toMcpEvent(frame, record.id, record.userId);
   if (!event) return;
   const subscriptions = (await listSubscriptions(record.userId)).filter((subscription) => matchesSubscription(subscription, event));
   await Promise.all(subscriptions.map((subscription) => {

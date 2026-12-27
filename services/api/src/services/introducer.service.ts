@@ -1035,12 +1035,12 @@ export class IntroducerService {
   /**
    * Invite one of your contacts to Index. Index sends the email, in an Index
    * agent's voice: that you thought they should be here, the people looking
-   * for someone like them that you chose to name (or none), and your own note
-   * when you wrote one. Nothing goes to the people named. The invite is
+   * for someone like them that you chose to name (or none), in your words
+   * where you rewrote the opening or the close. Nothing goes to the people named. The invite is
    * remembered on the pairs, so a later opportunity between the contact and
    * someone who was looking for them is yours. At most one a day per contact.
    */
-  async invited(userId: string, contactId: string, namedIds: string[], note = ''): Promise<{ ok: boolean; dryRun?: boolean; reason?: 'recent' | 'opted_out' | 'not_sent' }> {
+  async invited(userId: string, contactId: string, namedIds: string[], words: { opening?: string; closing?: string } = {}): Promise<{ ok: boolean; dryRun?: boolean; reason?: 'recent' | 'opted_out' | 'not_sent' }> {
     // Test mode: a local API on a shared database sends and records nothing.
     if (process.env.INTRODUCER_DRY_RUN === 'true') return { ok: true, dryRun: true };
     const wanted = wantedContacts(await this.adapter.proposals(userId), toProposalView).find((w) => w.contact.id === contactId);
@@ -1057,7 +1057,7 @@ export class IntroducerService {
         introducerName: await this.adapter.userName(userId),
         contactName: wanted.contact.name,
         people: named.map((pair) => ({ name: pair.member.name, line: pair.member.line })),
-        note,
+        ...words,
       }, off),
       userId: seat,
       // A reply goes to the contact's own agent on Index when they have a profile there, else to the team.

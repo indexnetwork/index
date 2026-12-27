@@ -237,11 +237,7 @@ export function RequestToJoin({ networkId, title, sent, requesting, failed, onRe
       <button aria-busy={requesting} type="button" className="site-btn site-btn--block" disabled={requesting} onClick={onRequest}>
         {requesting ? "joining…" : joinLabel(title)}
       </button>
-      <p className="invite-hint" role="status">
-        {failed
-          ? "couldn't send your request right now. try again in a moment."
-          : "invite-only. an admin lets you in, and we'll email you when they do. have an invitation link? open that instead."}
-      </p>
+      {failed && <p className="invite-hint" role="status">couldn&apos;t join right now. try again in a moment.</p>}
     </div>
   );
 }

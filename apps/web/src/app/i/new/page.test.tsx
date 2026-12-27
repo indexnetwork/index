@@ -77,14 +77,14 @@ describe("first-run new intent: the picks", () => {
     expect(readAfterFirstRun()).toBeNull();
   });
 
-  it("goes home with nothing to announce when put off", async () => {
+  it("cannot be put off: the first intent is written here", async () => {
     rememberAfterFirstRun("/usv");
     renderPage();
     await screen.findByRole("checkbox", { name: PICKS[0].text });
-    fireEvent.click(screen.getByRole("button", { name: "i'll do it later" }));
-    expect(navigate).toHaveBeenCalledWith("/", undefined);
-    expect(create).not.toHaveBeenCalled();
-    expect(readAfterFirstRun()).toBeNull();
+    expect(screen.queryByRole("button", { name: "i'll do it later" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "close" })).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(readAfterFirstRun()).toBe("/usv");
   });
 
   it("creates the picks and the one written in alongside them", async () => {
@@ -112,7 +112,7 @@ describe("first-run new intent: the picks", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the picks when the written one needs sharpening, and that step can be put off", async () => {
+  it("keeps the picks when the written one needs sharpening, and that step cannot be put off", async () => {
     prepare.mockImplementation(async (payload: string, _answers: unknown, turn: number) => turn === 2
       ? { status: "ready", payload, preparationReceipt: `receipt:${payload}` }
       : { status: "needs_revision", payload, feedback: "say a bit more.", recovery: [] });
@@ -123,8 +123,7 @@ describe("first-run new intent: the picks", () => {
 
     await screen.findByText("say a bit more.");
     expect(create).toHaveBeenCalledTimes(3);
-    fireEvent.click(screen.getByRole("button", { name: "i'll do it later" }));
-    expect(navigate).toHaveBeenCalledWith("/", { state: { looking: PICKS.map((pick) => ({ id: `id:${pick.text}`, text: pick.text })) } });
+    expect(screen.queryByRole("button", { name: "i'll do it later" })).toBeNull();
   });
 
   it("retries the picks along with the written one when the agent could not be reached", async () => {

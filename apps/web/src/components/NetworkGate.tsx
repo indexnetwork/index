@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation } from "react-router";
+import { Navigate, useLocation } from "react-router";
 
 import NetworkAvatar from "@/components/NetworkAvatar";
 import { NetworkJoinPage, RequestToJoin, networkLede, useLivePulse } from "@/components/NetworkInviteBoard";
@@ -28,17 +28,20 @@ export function useHeldAtRequest(): boolean {
 /**
  * Index is used from inside a network: an agent only meets a network's
  * members. So someone signed in who is in no network goes through first run
- * as anyone does (their profile, which is also what an owner reads when
- * deciding, how it works, and their first intent), then gets this page in
- * place of the app: Index Early's own page, where they ask to join and wait
- * to be let in. Their intents join the network with them. An invitation link
- * (`/l/:code`) and a network's own page are how anyone else gets in, and both
- * stay reachable.
+ * as anyone does (their profile, which is also what a steward reads when
+ * deciding, how it works, and their first intent, which they cannot skip),
+ * then joins Index Early by itself: nobody presses anything. Their intents
+ * join the network with them, and while its steward decides they wait on
+ * Index Early's own page in place of the app. An invitation link (`/l/:code`)
+ * and a network's own page are how anyone else gets in, and both stay
+ * reachable.
  *
  * Someone who already asked to join a network (by its invitation link, where an
  * admin lets people in) gets that network's page instead, waiting on it.
+ * Someone headed to another network's own page before first run gets Index
+ * Early with a join button rather than being joined to it.
  *
- * Only holds while there is a network to wait on or ask. Otherwise the app opens as before.
+ * Only holds while there is a network to wait on or join. Otherwise the app opens as before.
  */
 export default function NetworkGate({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -75,23 +78,28 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [gatedId]);
 
-  // They asked on the network's own page, signed in, and first run took over
-  // before the ask went out. Send it now, so they never ask twice.
-  const carried = useRef(false);
+  // First run is done and they are in no network: join Index Early for them,
+  // once. Not when they were headed to another network's own page; that one
+  // is theirs to join, and Index Early waits behind a button.
+  const joined = useRef(false);
   const key = access?.network?.key;
   const standing = access?.status;
+  const saved = gatedId ? readAfterFirstRun() : null;
+  const target = saved ? new URL(saved, window.location.origin) : null;
+  const autoJoin = !!gatedId && !!key && standing === "none" && !(target && isHandlePath(target.pathname) && target.pathname !== `/${key}`);
   useEffect(() => {
-    if (carried.current || !gatedId || !key || standing !== "none") return;
-    const saved = readAfterFirstRun();
-    if (!saved) return;
-    const target = new URL(saved, window.location.origin);
-    if (target.pathname !== `/${key}` || target.searchParams.get("request") !== "1") return;
-    carried.current = true;
-    clearAfterFirstRun();
+    if (joined.current || !autoJoin) return;
+    joined.current = true;
+    if (readAfterFirstRun()) clearAfterFirstRun();
     void request();
-  }, [gatedId, key, standing, request]);
+  }, [autoJoin, request]);
 
   const app = <HeldContext.Provider value={held}>{children}</HeldContext.Provider>;
+  // No network and no first intent yet: the intent comes first, wherever they landed.
+  const intentFirst = noNetwork && !needsOnboarding(user) && awaitsFirstIntent(user)
+    && !isHandlePath(pathname) && !pathname.startsWith("/o/") && !pathname.startsWith("/u/")
+    && pathname !== "/onboarding" && pathname !== "/i/new";
+  if (intentFirst) return <Navigate to="/i/new" replace />;
   if (!isAuthenticated || exempt) return app;
   // Until we know they are in a network, show neither the app nor the gate.
   if (loading || (inNoNetwork && !loaded)) return null;
@@ -110,7 +118,7 @@ export default function NetworkGate({ children }: { children: ReactNode }) {
         pulse={pulse}
       >
         <div className="invite-actions">
-          <RequestToJoin networkId={network.id} title={network.title} sent={access.status === "pending" || access.status === "waitlisted"} requesting={requesting} failed={failed} onRequest={() => void request()} />
+          <RequestToJoin networkId={network.id} title={network.title} sent={access.status === "pending" || access.status === "waitlisted" || (autoJoin && !failed)} requesting={requesting} failed={failed} onRequest={() => void request()} />
         </div>
       </NetworkJoinPage>
     </>

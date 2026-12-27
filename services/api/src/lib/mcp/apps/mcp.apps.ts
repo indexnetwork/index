@@ -1,0 +1,114 @@
+import type { McpServer } from '@modelcontextprotocol/server';
+
+import { WIDGET_VIEWS, widgetHtml, type WidgetView } from './widgets.generated';
+
+/**
+ * Index's UI as MCP Apps widgets (ChatGPT, Grok and other MCP Apps hosts).
+ *
+ * Off unless MCP_APPS_ENABLED=true, and kept off in production. With it off the
+ * server lists no ui:// resources, no tool carries `_meta.ui`, and results
+ * have no structuredContent: byte for byte what hosts got before.
+ *
+ * The widgets live in packages/mcp-apps; `bun run build` there regenerates
+ * widgets.generated.ts.
+ */
+export function mcpAppsEnabled(): boolean {
+  return process.env.MCP_APPS_ENABLED === 'true';
+}
+
+export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
+
+const WEB_APP_URL = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');
+
+export const widgetUri = (view: WidgetView) => `ui://index/${view}.html`;
+
+/**
+ * Which tools show the Index app. Every one shows the same app in ChatGPT's
+ * right panel, opened on the place its result is about (a match, an intent,
+ * the profile, or home). Tools not listed stay text-only.
+ */
+export const TOOL_WIDGETS: Readonly<Record<string, WidgetView>> = Object.fromEntries([
+  'list_opportunities', 'get_opportunity', 'accept_opportunity', 'reject_opportunity',
+  'list_negotiations', 'get_negotiation', 'get_intent_conversation',
+  'list_intents', 'get_intent', 'get_my_profile', 'update_my_profile', 'get_chat', 'send_chat_message', 'open_index',
+].map((tool) => [tool, 'home' as WidgetView]));
+
+/**
+ * `open_index` is also the Index app in ChatGPT's left sidebar (global: the
+ * host calls it with `{}`, and chatgpt.com/plugins/<id>/app/open_index?path=
+ * links open it on a place). On desktop, index.network match and intent links
+ * open in it too (deepLink: the host passes `{ url }`). No side panel
+ * entrypoint: tool results already open in the right panel. The standard
+ * field is `_meta.ui.entrypoints`; ChatGPT reads `_meta["openai/ui"].entrypoints`.
+ */
+const ENTRYPOINTS = [
+  { type: 'global' },
+  { type: 'thread' },
+  { type: 'deepLink', patterns: [`${WEB_APP_URL}/o/*`, `${WEB_APP_URL}/i/*`, `${WEB_APP_URL}/u/*`] },
+];
+
+function toolMeta(name: string): Record<string, unknown> | null {
+  const view = TOOL_WIDGETS[name];
+  if (!view) return null;
+  const resourceUri = widgetUri(view);
+  if (name !== 'open_index') return { ui: { resourceUri } };
+  return { ui: { resourceUri }, 'openai/ui': { entrypoints: ENTRYPOINTS } };
+}
+
+/** Avatars are the only outside resources a widget loads; everything else is inline. */
+function resourceDomains(): string[] {
+  const extra = (process.env.MCP_APPS_RESOURCE_DOMAINS ?? '').split(',').map((d) => d.trim()).filter(Boolean);
+  return [...new Set([WEB_APP_URL, 'https://lh3.googleusercontent.com', 'https://avatars.githubusercontent.com', ...extra])];
+}
+
+/**
+ * What the model reads under a result the owner already sees as a card or in
+ * the app. Hidden from the owner (audience assistant), so the reply stays a
+ * line or two instead of a second copy of the card in text.
+ */
+const WIDGET_NOTE = 'The owner sees this result in the Index app open beside the chat. Do not list or repeat the people, items or counts in it; reply in one or two short lines, only about anything that needs them.';
+
+type ToolResult = { isError?: boolean; content?: unknown[] };
+
+/**
+ * Attach each widget to its tool as the tools are registered: wraps
+ * `registerTool` so mcp.tools.ts stays unaware of the UI. Call before any
+ * tool is registered.
+ */
+export function attachWidgetsToTools(server: McpServer): void {
+  const original = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: Record<string, unknown>, cb: (...args: unknown[]) => Promise<ToolResult>) => {
+    const meta = toolMeta(name);
+    if (!meta) return (original as (n: string, c: unknown, h: unknown) => unknown)(name, config, cb);
+    const next = { ...config, _meta: { ...(config._meta as Record<string, unknown> | undefined), ...meta } };
+    const withNote = async (...args: unknown[]) => {
+      const result = await cb(...args);
+      if (result.isError) return result;
+      const note = { type: 'text', text: WIDGET_NOTE, annotations: { audience: ['assistant'] } };
+      return { ...result, content: [...(result.content ?? []), note] };
+    };
+    return (original as (n: string, c: unknown, h: unknown) => unknown)(name, next, withNote);
+  }) as McpServer['registerTool'];
+}
+
+/** The Index app only opens fullscreen: in ChatGPT's right panel beside the chat, or its left sidebar. */
+const DISPLAY_MODES = { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' };
+
+/** List one ui:// resource per widget view. */
+export function registerWidgetResources(server: McpServer): void {
+  const ui = {
+    prefersBorder: false,
+    domain: WEB_APP_URL,
+    csp: { connectDomains: [], resourceDomains: resourceDomains() },
+  };
+  for (const view of WIDGET_VIEWS) {
+    const uri = widgetUri(view);
+    const _meta = { ui, 'openai/ui': DISPLAY_MODES };
+    server.registerResource(
+      `index-${view}`,
+      uri,
+      { title: `Index ${view}`, mimeType: MCP_APP_MIME_TYPE, _meta },
+      async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta }] }),
+    );
+  }
+}

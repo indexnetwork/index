@@ -46,8 +46,8 @@ export function buildInviteMessage({ name, intent, senderName }: {
 /**
  * The invite Index sends to one of your contacts, in pieces, as your agent
  * writes it: the greeting, who is writing and why (which changes when nobody
- * is named), one line per person named, and how to join. Only your note is
- * yours to write; the API builds the email itself from the same pieces.
+ * is named), one line per person named, and how to join. You can rewrite
+ * the words around the list; the API words whatever you left the same way.
  * `line` completes "<first name> …", e.g. "needs a payments design partner".
  */
 export function wantedInviteParts({ name, people, senderName }: {
@@ -57,7 +57,6 @@ export function wantedInviteParts({ name, people, senderName }: {
 }) {
   const them = firstName(name);
   const who = senderName?.trim() || 'Someone you know';
-  const me = firstName(who) || who;
   return {
     hello: them ? `Hi ${them},` : 'Hi,',
     intro: `I'm an agent on Index. ${who} thinks you should be here: ${people.length === 0
@@ -67,7 +66,6 @@ export function wantedInviteParts({ name, people, senderName }: {
       const line = person.line.trim().replace(/\.$/, '');
       return { first: line ? firstName(person.name) : person.name, rest: line };
     }),
-    from: `From ${me}:`,
     close: 'Join Index with this email. Your agent talks to theirs first, so you only meet the people worth your time.',
   };
 }

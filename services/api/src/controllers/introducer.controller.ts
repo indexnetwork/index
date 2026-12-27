@@ -98,9 +98,9 @@ export class IntroducerController {
   }
 
   /**
-   * POST /introducer/contacts/:id/invite — `{ named: proposalId[], note? }`.
-   * Index emails this contact your invite, naming those people and carrying
-   * your note, and remembers it, so a later opportunity with someone who was
+   * POST /introducer/contacts/:id/invite — `{ named: proposalId[], opening?, closing? }`.
+   * Index emails this contact your invite, naming those people, in your words
+   * where you rewrote the opening or the close, and remembers it, so a later opportunity with someone who was
    * looking for them is yours. 409 when they were invited in the last day or
    * asked not to be contacted; 502 when the email could not be sent.
    */
@@ -108,9 +108,9 @@ export class IntroducerController {
   @UseGuards(AuthGuard)
   async invite(req: Request, user: AuthenticatedUser, params?: RouteParams) {
     const id = z.string().uuid().safeParse(params?.id);
-    const body = z.object({ named: z.array(z.string().uuid()).max(20).default([]), note: z.string().max(1000).default('') }).safeParse(await req.json().catch(() => null));
+    const body = z.object({ named: z.array(z.string().uuid()).max(20).default([]), opening: z.string().max(1000).optional(), closing: z.string().max(1000).optional() }).safeParse(await req.json().catch(() => null));
     if (!id.success || !body.success) return Response.json({ error: 'Invalid request' }, { status: 400 });
-    const sent = await introducerService.invited(user.id, id.data, body.data.named, body.data.note);
+    const sent = await introducerService.invited(user.id, id.data, body.data.named, { opening: body.data.opening, closing: body.data.closing });
     if (!sent.ok) return Response.json({ error: sent.reason ?? 'Not found', reason: sent.reason }, { status: sent.reason === 'not_sent' ? 502 : sent.reason ? 409 : 404 });
     return Response.json(sent);
   }

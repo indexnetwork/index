@@ -524,6 +524,24 @@ export const mcpToolCalls = pgTable('mcp_tool_calls', {
   userCreatedAtIdx: index('mcp_tool_calls_user_created_at_idx').on(table.userId, table.createdAt),
 }));
 
+/**
+ * One report per row from an MCP client's agent about where Index's tools
+ * tripped it up (give_feedback). The message is written with placeholders,
+ * never names or intent text; rows go with the user.
+ */
+export const mcpFeedback = pgTable('mcp_feedback', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  authKind: text('auth_kind').notNull(),
+  credentialId: text('credential_id'),
+  tool: text('tool'),
+  kind: text('kind').notNull(),
+  message: text('message').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  createdAtIdx: index('mcp_feedback_created_at_idx').on(table.createdAt),
+}));
+
 export interface OpportunityDetection {
   source: 'opportunity_graph' | 'chat' | 'cron' | 'member_added' | 'introducer' | 'mutual_check';
   createdBy?: Id<'users'> | string;

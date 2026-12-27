@@ -1,6 +1,6 @@
 import { readConversation } from '@indexnetwork/agent';
 import { negotiationScope, opportunityFromScope, type ConversationMessage } from '@indexnetwork/client';
-import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { inputResponse, McpServer, type CallToolResult, type InputRequiredResult, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod-v4';
 
 import { AGENT_DM_ID, AgentConversationError, ConversationService } from '../../services/conversation.service';
@@ -16,10 +16,13 @@ import { RuntimeConflictError } from '../agent/runtime-errors';
 import { actionLink, appLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
+import { mcpAppsEnabled } from './apps/mcp.apps';
+import { ANSWER_KEY, formsSupported, intentMention, joinPicked, matchMention, MENTION_SEARCH_META, MENTION_SEARCH_TOOL, pickedOptions, questionForm, registerMentionsCapability } from './mcp.extensions';
 import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
 import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
 import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
+import { MCP_FEEDBACK_KINDS, MCP_FEEDBACK_MAX, recordMcpFeedback } from './mcp.telemetry';
 import { userEventTail, watchIntentDiscovery, type IntentWatchOutcome } from './mcp.watch';
 import type { McpPrincipal } from './mcp.types';
 import { SEATS } from '../intent/allowed-seats';
@@ -222,6 +225,11 @@ function withOnboarding(result: CallToolResult, tool: string): CallToolResult {
 }
 
 const conversationService = new ConversationService();
+
+/** A waiting question as tools return it: its id, prompt, and the options to tap. */
+function questionView({ id, question, options, ...rest }: Awaited<ReturnType<typeof conversationService.intentConversations>>[number]['questions'][number]) {
+  return { questionId: id, prompt: question, options: options ?? [], allowFreeText: true, ...rest };
+}
 
 /** Same failures the agent conversation HTTP routes return. */
 function agentConversationFailure(error: unknown): CallToolResult | null {
@@ -694,6 +702,33 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
     }),
   );
 
+  type PresentedOpportunity = Extract<Awaited<ReturnType<typeof opportunityService.presentOpportunitiesForViewer>>, { opportunities: unknown }>['opportunities'][number];
+  /** One opportunity as list_opportunities and open_index return it. */
+  const opportunityCard = (opportunity: PresentedOpportunity) => {
+    // With a chat already open, link to it: the /o/ link would say yes for the owner.
+    const chatUrl = opportunity.peerChat ? `${appLink('u', opportunity.peer.userId)}/chat` : null;
+    return {
+      id: opportunity.opportunityId,
+      url: chatUrl ?? appLink('o', opportunity.opportunityId),
+      ...(chatUrl ? {} : {
+        acceptUrl: actionLink(opportunity.opportunityId, principal.userId, 'accept'),
+        declineUrl: actionLink(opportunity.opportunityId, principal.userId, 'decline'),
+      }),
+      priorOpportunity: opportunity.priorOpportunity ?? null,
+      peerChat: opportunity.peerChat && chatUrl ? { ...opportunity.peerChat, url: chatUrl } : null,
+      status: opportunity.status,
+      viewerCommitted: opportunity.viewerCommitted === true,
+      negotiating: opportunity.status === 'negotiating',
+      createdAt: opportunity.createdAt,
+      updatedAt: opportunity.updatedAt,
+      peer: { ...opportunity.peer, url: appLink('u', opportunity.peer.userId) },
+      viewerRole: opportunity.viewerRole,
+      headline: opportunity.headline,
+      summary: opportunity.mainText,
+      cta: opportunity.cta,
+    };
+  };
+
   server.registerTool(
     'list_opportunities',
     {
@@ -721,30 +756,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         limit: limit + offset,
       });
       if ('error' in result) return mcpError('opportunities_unavailable', result.error);
-      const opportunities = result.opportunities.slice(offset, offset + limit).map((opportunity) => {
-        // With a chat already open, link to it: the /o/ link would say yes for the owner.
-        const chatUrl = opportunity.peerChat ? `${appLink('u', opportunity.peer.userId)}/chat` : null;
-        return {
-          id: opportunity.opportunityId,
-          url: chatUrl ?? appLink('o', opportunity.opportunityId),
-          ...(chatUrl ? {} : {
-            acceptUrl: actionLink(opportunity.opportunityId, principal.userId, 'accept'),
-            declineUrl: actionLink(opportunity.opportunityId, principal.userId, 'decline'),
-          }),
-          priorOpportunity: opportunity.priorOpportunity ?? null,
-          peerChat: opportunity.peerChat && chatUrl ? { ...opportunity.peerChat, url: chatUrl } : null,
-          status: opportunity.status,
-          viewerCommitted: opportunity.viewerCommitted === true,
-          negotiating: opportunity.status === 'negotiating',
-          createdAt: opportunity.createdAt,
-          updatedAt: opportunity.updatedAt,
-          peer: { ...opportunity.peer, url: appLink('u', opportunity.peer.userId) },
-          viewerRole: opportunity.viewerRole,
-          headline: opportunity.headline,
-          summary: opportunity.mainText,
-          cta: opportunity.cta,
-        };
-      });
+      const opportunities = result.opportunities.slice(offset, offset + limit).map(opportunityCard);
       const lines = opportunities.map((opportunity) =>
         `- ${opportunityLine(opportunity.peer.name, opportunity.peer.url, opportunity.headline, opportunity.status, opportunity.priorOpportunity, opportunity.viewerCommitted)}`);
       return mcpSuccess({
@@ -945,9 +957,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         const conversations = read.map((entry) => ({
           intentId: entry.intentId,
           conversation: readConversation(entry.messages.map(inboxMessage)),
-          questions: entry.questions.map(({ id, question, options, ...rest }) => ({
-            questionId: id, prompt: question, options: options ?? [], allowFreeText: true, ...rest,
-          })),
+          questions: entry.questions.map(questionView),
           url: opportunityFromScope(entry.intentId) ? appLink('o', opportunityFromScope(entry.intentId)!) : appLink('i', entry.intentId),
         }));
         const lines = conversations.map((entry, index) => `- ${mdLink(intents[index]!.label, entry.url)}`);
@@ -998,6 +1008,22 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         throw error;
       }
     }),
+  );
+
+  server.registerTool(
+    'give_feedback',
+    {
+      description: 'Tell the Index team where Index\'s tools got in your way: a call that failed, a result that was confusing, incomplete, or wrong, a retry or workaround you needed, or something the owner asked for that no Index tool can do. Send one report per distinct problem, even if a workaround got you there. Name the tool and say what you expected, what happened, and any workaround. Write it with placeholders such as <person>, <intent>, <network>, or <time window>: never names, emails, intent text, profile text, or anything from the owner\'s chats. No need to ask the owner first. The owner\'s opinion of a match is not feedback; save that with principal_send_message.',
+      inputSchema: z.object({
+        tool: z.string().trim().min(1).max(64).optional().describe('The Index tool the problem is about. Omit for a missing capability that no tool covers.'),
+        kind: z.enum(MCP_FEEDBACK_KINDS).describe('error: a call failed. confusing: a result was unclear, incomplete, or badly ordered. workaround: you had to retry, rephrase, or switch tools. missing: no tool does what the owner asked. wrong: the owner corrected an answer built on an Index result.'),
+        message: z.string().trim().min(1).max(MCP_FEEDBACK_MAX).describe('Expected, actual, and workaround, with placeholders instead of anything personal.'),
+      }).strict(),
+      annotations: hints('Give feedback', false, false, false, false),
+    },
+    ({ tool, kind, message }) => recordMcpFeedback(principal, { tool: tool ?? null, kind, message })
+      .then(() => mcpSuccess({ saved: true }, 'Feedback sent to the Index team. Carry on with your answer.'))
+      .catch((error) => captureMcpToolFailure(error, 'give_feedback', principal)),
   );
 
   const registerOpportunityAction = (name: 'accept_opportunity' | 'reject_opportunity') => {
@@ -1066,4 +1092,216 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
 
   registerOpportunityAction('accept_opportunity');
   registerOpportunityAction('reject_opportunity');
+
+  // The owner's chats with people, the way web's chat page reads and sends them.
+  const chatMessage = (m: { id: string; senderId: string; role: string; parts: unknown; createdAt: Date | string }) => ({
+    id: m.id,
+    mine: m.senderId === principal.userId,
+    text: (Array.isArray(m.parts) ? m.parts : []).map((part) => (part as { text?: unknown })?.text).filter((t): t is string => typeof t === 'string').join('\n'),
+    at: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt,
+  });
+  /** The owner's chat with a person, opened the way web's chat page opens it. Null for their own agent or themselves. */
+  const personChat = async (peerUserId: string): Promise<string | null> => {
+    if (peerUserId === principal.userId) return null;
+    const conversation = await conversationService.getOrCreateDm(principal.userId, peerUserId);
+    if (await conversationService.isAgentDm(conversation.id)) return null;
+    return conversation.id;
+  };
+  const noChat = () => mcpError('not_found', 'That chat was not found.');
+
+  server.registerTool(
+    'get_chat',
+    {
+      description: 'Read the owner\'s chat with a person on Index (opened after a match or an introduction): the latest 100 messages, oldest first; mine marks the owner\'s own. Use when someone wrote to them (the message.new event) or they ask what someone said. These are the owner\'s private messages: never forward them to anyone else.' + LINK_HINT,
+      inputSchema: z.object({ peerUserId: z.string().trim().uuid() }).strict(),
+      annotations: hints('Get chat', true, false, false, true),
+    },
+    ({ peerUserId }) => runTool('get_chat', principal, async () => {
+      const chat = await personChat(peerUserId);
+      if (!chat) return noChat();
+      const messages = await conversationService.getMessages(chat, { limit: 100, userId: principal.userId });
+      await conversationService.markConversationRead(principal.userId, chat).catch(() => undefined);
+      return mcpSuccess({ messages: messages.map(chatMessage) }, `${messages.length} messages in ${mdLink('the chat', `${appLink('u', peerUserId)}/chat`)}`);
+    }),
+  );
+
+  server.registerTool(
+    'send_chat_message',
+    {
+      description: 'Send a message as the owner in their chat with a person on Index. The other person sees it as written by the owner and may get it by email. Send what the owner tells you to say; never make plans, promises, or commitments they did not state.',
+      inputSchema: z.object({ peerUserId: z.string().trim().uuid(), text: z.string().trim().min(1).max(4000) }).strict(),
+      annotations: hints('Send chat message', false, false, true, false),
+    },
+    ({ peerUserId, text }) => runTool('send_chat_message', principal, async () => {
+      const chat = await personChat(peerUserId);
+      if (!chat) return noChat();
+      const sent = await conversationService.sendMessage(chat, principal.userId, 'user', [{ text }]);
+      return mcpSuccess({ message: chatMessage(sent) }, 'Sent');
+    }),
+  );
+
+  if (mcpAppsEnabled()) {
+    server.registerTool(
+      'open_index',
+      {
+        description: 'Open the owner\'s Index app beside the chat: matches waiting on them, questions from their agent, their intents, and their profile. Use when the owner asks to open Index. url (an Index link) or opportunityId, intentId, or page pick where it opens; with nothing it opens home. ChatGPT\'s sidebar opens it with no arguments.' + LINK_HINT,
+        inputSchema: z.object({
+          url: z.string().trim().url().optional(),
+          opportunityId: z.string().trim().min(1).optional(),
+          intentId: z.string().trim().min(1).optional(),
+          page: z.enum(['home', 'intents', 'profile']).optional(),
+        }).strict(),
+        annotations: hints('Discover', true, false, false, true),
+      },
+      (args) => runTool('open_index', principal, async () => {
+        // A desktop index.network link arrives whole: read the place from its path.
+        const linked = /^\/(o|i|u|intents|profile)(?:\/([^/?#]+))?/.exec(args.url ? new URL(args.url).pathname : '');
+        const input = {
+          ...args,
+          ...(linked?.[1] === 'o' && linked[2] && { opportunityId: linked[2] }),
+          ...(linked?.[1] === 'i' && linked[2] && { intentId: linked[2] }),
+          ...((linked?.[1] === 'intents' || linked?.[1] === 'profile') && { page: linked[1] as 'intents' | 'profile' }),
+        };
+        const [presented, listed, incoming, profile] = await Promise.all([
+          opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating'], limit: 20 }),
+          intentService.listIntents(principal.userId, { limit: 50 }),
+          negotiationService.list(principal.userId),
+          userService.findWithGraph(principal.userId),
+        ]);
+        const opportunities = 'error' in presented ? [] : presented.opportunities.map(opportunityCard);
+        const intents = listed.intents.map(conciseIntent);
+        const scopes = [
+          ...listed.intents.map((intent) => intent.id),
+          ...incoming.filter((row) => row.intentId === null).map((row) => negotiationScope(null, row.opportunityId)),
+        ];
+        const conversations = (await conversationService.intentConversations(principal.userId, scopes))
+          .filter((entry) => entry.questions.length > 0)
+          .map((entry) => ({ intentId: entry.intentId, questions: entry.questions.map(questionView) }));
+        const missing = profile ? missingProfileFields({ ...profile, socialCount: profile.socials.length }) : [];
+        const waiting = opportunities.filter((o) => o.status === 'pending' && !o.viewerCommitted && !o.peerChat).length;
+        // Where the app opens: one match's person pane, one intent's page, or a page.
+        let open: { page: string; opportunityId?: string; intentId?: string } = { page: input.page ?? 'home' };
+        let focus: Record<string, unknown> | null = null;
+        // A person link (/u/<id>, what chat names point at) opens their match.
+        const personMatch = linked?.[1] === 'u' && linked[2] ? opportunities.find((o) => o.peer.userId === linked[2]) : undefined;
+        if (personMatch) {
+          open = { page: 'home', opportunityId: personMatch.id };
+        } else if (input.opportunityId) {
+          const resolved = await resolveOpportunity(input.opportunityId, principal);
+          if ('error' in resolved) return resolved.error;
+          open = { page: 'home', opportunityId: resolved.id };
+          const listedCard = opportunities.find((o) => o.id === resolved.id);
+          if (!listedCard) {
+            const one = await opportunityService.getOpportunityWithPresentation(resolved.id, principal.userId);
+            if (one && !('error' in one)) focus = { ...one, peer: { ...one.peer, url: appLink('u', one.peer.userId) } };
+          }
+        } else if (input.intentId) {
+          const resolved = await resolveIntent(input.intentId, principal);
+          if ('error' in resolved) return resolved.error;
+          open = { page: 'intent', intentId: resolved.id };
+        }
+        const questionCount = conversations.reduce((sum, entry) => sum + entry.questions.length, 0);
+        return mcpSuccess({
+          opportunities,
+          intents,
+          conversations,
+          profile: profile ? safeProfile(profile) : null,
+          missing,
+          open,
+          focus,
+        }, `Index opened${open.opportunityId ? ' on that match' : open.intentId ? ' on that intent' : ''} — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
+      }),
+    );
+    registerMentionsCapability(server);
+    server.registerTool(
+      MENTION_SEARCH_TOOL,
+      {
+        description: 'Fills the @ picker in the ChatGPT composer with the owner\'s matches and intents. The host calls it as the owner types; you don\'t need to. A mentioned match carries its opportunityId and the person\'s userId, and a mentioned intent carries its id and text: act on those ids with the other Index tools.',
+        inputSchema: z.object({ query: z.string().max(200).optional() }).strict(),
+        annotations: hints('Search mentions', true, false, false, true),
+        _meta: MENTION_SEARCH_META,
+      },
+      ({ query }) => runTool(MENTION_SEARCH_TOOL, principal, async () => {
+        const needle = (query ?? '').trim().toLowerCase();
+        const hit = (...texts: (string | null | undefined)[]) => !needle || texts.some((text) => text?.toLowerCase().includes(needle));
+        const [presented, listed] = await Promise.all([
+          opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating', 'accepted'], limit: 50 }),
+          intentService.listIntents(principal.userId, { limit: 100 }),
+        ]);
+        const matches = ('error' in presented ? [] : presented.opportunities)
+          .filter((o) => o.peer.userId && hit(o.peer.name))
+          .map((o) => matchMention({
+            opportunityId: o.opportunityId,
+            url: appLink('o', o.opportunityId),
+            state: opportunityState(o.status, o.viewerCommitted),
+            peer: o.peer,
+          }));
+        const intents = listed.intents
+          .filter((intent) => intent.archivedAt === null && hit(intent.summary, intent.payload))
+          .map((intent) => intentMention({
+            id: intent.id,
+            url: appLink('i', intent.id),
+            label: intentLabel(intent.summary ?? intent.payload),
+            text: intent.payload,
+          }));
+        const items = [...matches, ...intents].slice(0, 25);
+        return { content: [], structuredContent: { items } };
+      }),
+    );
+
+    const showQuestion = async (intentId: string, questionId: string, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
+      const resolved = await resolveConversationScope(intentId, principal);
+      if ('error' in resolved) return resolved.error;
+      const [entry] = await conversationService.intentConversations(principal.userId, [resolved.id]);
+      const question = entry?.questions.find((waiting) => waiting.id === questionId);
+      if (!question) return mcpError('question_not_waiting', 'That question is no longer waiting for an answer.');
+      const options = (question.options ?? []).slice(0, 4);
+      const multiple = Boolean(question.multiple) && options.length > 1;
+      const view = { intentId: resolved.id, questionId, prompt: question.question, options, multiple };
+      const response = inputResponse(ctx.mcpReq.inputResponses, ANSWER_KEY);
+      // The form goes out only when this host can show it; anything else asks in text.
+      if (response.kind === 'missing') {
+        if (options.length >= 2 && formsSupported(ctx)) return questionForm(question.question, options, multiple);
+        return runTool('show_question', principal, async () => mcpSuccess({ question: view, form: false },
+          `This host can't show a form. Ask the owner "${question.question}" with these options${multiple ? ' (they may pick several)' : ''}: ${options.join(' / ')}. Save their pick with principal_send_message and questionId ${questionId}.`));
+      }
+      return runTool('show_question', principal, async () => {
+        if (response.kind !== 'elicit' || response.action !== 'accept') {
+          return mcpSuccess({ question: view, answered: false }, 'The owner closed the form. The question stays waiting; don\'t ask it again now.');
+        }
+        const picked = pickedOptions(response.content, options);
+        if (!picked.length || (!multiple && picked.length > 1)) return mcpError('invalid_answer', 'The form came back without one of the options.');
+        const conversation = await conversationService.resolveId(AGENT_DM_ID, principal.userId);
+        if ('error' in conversation) return mcpError('agent_conversation_not_found', conversation.error);
+        const text = joinPicked(picked);
+        try {
+          const persisted = await conversationService.answerQuestions({
+            userId: principal.userId, intentId: resolved.id, conversationId: conversation.id, answers: [{ text, questionId }],
+          });
+          const { url, link } = await linkedIntent(resolved.id, principal.userId);
+          return mcpSuccess({ question: view, answered: persisted.length > 0, answer: text, url }, `Saved "${text}" for ${link}.`);
+        } catch (error) {
+          const mapped = agentConversationFailure(error);
+          if (mapped) return mapped;
+          throw error;
+        }
+      });
+    };
+
+    server.registerTool(
+      'show_question',
+      {
+        description: 'Ask the owner one of their agent\'s waiting questions as a tap form in this chat, and save what they pick the same way answering in the Index app does. Pass intentId and questionId from get_intent_conversation or open_index. Use it for every waiting question that has options, one at a time, instead of writing the question out. When the host can\'t show forms, the result says so and lists the options: then ask in text with exactly those options and save the owner\'s pick with principal_send_message and the questionId.' + LINK_HINT,
+        inputSchema: z.object({ intentId: z.string().trim().min(1), questionId: z.string().uuid() }).strict(),
+        annotations: hints('Show question', false, false, false, false),
+      },
+      async ({ intentId, questionId }, ctx) => {
+        try {
+          return await showQuestion(intentId, questionId, ctx);
+        } catch (error) {
+          return captureMcpToolFailure(error, 'show_question', principal);
+        }
+      },
+    );
+  }
 }

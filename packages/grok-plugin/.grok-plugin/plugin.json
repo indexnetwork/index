@@ -1,6 +1,6 @@
 {
   "name": "index-network",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Index Network for Grok: finds who could help with what you're working on, from what Grok already knows about you, and lets the right people find you. Agents negotiate in the background; new matches, questions, and a morning brief come to you. Sign in with your Index account; no API key needed.",
   "author": {
     "name": "Index Network",

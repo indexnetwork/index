@@ -187,7 +187,7 @@ export default function NetworksPage() {
       const result = await networksService.joinNetwork(networkId);
       if (result.status === 'pending' || result.status === 'waitlisted' || !result.network) {
         setAskedIds((prev) => new Set(prev).add(networkId));
-        success("asked to join. its steward lets you in when you'd match someone there.");
+        success("its steward lets you in when you'd match someone there.");
       } else if (result.alreadyMember) {
         success('You are already a member of this network');
       } else {
@@ -427,10 +427,10 @@ export default function NetworksPage() {
                         {network.isMember ? (
                           <span className="pl-net-n">{network.isOwner ? 'owner' : 'member'}</span>
                         ) : askedIds.has(network.id) ? (
-                          <span className="pl-net-n">asked</span>
+                          <span className="pl-net-n">waiting</span>
                         ) : (
                           <button aria-busy={joiningNetwork === network.id} type="button" className="go" onClick={() => handleJoinNetwork(network.id)} disabled={joiningNetwork === network.id}>
-                            {joiningNetwork === network.id ? 'joining' : network.permissions?.steward?.enabled ? 'ask to join' : 'join'}
+                            {joiningNetwork === network.id ? 'joining' : 'join'}
                           </button>
                         )}
                       </div>
@@ -625,7 +625,7 @@ export default function NetworksPage() {
                         {network.isMember ? (
                           <span style={{ flex: "0 0 auto", color: "var(--ink-3)", fontSize: 12 }}>{network.isOwner ? 'owner' : 'member'}</span>
                         ) : askedIds.has(network.id) ? (
-                          <span style={{ flex: "0 0 auto", color: "var(--ink-3)", fontSize: 12 }}>asked</span>
+                          <span style={{ flex: "0 0 auto", color: "var(--ink-3)", fontSize: 12 }}>waiting</span>
                         ) : (
                           <button aria-busy={joiningNetwork === network.id}
                             type="button"
@@ -633,7 +633,7 @@ export default function NetworksPage() {
                             onClick={() => handleJoinNetwork(network.id)}
                             disabled={joiningNetwork === network.id}
                           >
-                            {joiningNetwork === network.id ? 'joining' : network.permissions?.steward?.enabled ? 'ask to join' : 'join'}
+                            {joiningNetwork === network.id ? 'joining' : 'join'}
                           </button>
                         )}
                       </div>

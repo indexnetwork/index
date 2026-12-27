@@ -1,0 +1,24 @@
+{
+  "name": "@indexnetwork/mcp-apps",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Index's UI as MCP Apps widgets (ChatGPT, Grok and other MCP Apps hosts), plus a local ChatGPT-like preview harness.",
+  "scripts": {
+    "build": "bun run build.ts",
+    "preview": "bun run build.ts && bun run preview/serve.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/core": "^2.0.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "preact": "^11.3.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2"
+  }
+}

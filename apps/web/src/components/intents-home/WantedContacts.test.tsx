@@ -20,7 +20,11 @@ const WANTED: WantedContact = {
 function List({ onInvited = vi.fn(), onSkip = vi.fn(), onSkipContact = vi.fn() }) {
   return <MemoryRouter><WantedContacts contacts={[WANTED]} senderName="Sam Example" onInvited={onInvited} onSkip={onSkip} onSkipContact={onSkipContact} /></MemoryRouter>;
 }
-const message = () => screen.getByRole("group", { name: "invite to Jonas" }).textContent ?? "";
+// The invite as it reads: its text, with the editable words as they stand now.
+const message = () => {
+  const group = screen.getByRole("group", { name: "invite to Jonas" });
+  return [...Array.from(group.querySelectorAll("textarea"), (t) => t.value), group.textContent ?? ""].join("\n");
+};
 describe("you can help, by contact", () => {
   it("teases who is looking for a contact and what they want, and opens to the invite naming the first three", () => {
     render(<List />);
@@ -38,16 +42,16 @@ describe("you can help, by contact", () => {
     expect(message()).toContain("Ben is raising soon");
   });
 
-  it("sends the invite naming whoever is left in it, with your note", () => {
+  it("sends the invite naming whoever is left in it, in your words where you rewrote them", () => {
     const onInvited = vi.fn();
     render(<List onInvited={onInvited} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     fireEvent.click(screen.getByRole("button", { name: "remove Tomas Ruiz from the invite" }));
     expect(message()).not.toContain("Tomas");
-    // The note is the one part you write; Index sends the rest as shown.
-    fireEvent.change(screen.getByLabelText("your note to Jonas"), { target: { value: " You'd like these two. " } });
+    // The words around the list are yours to rewrite; what you leave, Index words itself.
+    fireEvent.change(screen.getByLabelText("the opening of your invite to Jonas"), { target: { value: " Jonas, you'd like these two. " } });
     fireEvent.click(screen.getByRole("button", { name: "send invite" }));
-    expect(onInvited).toHaveBeenCalledWith(WANTED, [WANTED.pairs[0], WANTED.pairs[2]], "You'd like these two.");
+    expect(onInvited).toHaveBeenCalledWith(WANTED, [WANTED.pairs[0], WANTED.pairs[2]], { opening: "Jonas, you'd like these two." });
   });
 
   it("says only that people are looking once everyone is removed", () => {
@@ -60,7 +64,7 @@ describe("you can help, by contact", () => {
     expect(message()).toContain("people on Index are looking for someone like you.");
     for (const name of ["Ada", "Tomas", "Lena"]) expect(message()).not.toContain(name);
     fireEvent.click(screen.getByRole("button", { name: "send invite" }));
-    expect(onInvited).toHaveBeenCalledWith(WANTED, [], "");
+    expect(onInvited).toHaveBeenCalledWith(WANTED, [], {});
   });
 
   it("skips a contact you don't want to invite", () => {

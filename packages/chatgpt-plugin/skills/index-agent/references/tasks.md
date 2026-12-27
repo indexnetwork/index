@@ -4,7 +4,7 @@ Use one owner-wide task. If the owner requests one intent only, apply its intent
 
 ## Tell the owner about matches and questions
 
-Events: opportunity.new; opportunity.status filtered to status=pending; question.pending.
+Events: opportunity.new; opportunity.status filtered to status=pending; question.pending; message.new.
 
 Saved instructions:
 
@@ -16,4 +16,6 @@ For opportunity events (`opportunity.new` or `opportunity.status`), read each ev
 
 For `question.pending` events, read data.intentId (or intentId). For each distinct intentId, call get_intent_conversation with that intentId. For every question still waiting, show it as a choice prompt using prompt, options, and allowFreeText (never inline in prose), and wait for the owner's reply in chat before calling principal_send_message with that questionId.
 
-Stay quiet on unchanged or non-actionable events. Notify only for a pending introduction, a waiting agent question, or a failure needing intervention.
+For `message.new` events, read data.peerUserId (or peerUserId) and call get_chat with it. Tell the owner in one or two lines who wrote and what they said, linked with data.url. Never call send_chat_message from this task: reply only in chat, with the owner's own words.
+
+Stay quiet on unchanged or non-actionable events. Notify only for a pending introduction, a waiting agent question, a new message from someone, or a failure needing intervention.

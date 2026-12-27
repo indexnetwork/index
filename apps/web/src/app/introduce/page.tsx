@@ -25,7 +25,7 @@ import { calendarClosenessOn } from "@/services/introducer";
 import { useAuthenticatedAPI } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { since } from "@/lib/since";
-import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type MemberIntroOutcome, type OpportunityProposal, type PickablePerson, type WantedContact } from "@/services/introducer";
+import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type InviteWords, type MemberIntroOutcome, type OpportunityProposal, type PickablePerson, type WantedContact } from "@/services/introducer";
 import "@/styles/plain.css";
 import "@/styles/introduce.css";
 
@@ -900,10 +900,10 @@ export default function IntroducePage() {
       .map((w) => ({ ...w, pairs: w.pairs.filter((p) => p.status !== "opening" && !skipping.has(p.id) && !hidingMembers.has(p.member.userId)) }))
       .filter((w) => w.pairs.length > 0);
     // You sent a contact your invite: Index remembers it, and who it named. Nothing goes to those people.
-    const invited = (contact: WantedContact, named: OpportunityProposal[], note: string) => {
+    const invited = (contact: WantedContact, named: OpportunityProposal[], words: InviteWords) => {
       const mark = (at: string | null) => setWanted((all) => all?.map((w) => (w.contact.id === contact.contact.id ? { ...w, invitedAt: at } : w)) ?? all);
       mark(new Date().toISOString());
-      service.invited(contact.contact.id, named.map((p) => p.id), note)
+      service.invited(contact.contact.id, named.map((p) => p.id), words)
         .catch(() => { mark(contact.invitedAt); setError(`Couldn't send the invite to ${first(contact.contact.name)}`); });
     };
     // "Skip" on a contact: you won't invite them, so every pair of theirs leaves.

@@ -51,6 +51,9 @@ export interface EventFrame {
   body?: string;
   at?: string;
   data?: Record<string, unknown>;
+  /** `message` frames carry the persisted message instead of `data`. */
+  conversationId?: string;
+  message?: { id?: string; senderId?: string; senderName?: string; role?: string; metadata?: unknown };
 }
 
 interface EventDefinition {
@@ -58,6 +61,10 @@ interface EventDefinition {
   args: z.ZodObject;
   payload: z.ZodObject;
   toPayload(frame: EventFrame): Record<string, unknown>;
+  /** Stream frame type this event reads, when it differs from the event name. */
+  frameType?: string;
+  /** Whether the frame is an event for this stream's owner; every frame is by default. */
+  accepts?(frame: EventFrame, userId: string): boolean;
 }
 
 const INTRODUCE_URL = `${(process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '')}/introduce`;
@@ -77,8 +84,9 @@ function intentEvent(description: string): EventDefinition {
  * Events MCP clients can subscribe to. Payloads are pointers plus server-written
  * copy. The owner reads an intent's chat with get_intent_conversation and
  * answers with principal_send_message. The hosted negotiator writes the
- * agent's side. `message`, `principal.input`, and the negotiation events are
- * omitted; read negotiations with list_negotiations.
+ * agent's side. `message` frames surface only as message.new: another person
+ * wrote in a chat with the owner. `principal.input` and the negotiation events
+ * are omitted; read negotiations with list_negotiations.
  */
 export const MCP_EVENT_CATALOG: Record<string, EventDefinition> = {
   'intent.created': intentEvent('The owner created an intent. Read it with get_intent.'),
@@ -139,6 +147,30 @@ export const MCP_EVENT_CATALOG: Record<string, EventDefinition> = {
         url: scopeOpportunityId ? appLink('o', scopeOpportunityId) : appLink('i', intentId),
       };
     },
+  },
+  'message.new': {
+    description: 'Someone wrote to the owner in a chat on Index (a person, after a match or an introduction). Read the chat with get_chat (pass peerUserId), tell the owner who wrote and what they said, and reply with send_chat_message when the owner tells you what to say.',
+    frameType: 'message',
+    args: z.object({ peerUserId: z.string().optional().describe('Only messages from this person (user UUID).') }).strict(),
+    payload: z.object({
+      conversationId: z.string(),
+      messageId: z.string(),
+      peerUserId: z.string(),
+      peerName: z.string().nullable(),
+      url: z.string(),
+    }).strict(),
+    // Only another person's words: not the owner's own, not their agent's notes in its chat.
+    accepts: ({ message }, userId) => !!message?.senderId
+      && message.senderId !== userId
+      && message.role === 'user'
+      && !(message.metadata && typeof message.metadata === 'object' && 'intentId' in message.metadata),
+    toPayload: ({ conversationId, message }) => ({
+      conversationId: String(conversationId),
+      messageId: String(message?.id),
+      peerUserId: String(message?.senderId),
+      peerName: message?.senderName ?? null,
+      url: `${appLink('u', String(message?.senderId))}/chat`,
+    }),
   },
   'introduction.status': {
     description: 'An introduction the owner made between two other people moved: agreed, met, no_fit, quiet, or private (it ended and one side keeps how private). Read every introduction with list_introductions.',
@@ -285,11 +317,14 @@ export function signingSecrets(subscription: McpEventSubscription, now = Date.no
 }
 
 /** Map a stream frame to the event a subscription would receive, or null when no event covers it. */
-export function toMcpEvent(frame: EventFrame, streamId: string): Omit<McpEvent, 'eventId'> | null {
-  const definition = frame.type ? MCP_EVENT_CATALOG[frame.type] : undefined;
-  if (!frame.type || !definition) return null;
+export function toMcpEvent(frame: EventFrame, streamId: string, userId?: string): Omit<McpEvent, 'eventId'> | null {
+  if (!frame.type) return null;
+  const [name, definition] = Object.entries(MCP_EVENT_CATALOG)
+    .find(([key, candidate]) => (candidate.frameType ?? key) === frame.type) ?? [];
+  if (!name || !definition) return null;
+  if (definition.accepts && (!userId || !definition.accepts(frame, userId))) return null;
   return {
-    name: frame.type,
+    name,
     timestamp: frame.at ?? new Date(Number(streamId.split('-')[0])).toISOString(),
     data: definition.toPayload(frame),
     cursor: null,
@@ -521,7 +556,7 @@ export function registerMcpEvents(server: McpServer, principal: McpPrincipal, ow
 }
 
 const EVENT_NAMES = Object.keys(MCP_EVENT_CATALOG) as [string, ...string[]];
-const DEFAULT_TOOL_EVENTS = ['opportunity.new', 'question.pending', 'introduction.status', 'introduction.report'] as const;
+const DEFAULT_TOOL_EVENTS = ['opportunity.new', 'question.pending', 'message.new', 'introduction.status', 'introduction.report'] as const;
 const DEFAULT_INTENT_EVENTS = ['opportunity.new', 'question.pending'] as const;
 const eventNamesSchema = z.array(z.enum(EVENT_NAMES)).min(1).optional();
 const webhookUrlSchema = z.string().trim().url();
@@ -539,7 +574,7 @@ export function registerEventTools(server: McpServer, principal: McpPrincipal): 
   server.registerTool(
     'subscribe_events',
     {
-      description: 'For hosts without MCP Events that can receive signed webhooks (such as Grok Bot webhook routines): POST future Index events to url, signed with secret. Subscriptions stay active as long as the credential is live, and burst events are grouped into one delivery (either a single event or name="events.batch" with an events array). events defaults to opportunity.new, question.pending, introduction.status, and introduction.report (or opportunity.new and question.pending when intentId is set). signatureFormat defaults to "stripe" (webhook-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body"> using raw secret) for Grok Bot webhook URLs and "standard" (Standard Webhooks with a whsec_ secret) otherwise. Index sends one verification POST with type="verification" before saving.',
+      description: 'For hosts without MCP Events that can receive signed webhooks (such as Grok Bot webhook routines): POST future Index events to url, signed with secret. Subscriptions stay active as long as the credential is live, and burst events are grouped into one delivery (either a single event or name="events.batch" with an events array). events defaults to opportunity.new, question.pending, message.new, introduction.status, and introduction.report (or opportunity.new and question.pending when intentId is set). signatureFormat defaults to "stripe" (webhook-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body"> using raw secret) for Grok Bot webhook URLs and "standard" (Standard Webhooks with a whsec_ secret) otherwise. Index sends one verification POST with type="verification" before saving.',
       inputSchema: z.object({
         url: webhookUrlSchema,
         secret: z.string().trim().min(16).max(256),

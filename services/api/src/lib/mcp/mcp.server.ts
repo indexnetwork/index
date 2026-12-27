@@ -6,6 +6,7 @@ import { authenticateApiKey, SessionOnlyGuard } from '../../guards/auth.guard';
 import { userService } from '../../services/user.service';
 import { log } from '../log';
 
+import { attachWidgetsToTools, mcpAppsEnabled, registerWidgetResources } from './apps/mcp.apps';
 import { registerEventTools, registerMcpEvents } from './mcp.events';
 import { registerSeatTools, seatWakeEvent } from './mcp.seat';
 import { mcpInstructions } from './mcp.instructions';
@@ -135,9 +136,18 @@ function createIndexMcpServer(
     title: 'Index',
     version,
     websiteUrl: WEB_APP_URL,
-    icons: [{ src: `${WEB_APP_URL}/favicon-white.png`, mimeType: 'image/png', sizes: ['64x64'] }],
+    // The bare mark, one colour per host theme (ChatGPT's sidebar shows it at 24px).
+    // PNGs first for hosts that skip SVG; dark first for hosts that ignore `theme`.
+    icons: (['dark', 'light'] as const).flatMap((theme) => [
+      { src: `${WEB_APP_URL}/app-icon-${theme}.png`, mimeType: 'image/png', sizes: ['512x512'], theme },
+      { src: `${WEB_APP_URL}/app-icon-${theme}.svg`, mimeType: 'image/svg+xml', sizes: ['any'], theme },
+    ]),
   }, { instructions: mcpInstructions(onboarding === 'instructions') });
   instrumentMcpServer(server, principal);
+  if (mcpAppsEnabled()) {
+    attachWidgetsToTools(server);
+    registerWidgetResources(server);
+  }
   registerMcpTools(server, {
     ...principal,
     ...(onboarding === 'result' && { onboarding: true }),

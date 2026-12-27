@@ -263,6 +263,30 @@
         "destructive_justification": "Adds one question and does not change anything else.",
         "open_world_justification": "The question goes only to the owner inside Index."
       }
+    },
+    "get_chat": {
+      "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Reads the owner's chat with one person on Index; it only marks the chat as read.",
+        "destructive_justification": "Does not delete, overwrite, or send anything.",
+        "open_world_justification": "Reads one private Index chat and does not call the public web."
+      }
+    },
+    "send_chat_message": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true },
+      "justifications": {
+        "read_only_justification": "Sends one message the owner wrote in their chat with a person on Index.",
+        "destructive_justification": "Appends a message. It does not delete, overwrite, accept, or pass anything.",
+        "open_world_justification": "The other person reads the message and may get it by email, so it reaches someone outside this conversation."
+      }
+    },
+    "give_feedback": {
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+      "justifications": {
+        "read_only_justification": "Saves one report to the Index team about a tool that got in the way.",
+        "destructive_justification": "Adds a report. It does not delete or change any of the owner's data.",
+        "open_world_justification": "The report goes only to the Index team and is written with placeholders, nothing personal."
+      }
     }
   },
   "test_cases": [
