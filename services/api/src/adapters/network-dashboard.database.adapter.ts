@@ -106,23 +106,27 @@ export class NetworkDashboardDatabaseAdapter {
             and m.network_id = ${networkId} and m.deleted_at is null
             where a.type = 'external' and a.deleted_at is null and a.last_seen_at > now() - interval '1 hour') as outside_hour
       `),
+      // The latest few of each kind, so one burst of negotiations doesn't hide everything else.
       db.execute(sql`
         with net as (${netOpps(networkId)}),
         ev as (
           (select e.type as kind, e.at from opportunity_events e join net on net.id = e.opportunity_id
-            where e.type in ('opened', 'agreed') order by e.at desc limit 30)
+            where e.type = 'opened' order by e.at desc limit 8)
+          union all
+          (select e.type as kind, e.at from opportunity_events e join net on net.id = e.opportunity_id
+            where e.type = 'agreed' order by e.at desc limit 8)
           union all
           (select 'accepted', max(e.at) as at from opportunity_events e
             join net on net.id = e.opportunity_id and net.status = 'accepted'
-            where e.type = 'committed' group by e.opportunity_id order by at desc limit 30)
+            where e.type = 'committed' group by e.opportunity_id order by at desc limit 8)
           union all
           (select 'joined', m.created_at from network_members m
-            where m.network_id = ${networkId} and m.deleted_at is null order by m.created_at desc limit 30)
+            where m.network_id = ${networkId} and m.deleted_at is null order by m.created_at desc limit 8)
           union all
           (select 'intent', n.created_at from intent_networks n join intents i on i.id = n.intent_id
-            where ${liveIntent(networkId)} order by n.created_at desc limit 30)
+            where ${liveIntent(networkId)} order by n.created_at desc limit 8)
         )
-        select kind, at from ev order by at desc limit 30
+        select kind, at from ev order by at desc limit 40
       `),
     ]);
     const c = rowsOf(counts)[0] ?? {};

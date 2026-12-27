@@ -169,7 +169,7 @@ function Feed({ feed, now }: { feed: NetworkDashboardData["live"]["feed"]; now: 
       if (last && last.kind === e.kind) last.n++;
       else out.push({ ...e, n: 1 });
     }
-    return out.slice(0, 9);
+    return out.slice(0, 10);
   }, [feed]);
   if (rows.length === 0) return <p className="nd-empty">quiet so far.</p>;
   return (
