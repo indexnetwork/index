@@ -13,7 +13,7 @@ import { log } from '../log';
 import { ackUserEvent, ensureUserEventGroup, readUserEventGroup, type UserEventRecord } from '../user-events';
 import { WebhookUrlError, postWebhook } from '../webhook';
 
-import { EventCoalescer, MCP_EVENTS_GROUP, deleteSubscription, deleteSubscriptionsForUrl, listSubscribedUsers, listSubscriptions, matchesSubscription, signingSecrets, toMcpEvent, type EventFrame, type McpEvent, type McpEventDelivery, type McpEventSubscription } from './mcp.events';
+import { EventCoalescer, MCP_EVENTS_GROUP, deleteSubscription, deleteSubscriptionsForUrl, listSubscribedUsers, listSubscriptions, matchesSubscription, recordDelivery, signingSecrets, toMcpEvent, type EventFrame, type McpEvent, type McpEventDelivery, type McpEventSubscription } from './mcp.events';
 import { SEAT_WAKE, isSeatFrame, openingsHeld, questionsFor, seatSubscriptions, sweepWake, toSeatWake } from './mcp.seat-store';
 
 const logger = log.server.from('McpEventDispatcher');
@@ -83,6 +83,8 @@ async function deliver(subscription: McpEventSubscription, payload: McpEventDeli
   }
   const body = JSON.stringify(payload);
   const gone = subscription.expiresAt === undefined ? [401, 403, 404, 410] : [410];
+  await recordDelivery(subscription.id, 'attempt');
+  let failure: string;
   for (let attempt = 0; ; attempt++) {
     try {
       const response = await postWebhook({
@@ -93,17 +95,30 @@ async function deliver(subscription: McpEventSubscription, payload: McpEventDeli
         subscriptionId: subscription.id,
         body,
       });
-      if (response.ok || response.status === 413) return;
+      if (response.ok) {
+        await recordDelivery(subscription.id, 'delivered');
+        return;
+      }
+      if (response.status === 413) {
+        await recordDelivery(subscription.id, { failure: 'http_413' });
+        return;
+      }
       if (gone.includes(response.status)) {
         await removeDeadSubscription(subscription);
         return;
       }
+      failure = `http_${response.status}`;
     } catch (error) {
-      if (error instanceof WebhookUrlError) return;
+      if (error instanceof WebhookUrlError) {
+        await recordDelivery(subscription.id, { failure: 'invalid_url' });
+        return;
+      }
+      failure = 'unreachable';
     }
     const delay = RETRY_DELAYS_MS[attempt];
     if (delay === undefined) {
       logger.warn('MCP event delivery failed', { subscriptionId: subscription.id, eventId: payload.eventId });
+      await recordDelivery(subscription.id, { failure });
       return;
     }
     await sleep(delay);

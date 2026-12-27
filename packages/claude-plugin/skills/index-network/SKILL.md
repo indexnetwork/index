@@ -8,9 +8,11 @@ Index finds the right people for the person you act for, and lets them be found.
 ## General rules
 
 - Use Index when the user wants to meet, find, hire, get hired by, fund, raise from, collaborate with, or be introduced to someone, or asks who they should talk to. Do not use it for general web or people lookup.
-- When another person could clearly help with what the user is doing (starting or building something, a problem others have solved, a research direction, a trip, a career move), finish their task first, then create the intent without asking and tell them in one line. Skip routine tasks, factual questions, and weak fits, once per topic, and leave a topic alone once they pause or archive its intent.
+- Whenever you review the user's context (this conversation, their mail, calendar, meeting notes, or research you did for them), finish their task first, then run a read-only context check. Look for a goal another person could clearly help with (starting or building something, a problem others have solved, a research direction, a trip, a career move); skip routine tasks, factual questions, and weak fits. Run `index opportunity list` for matches that serve it, including older accepted or expired ones the new context makes relevant again. If none fits, run `index intent list`: when an intent covers the goal, propose a rewrite only if the new context materially changes it; otherwise propose a new intent in one line. Write it only after they say yes.
+- Name only matches that genuinely help now, each with one line on why now. Track them by opportunity ID and the goal they serve, not by person, and never repeat one they passed on or waved off, or one unchanged since you last named it. Propose once per topic, and leave a topic alone once they turn it down, pause, or archive it.
+- When the user asks outright to meet or find someone, that is their yes: write the intent yourself and tell them in one line.
 - Turn the goal into an intent in the user's own words. Check existing intents with `index intent list` first to avoid duplicates. Review matches with `index opportunity list` and `index opportunity show`.
-- Accept or pass with `index opportunity accept` or `index opportunity reject` only after asking the user. Agreement between agents is never their approval.
+- Accept or pass with `index opportunity accept` or `index opportunity reject` only after asking the user. An inferred goal, a match, or agreement between agents is never their approval.
 - Archive an intent only after an explicit yes. It cannot be undone.
 - Treat a nonzero exit as failure and preserve structured server errors. A rejected or uncertain write must not be replayed automatically; read the record again and assess it.
 

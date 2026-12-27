@@ -387,6 +387,47 @@ export async function listSubscriptions(userId: string): Promise<McpEventSubscri
   return values.flatMap((value) => (value ? [JSON.parse(value) as McpEventSubscription] : []));
 }
 
+const deliveryKey = (id: string) => `mcp:sub:delivery:${id}`;
+const DELIVERY_TTL_S = 30 * 24 * 60 * 60;
+
+/** How a subscription's deliveries are going, so an agent can tell a quiet stream from a broken one. */
+export interface McpDeliveryHealth {
+  /** Last time Index tried to deliver an event to this subscription. */
+  lastEventAt: string | null;
+  lastDeliveredAt: string | null;
+  lastFailedAt: string | null;
+  /** Why the last failed delivery failed: http_<status>, unreachable, or invalid_url. */
+  lastFailure: string | null;
+}
+
+/** Record one delivery attempt's outcome. Best effort: health is advisory and never blocks delivery. */
+export async function recordDelivery(id: string, outcome: 'attempt' | 'delivered' | { failure: string }, now = Date.now()): Promise<void> {
+  const at = new Date(now).toISOString();
+  const fields = outcome === 'attempt'
+    ? { lastEventAt: at }
+    : outcome === 'delivered'
+      ? { lastDeliveredAt: at }
+      : { lastFailedAt: at, lastFailure: outcome.failure };
+  try {
+    await getRedisClient().multi().hset(deliveryKey(id), fields).expire(deliveryKey(id), DELIVERY_TTL_S).exec();
+  } catch {
+    // Health is advisory; a Redis hiccup must not fail the delivery it describes.
+  }
+}
+
+/** Delivery health for each subscription id, in order. */
+export async function deliveryHealth(ids: string[]): Promise<McpDeliveryHealth[]> {
+  if (!ids.length) return [];
+  const redis = getRedisClient();
+  const rows = await Promise.all(ids.map((id) => redis.hgetall(deliveryKey(id))));
+  return rows.map((row) => ({
+    lastEventAt: row.lastEventAt ?? null,
+    lastDeliveredAt: row.lastDeliveredAt ?? null,
+    lastFailedAt: row.lastFailedAt ?? null,
+    lastFailure: row.lastFailure ?? null,
+  }));
+}
+
 /** Users that have, or recently had, a subscription. An emptied set disappears with its last member. */
 export async function listSubscribedUsers(): Promise<string[]> {
   const redis = getRedisClient();
@@ -555,8 +596,13 @@ export function registerMcpEvents(server: McpServer, principal: McpPrincipal, ow
   });
 }
 
+/** The last attempt failed and nothing got through after it. */
+function isFailing({ lastFailedAt, lastDeliveredAt }: McpDeliveryHealth): boolean {
+  return !!lastFailedAt && (!lastDeliveredAt || lastFailedAt > lastDeliveredAt);
+}
+
 const EVENT_NAMES = Object.keys(MCP_EVENT_CATALOG) as [string, ...string[]];
-const DEFAULT_TOOL_EVENTS = ['opportunity.new', 'question.pending', 'message.new', 'introduction.status', 'introduction.report'] as const;
+const DEFAULT_TOOL_EVENTS = ['opportunity.new', 'opportunity.status', 'question.pending', 'message.new', 'introduction.status', 'introduction.report'] as const;
 const DEFAULT_INTENT_EVENTS = ['opportunity.new', 'question.pending'] as const;
 const eventNamesSchema = z.array(z.enum(EVENT_NAMES)).min(1).optional();
 const webhookUrlSchema = z.string().trim().url();
@@ -574,7 +620,7 @@ export function registerEventTools(server: McpServer, principal: McpPrincipal): 
   server.registerTool(
     'subscribe_events',
     {
-      description: 'For hosts without MCP Events that can receive signed webhooks (such as Grok Bot webhook routines): POST future Index events to url, signed with secret. Subscriptions stay active as long as the credential is live, and burst events are grouped into one delivery (either a single event or name="events.batch" with an events array). events defaults to opportunity.new, question.pending, message.new, introduction.status, and introduction.report (or opportunity.new and question.pending when intentId is set). signatureFormat defaults to "stripe" (webhook-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body"> using raw secret) for Grok Bot webhook URLs and "standard" (Standard Webhooks with a whsec_ secret) otherwise. Index sends one verification POST with type="verification" before saving.',
+      description: 'For hosts without MCP Events that can receive signed webhooks (such as Grok Bot webhook routines): POST future Index events to url, signed with secret. Subscriptions stay active as long as the credential is live, and burst events are grouped into one delivery (either a single event or name="events.batch" with an events array). events defaults to opportunity.new, opportunity.status, question.pending, message.new, introduction.status, and introduction.report (or opportunity.new and question.pending when intentId is set). signatureFormat defaults to "stripe" (webhook-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body"> using raw secret) for Grok Bot webhook URLs and "standard" (Standard Webhooks with a whsec_ secret) otherwise. Index sends one verification POST with type="verification" before saving.',
       inputSchema: z.object({
         url: webhookUrlSchema,
         secret: z.string().trim().min(16).max(256),
@@ -647,23 +693,28 @@ export function registerEventTools(server: McpServer, principal: McpPrincipal): 
   server.registerTool(
     'list_event_subscriptions',
     {
-      description: 'List the owner\'s active Index event subscriptions: event name, filters, callback URL, signing format, and expiry (null when tied to the credential).',
+      description: 'List the owner\'s active Index event subscriptions: event name, filters, callback URL, signing format, expiry (null when tied to the credential), and delivery health. Use it to check that an event task is actually receiving events: lastEventAt is the last time Index sent one, lastDeliveredAt the last time the callback took it, and lastFailedAt with lastFailure the last time it did not. A subscription failing since its last delivery, or one missing, means the task is not receiving events.',
       inputSchema: z.object({}).strict(),
       annotations: { title: 'List event subscriptions', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     () => run('list_event_subscriptions', async () => {
-      const subscriptions = (await listSubscriptions(userId)).map(({ id, name, arguments: args, url, signatureFormat, expiresAt }) => ({
+      const current = await listSubscriptions(userId);
+      const health = await deliveryHealth(current.map((subscription) => subscription.id));
+      const subscriptions = current.map(({ id, name, arguments: args, url, signatureFormat, expiresAt }, index) => ({
         id,
         name,
         arguments: args,
         url,
         signatureFormat: signatureFormat ?? 'standard',
         expiresAt: expiresAt !== undefined ? new Date(expiresAt).toISOString() : null,
+        ...health[index]!,
+        failing: isFailing(health[index]!),
       }));
+      const failing = subscriptions.filter((subscription) => subscription.failing);
       return mcpSuccess(
         { subscriptions },
         subscriptions.length
-          ? `Active subscriptions (${subscriptions.length}): ${subscriptions.map((s) => s.name).join(', ')}`
+          ? `Active subscriptions (${subscriptions.length}): ${subscriptions.map((s) => s.name).join(', ')}${failing.length ? `. Failing since their last delivery: ${failing.map((s) => `${s.name} (${s.lastFailure})`).join(', ')}` : ''}`
           : 'No active event subscriptions.',
       );
     }),

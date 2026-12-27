@@ -389,7 +389,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'list_intents',
     {
-      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination.' + LINK_HINT,
+      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination. Read-only. In a context check, call it when no match fits a goal, to see whether an intent already covers it before proposing a new one.' + LINK_HINT,
       inputSchema: z.object({
         archived: z.boolean().optional(),
         query: z.string().optional(),
@@ -437,7 +437,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'create_intent',
     {
-      description: 'Use when the owner wants to meet, find, hire, fund, collaborate with, or be introduced to people, or when another person could clearly help with what they are working on (a company, a hard problem, a research direction, a trip, a career move), even if they never asked to meet anyone. Create it without asking first and tell them with its link. Prepare and create an intent for the authenticated owner, sharing it only with eligible networks.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
+      description: 'Use when the owner wants to meet, find, hire, fund, collaborate with, or be introduced to people, or when another person could clearly help with what they are working on (a company, a hard problem, a research direction, a trip, a career move), even if they never asked to meet anyone. When they asked outright, create it and tell them with its link; when you inferred the goal from their context, propose it in one line and create it once they say yes. Prepare and create an intent for the authenticated owner, sharing it only with eligible networks.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
       inputSchema: z.object({
         description: z.string().max(65_536).refine((value) => value.trim().length > 0, 'description is required'),
         networkIds: z.array(z.string().uuid()).optional(),
@@ -736,7 +736,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'list_opportunities',
     {
-      description: 'Use when the owner asks who they should meet or what matches are waiting, or when the conversation turns to a goal one of their intents already covers and a waiting match could help. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those.' + LINK_HINT,
+      description: 'Use when the owner asks who they should meet or what matches are waiting, and in every context check: whenever their conversation, mail, calendar, or meeting notes show a goal another person could help with. Read-only. Pass accepted or expired in statuses to find older matches the new context makes relevant again. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those.' + LINK_HINT,
       inputSchema: z.object({
         intentId: z.string().trim().min(1).optional(),
         statuses: z.array(z.enum(['pending', 'negotiating', 'accepted', 'rejected', 'expired'])).min(1).optional(),

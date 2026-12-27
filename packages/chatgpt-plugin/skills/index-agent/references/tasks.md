@@ -18,4 +18,4 @@ For `question.pending` events, read data.intentId (or intentId). For each distin
 
 For `message.new` events, read data.peerUserId (or peerUserId) and call get_chat with it. Tell the owner in one or two lines who wrote and what they said, linked with data.url. Never call send_chat_message from this task: reply only in chat, with the owner's own words.
 
-Stay quiet on unchanged or non-actionable events. Notify only for a pending introduction, a waiting agent question, a new message from someone, or a failure needing intervention.
+Before notifying, weigh each event against what you know of the owner right now (this chat, and any connected mail, calendar, or notes): say why it matters now in one line, and skip a match already shown for the same purpose. Reading is all this task does; a match or two agents agreeing is never the owner's approval. Stay quiet on unchanged or non-actionable events. Notify only for a pending introduction, a waiting agent question, a new message from someone, or a failure needing intervention.

@@ -14,7 +14,7 @@ The hosted Index agent keeps negotiating. This does not register a negotiator, d
 {"lastBriefAt": null, "shown": {}, "asked": {}, "intros": {}, "upkeep": {"lastReviewAt": null, "skipped": {}}}
 ```
 
-`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner undid (like `pause:<intentId>`) to the ISO time they undid it. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
+`lastBriefAt` is an ISO time or null. `shown` maps an opportunity id to the ISO time it was first presented. `asked` maps a questionId to the ISO time it was last put to the owner. `intros` maps the opportunityId of an introduction the owner made to `{"phase": ..., "notes": N}`, the phase and the number of notes last told to the owner. `upkeep` holds the time of the last deeper intent review and a map from a change the owner turned down (like `pause:<intentId>`) to the ISO time they turned it down. Read it at the start of a run and write it back at the end. If it is missing or unreadable, recreate it empty and treat the run as the first: every pending opportunity counts as fresh once.
 
 ## Setup
 
@@ -43,11 +43,14 @@ Load `~/.index/brief.json`.
 
 - **Matches (`opportunity.new`):** for each distinct `data.opportunityId` not in `shown`, call `get_opportunity`. Skip if not `pending`, if `viewerCommitted` is true, if the owned intent is paused or archived, or if `priorOpportunity` or `peerChat` is present (already connected). Name each fresh person (linked with the tool's link, one line from the headline, offer accept and pass) and record their id in `shown`.
 - **Questions (`question.pending`):** call `get_intent_conversation` for each distinct `data.intentId` (or once with no `intentId` when multiple intents appear). Collect waiting questions whose `questionId` is not in `asked` within the last 24 hours. Put them in one message, each as a choice prompt from `prompt`, `options`, and `allowFreeText`, and record each in `asked`.
+- **Match moves (`opportunity.status`):** for each distinct `data.opportunityId`, call `get_opportunity`. Add one line only when a match the owner accepted now has a chat open, or a match in `shown` that serves something they're doing now moved (link the person, say what changed). Stay silent on routine negotiating steps.
 - **Introductions (`introduction.status` or `introduction.report`):** call `list_introductions`. For each introduction whose `phase` differs from `intros` or whose `reports` count exceeds stored `notes`, add one line (link both names with the tool's links, state the phase in plain words: agreed to meet, met, not a fit, gone quiet, or ended with the outcome kept private, and quote the newest note when one came back; never say which side sent it) and update `intros`.
 
 Post nothing when nothing new is actionable. Write `~/.index/brief.json` back. Leave `lastBriefAt` unchanged.
 
 ## Daily brief
+
+First check that live events still arrive: call `list_event_subscriptions`. If the "Index events" subscription is missing or marked `failing`, subscribe it again as in Setup; if that fails too, add one plain line that live updates are off. A fresh person this run finds, whom the events routine should already have named, points the same way. Never add polling to make up for it.
 
 Read `get_intent_conversation` with no intentId, `list_opportunities` with the default statuses, `list_negotiations`, and `list_introductions`. Page with `limit` and `offset` until a page is short. Skip paused or archived intents.
 
@@ -78,9 +81,9 @@ A stale intent keeps finding people for a plan the owner dropped. Every Daily br
 
 - Call `list_intents` and flag active intents that are stale: a date or window in the text that has passed (read "this week" or "within two weeks" against `createdAt`), two intents that would reach the same people, or one that what the owner told you since contradicts.
 - On Mondays, or when `upkeep.lastReviewAt` is null or over 7 days old, also review against what you already know about the owner (your chats with them and any connected calendar, mail, or notes), and write rewrites of vague intents and new intents in their voice for goals no intent covers. Then set `upkeep.lastReviewAt` to now.
-- Make at most 3 changes yourself, without asking: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Report each in one line with its link so they can undo it.
+- Propose at most 3 changes, each in one line with the intent's link: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Make a change only after the owner says yes.
 - Never archive in upkeep. Send Index only the intent text, never the private notes, mail, or chats you drew it from.
-- When they undo a change, record it in `upkeep.skipped` and don't make it again for 30 days.
+- When they turn a proposal down, record it in `upkeep.skipped` and don't propose it again for 30 days.
 
 ## Shared behavior
 
