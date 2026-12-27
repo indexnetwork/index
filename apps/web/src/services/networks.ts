@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useAuthenticatedAPI, apiClient } from '../lib/api';
 import { Network, PaginatedResponse, APIResponse, CreateNetworkRequest, UpdateNetworkRequest } from '../types';
+import type { NetworkDashboardData } from '@/lib/network-dashboard';
 
 // Re-export types for convenience
 export type { Network };
@@ -388,6 +389,13 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
   },
 
   // Get current user's overview for a network: their intents
+  /** A member's view of the network dashboard; works for invite-only networks too. */
+  getNetworkDashboard: async (networkId: string): Promise<NetworkDashboardData> => {
+    const response = await api.get<{ dashboard?: NetworkDashboardData }>(`/networks/${networkId}/dashboard`);
+    if (!response.dashboard) throw new Error('Network not found');
+    return response.dashboard;
+  },
+
   getNetworkOverview: async (networkId: string): Promise<{
     intents: Array<{ id: string; payload: string; summary?: string | null; createdAt: string; userId: string; userName: string }>;
   }> => {
@@ -434,6 +442,13 @@ export const networksService = {
     const response = await apiClient.getPublic<{ pulse?: { members: number; intents: number; negotiations: number; agents: number; lastActivityAt: string | null } }>(`/networks/public/${networkId}/pulse`);
     if (!response.pulse) throw new Error('Network not found');
     return response.pulse;
+  },
+
+  /** An open network's live dashboard, signed in or not. */
+  getPublicNetworkDashboard: async (networkId: string): Promise<NetworkDashboardData> => {
+    const response = await apiClient.getPublic<{ dashboard?: NetworkDashboardData }>(`/networks/public/${networkId}/dashboard`);
+    if (!response.dashboard) throw new Error('Network not found');
+    return response.dashboard;
   },
 
   /** The invite page's written overview for an open network, by id. */

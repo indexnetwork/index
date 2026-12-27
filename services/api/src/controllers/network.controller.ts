@@ -7,6 +7,7 @@ import { isStaff } from '../lib/staff';
 import { networkInvitationService } from '../services/network-invitation.service';
 import { InviteRequestsClosedError, NetworkKeyError, networkService } from '../services/network.service';
 import { stewardService } from '../services/steward.service';
+import { networkDashboardService } from '../services/network-dashboard.service';
 
 const logger = log.controller.from('network');
 
@@ -704,6 +705,28 @@ export class NetworkController {
     const pulse = await networkService.getPublicNetworkPulse(params.id);
     if (!pulse) return Response.json({ error: 'Network not found' }, { status: 404 });
     return Response.json({ pulse });
+  }
+
+  /**
+   * An open network's live dashboard: counts, activity over time and themes,
+   * no names. 404 for invite-only networks; members read theirs from
+   * GET /:id/dashboard.
+   * IMPORTANT: This must come before GET /public/:id and GET /:id.
+   */
+  @Get('/public/:id/dashboard')
+  async getPublicNetworkDashboard(_req: Request, _user: unknown, params: Record<string, string>) {
+    const dashboard = await networkDashboardService.forViewer(params.id, null);
+    if (!dashboard) return Response.json({ error: 'Network not found' }, { status: 404 });
+    return Response.json({ dashboard });
+  }
+
+  /** The same dashboard for a member, invite-only networks included. */
+  @Get('/:id/dashboard')
+  @UseGuards(AuthGuard)
+  async getNetworkDashboard(_req: Request, user: AuthenticatedUser, params: Record<string, string>) {
+    const dashboard = await networkDashboardService.forViewer(params.id, user.id);
+    if (!dashboard) return Response.json({ error: 'Network not found' }, { status: 404 });
+    return Response.json({ dashboard });
   }
 
   /**

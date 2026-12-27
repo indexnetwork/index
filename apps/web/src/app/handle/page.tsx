@@ -18,6 +18,8 @@ import { networksService as publicNetworks } from "@/services/networks";
 import { useBack } from "@/hooks/useBack";
 import { useIndexEarlyAccess } from "@/hooks/useIndexEarlyAccess";
 import { Placeholder } from "@/components/ui/Placeholder";
+import NetworkDashboard from "@/components/NetworkDashboard";
+import SiteLayout from "@/app/site/SiteLayout";
 
 const logger = log.page.from("handle");
 
@@ -87,13 +89,14 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
   const [failed, setFailed] = useState(false);
   const autoJoined = useRef(false);
 
-  const isMember = !!networks?.some((n) => n.id === network.id);
   const open = network.joinPolicy === "anyone";
+  const isMember = !!networks?.some((n) => n.id === network.id);
+  const tab = useParams()["*"];
   // The invite page's numbers and summary. Open networks show them, and so does one
   // that can be asked for an invite; other invite-only ones keep them behind the invite.
   const shown = open || !!network.takesRequests;
   const pulse = useLivePulse(
-    shown && !isMember ? network.id : null,
+    shown && !isMember && !(open && tab === "dashboard") ? network.id : null,
     () => publicNetworks.getPublicNetworkPulse(network.id),
     () => publicNetworks.getPublicNetworkSummary(network.id),
   );
@@ -193,6 +196,9 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
 
   if (isMember) return <NetworkDetailPage key={network.id} networkIdOverride={network.id} basePath={`/${handle}`} />;
 
+  // An open network's dashboard is public: anyone can watch it, signed in or not.
+  if (open && tab === "dashboard") return <PublicNetworkDashboard handle={handle} network={network} />;
+
   return (
     <NetworkJoinPage
       scroll
@@ -213,6 +219,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
             <p className="invite-hint" role="status">
               {failed ? "couldn't join right now. try again in a moment." : "your agent starts looking among its members right away."}
             </p>
+            <p className="invite-hint"><Link to={`/${handle}/dashboard`}>open the live dashboard ›</Link></p>
           </div>
         ) : canRequest ? (
           <RequestToJoin networkId={network.id} title={network.title} sent={false} requesting={invite.requesting} failed={invite.failed} onRequest={() => void requestInvite()} />
@@ -234,6 +241,29 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
         )}
       </div>
     </NetworkJoinPage>
+  );
+}
+
+/** An open network's live dashboard for anyone, members or not. */
+function PublicNetworkDashboard({ handle, network }: { handle: string; network: Extract<Holder, { kind: "network" }> }) {
+  const load = useCallback(() => publicNetworks.getPublicNetworkDashboard(network.id), [network.id]);
+  useEffect(() => {
+    const before = document.title;
+    document.title = `${network.title} · live dashboard | Index Network`;
+    return () => { document.title = before; };
+  }, [network.title]);
+  return (
+    <SiteLayout className="nd-site">
+      <header className="nd-site-head">
+        <NetworkAvatar id={network.id} title={network.title} imageUrl={network.imageUrl} size={44} />
+        <div className="nd-site-hero">
+          <p className="nd-k">live dashboard · a network on index</p>
+          <h1 className="nd-site-title">{network.title}</h1>
+        </div>
+        <Link className="nd-site-join" to={`/${handle}`}>join {network.title} ›</Link>
+      </header>
+      <NetworkDashboard networkId={network.id} load={load} />
+    </SiteLayout>
   );
 }
 
