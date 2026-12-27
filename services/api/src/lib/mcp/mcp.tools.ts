@@ -13,7 +13,7 @@ import { networkService } from '../../services/network.service';
 import { opportunityService } from '../../services/opportunity.service';
 import { userService } from '../../services/user.service';
 import { RuntimeConflictError } from '../agent/runtime-errors';
-import { actionLink, appLink } from '../app-link';
+import { actionLink, appLink, webLink } from '../app-link';
 import { IntentPreparationReceiptError } from '../intent/intent.preparation';
 
 import { mcpAppsEnabled } from './apps/mcp.apps';
@@ -1157,6 +1157,138 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
     }),
   );
 
+  /**
+   * The Index app's person pane, as web's PersonPane has it: who they are
+   * (bio, based in, elsewhere, networks you share), how you can help them
+   * (your contacts who fit their intent, introduce or skip), and every
+   * opportunity between you two. Only the app calls these; the model never
+   * sees them (MCP Apps `ui.visibility: ["app"]`, ChatGPT's `openai/visibility`).
+   */
+  function registerPersonAppTools() {
+    const APP_ONLY = { ui: { visibility: ['app'] }, 'openai/visibility': 'private' };
+    const PAIR_STATUSES = ['negotiating', 'pending', 'accepted', 'rejected', 'expired'] as const;
+    const pairCard = (o: PresentedOpportunity) => ({
+      id: o.opportunityId,
+      status: o.status,
+      viewerCommitted: o.viewerCommitted === true,
+      createdAt: o.createdAt,
+      expiresAt: o.expiresAt ?? null,
+      headline: o.headline,
+      mainText: o.mainText,
+      personalizedSummary: o.personalizedSummary,
+      introducer: o.introducer ?? null,
+      presentationPending: o.presentationPending === true,
+      peerChat: o.peerChat ? { url: `${appLink('u', o.peer.userId)}/chat` } : null,
+    });
+    const pairOpportunities = async (peerUserId: string, statuses: readonly typeof PAIR_STATUSES[number][], presentation: 'skeleton' | 'full') => {
+      const options = { peerUserId, statuses: [...statuses] };
+      // Stored cards first, blank where none is written yet; the app asks again for those.
+      let presented = await opportunityService.presentOpportunitiesForViewer(principal.userId, { ...options, presentation });
+      if ('error' in presented && presentation === 'skeleton') presented = await opportunityService.presentOpportunitiesForViewer(principal.userId, options);
+      return 'error' in presented ? [] : presented.opportunities.map(pairCard);
+    };
+
+    server.registerTool(
+      'get_person',
+      {
+        description: 'Index app only. One person\'s pane: their profile, the networks you share, how you can help them, and every opportunity between you two.',
+        inputSchema: z.object({
+          userId: z.string().trim().min(1),
+          statuses: z.array(z.enum(PAIR_STATUSES)).min(1).optional(),
+          presentation: z.enum(['skeleton', 'full']).optional(),
+          opportunitiesOnly: z.boolean().optional(),
+        }).strict(),
+        annotations: hints('Read person', true, false, false, true),
+        _meta: APP_ONLY,
+      },
+      (input) => runTool('get_person', principal, async () => {
+        const statuses = input.statuses ?? PAIR_STATUSES;
+        const presentation = input.presentation ?? 'skeleton';
+        if (input.opportunitiesOnly) {
+          return mcpSuccess({ opportunities: await pairOpportunities(input.userId, statuses, presentation) }, 'Opportunities');
+        }
+        const user = await userService.findByIdOrUsername(input.userId);
+        if (!user) return mcpError('not_found', 'That person was not found.');
+        const self = user.id === principal.userId;
+        // Someone not on Index yet has no bio or networks of their own; their socials still show.
+        const onIndex = user.emailVerified !== false;
+        const [socials, networks, help, opportunities] = await Promise.all([
+          userService.getSocials(user.id),
+          onIndex && !self ? networkService.getSharedNetworks(principal.userId, user.id).catch(() => []) : [],
+          onIndex && !self ? introducerService.helpFor(principal.userId, user.id).catch(() => []) : [],
+          pairOpportunities(user.id, statuses, presentation),
+        ]);
+        return mcpSuccess({
+          person: {
+            userId: user.id,
+            name: user.name,
+            username: user.username,
+            avatar: user.avatar,
+            intro: user.intro,
+            location: user.location,
+            emailVerified: user.emailVerified,
+            url: appLink('u', user.id),
+            socials,
+          },
+          networks: networks.map((n: { id: string; title: string; key?: string | null; _count: { members: number } }) => ({
+            id: n.id,
+            title: n.title,
+            members: n._count.members,
+            url: webLink(n.key ? `/${n.key}` : `/networks/${n.id}`),
+          })),
+          help,
+          opportunities,
+        }, user.name ?? 'Person');
+      }),
+    );
+
+    const proposalSchema = z.object({ proposalId: z.string().uuid() }).strict();
+    server.registerTool(
+      'introduce_contact',
+      {
+        description: 'Index app only. "send intro" on someone you can help: introduce your contact to them with your note.',
+        inputSchema: proposalSchema.extend({ context: z.string().trim().min(1).max(2000) }).strict(),
+        annotations: hints('Introduce contact', false, false, true, false),
+        _meta: APP_ONLY,
+      },
+      ({ proposalId, context }) => runTool('introduce_contact', principal, async () => {
+        // Test mode, as the web's Introduce has it: accepted, and nothing is sent.
+        if (process.env.INTRODUCER_DRY_RUN === 'true') return mcpSuccess({ dryRun: true }, 'Test mode: nothing was sent');
+        const outcome = await introducerService.wake(principal.userId, proposalId, context);
+        if (outcome.kind === 'not_found') return mcpError('not_found', 'That introduction was not found.');
+        if (outcome.kind === 'busy') return mcpError('already_opened', 'Already introduced.');
+        if (outcome.kind === 'gone') return mcpError('gone', "That intent isn't public in a network you share any more.");
+        return mcpSuccess({ dryRun: false }, 'Introduced');
+      }),
+    );
+    server.registerTool(
+      'skip_contact_suggestion',
+      {
+        description: 'Index app only. "skip" beside one of your contacts suggested for someone you can help.',
+        inputSchema: proposalSchema,
+        annotations: hints('Skip suggestion', false, false, false, true),
+        _meta: APP_ONLY,
+      },
+      ({ proposalId }) => runTool('skip_contact_suggestion', principal, async () => {
+        if (!await introducerService.skip(principal.userId, proposalId)) return mcpError('not_found', 'That suggestion was not found.');
+        return mcpSuccess({}, 'Skipped');
+      }),
+    );
+    server.registerTool(
+      'skip_person_help',
+      {
+        description: 'Index app only. "skip" beside someone you can help: every suggestion waiting for that intent of theirs leaves.',
+        inputSchema: intentIdSchema,
+        annotations: hints('Skip person', false, false, false, true),
+        _meta: APP_ONLY,
+      },
+      ({ intentId }) => runTool('skip_person_help', principal, async () => {
+        await introducerService.dismissHelp(principal.userId, intentId);
+        return mcpSuccess({}, 'Skipped');
+      }),
+    );
+  }
+
   if (mcpAppsEnabled()) {
     server.registerTool(
       'open_index',
@@ -1229,6 +1361,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         }, `Index opened${open.opportunityId ? ' on that match' : open.intentId ? ' on that intent' : ''} — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
       }),
     );
+    registerPersonAppTools();
     registerMentionsCapability(server);
     server.registerTool(
       MENTION_SEARCH_TOOL,
