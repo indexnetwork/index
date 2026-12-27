@@ -215,32 +215,6 @@ function WeekBars({ values }: { values: number[] }) {
   );
 }
 
-// ─── movers ─────────────────────────────────────────────────────────────────
-
-export function Movers({ themes }: { themes: NetworkDashboardTheme[] }) {
-  const byMomentum = [...themes].sort((a, b) => momentum(b) - momentum(a));
-  const climbers = byMomentum.filter((t) => momentum(t) > 0).slice(0, 4);
-  const fallers = byMomentum.filter((t) => momentum(t) < 0).reverse().slice(0, 4);
-  const listings = [...themes].sort((a, b) => b.freshShare - a.freshShare).filter((t) => t.freshShare > 0).slice(0, 4);
-  const anyNew = listings.some((t) => t.freshShare >= 0.35);
-  const line = (t: NetworkDashboardTheme, right: string, tone: string) => (
-    <li key={t.label}><span className="nd-mover-l">{t.label}</span><Trend values={t.weeklyIntents} width={52} /><span className={tone}>{right}</span></li>
-  );
-  return (
-    <div className="nd-grid nd-grid--3">
-      <Card title="climbers" note="new intents, this week vs last">
-        {climbers.length ? <ul className="nd-movers">{climbers.map((t) => line(t, `+${momentum(t)}`, "nd-up"))}</ul> : <p className="nd-empty">nothing climbing this week.</p>}
-      </Card>
-      <Card title="fallers" note="new intents, this week vs last">
-        {fallers.length ? <ul className="nd-movers">{fallers.map((t) => line(t, `${momentum(t)}`, "nd-down"))}</ul> : <p className="nd-empty">nothing falling this week.</p>}
-      </Card>
-      <Card title={anyNew ? "new listings" : "freshest themes"} note="share of intents written in the last 14 days">
-        {listings.length ? <ul className="nd-movers">{listings.map((t) => line(t, `${pct(t.freshShare, 1)}%`, "nd-flat"))}</ul> : <p className="nd-empty">no new intents in two weeks.</p>}
-      </Card>
-    </div>
-  );
-}
-
 // ─── trade flows ────────────────────────────────────────────────────────────
 
 export function TradeFlows({ themes, flows }: { themes: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[] }) {

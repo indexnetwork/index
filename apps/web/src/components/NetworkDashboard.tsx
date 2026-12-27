@@ -4,7 +4,7 @@ import { fmtAgo, fmtCount, fmtDuration, fmtMoney, localHeat, pct, type Dashboard
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { Card, useTip } from "./NetworkDashboardKit";
-import { MarketBoard, MarketShare, Movers, OpportunityIndex, TradeFlows, UnmetDemand } from "./NetworkDashboardMarket";
+import { MarketBoard, MarketShare, OpportunityIndex, TradeFlows, UnmetDemand } from "./NetworkDashboardMarket";
 import "./NetworkDashboard.css";
 
 const REFRESH_MS = 15_000;
@@ -92,7 +92,6 @@ export default function NetworkDashboard({ networkId, load }: { networkId: strin
 
       {themes && themes.items.length > 0 && <>
         <MarketBoard themes={themes.items} flows={themes.flows} />
-        <Movers themes={themes.items} />
         <TradeFlows themes={themes.items} flows={themes.flows} />
         <div className="nd-grid nd-grid--2">
           <UnmetDemand themes={themes.items} />
