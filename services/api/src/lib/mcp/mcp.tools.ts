@@ -332,6 +332,8 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
       if (socials !== undefined) {
         await userService.setSocials(principal.userId, socials);
       }
+      // Someone who signed up here never meets the web app's join step: the intro may be what completes it.
+      if (fields.intro !== undefined) await networkService.joinIndexEarlyIfAlone(principal.userId);
       const profile = await userService.findWithGraph(principal.userId);
       if (!profile) return mcpError('profile_not_found', 'Profile not found.');
       const safe = safeProfile(profile);
@@ -496,6 +498,8 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           { sourceType, sourceId },
           { visibility, isPrivate, allowedSeats },
         );
+        // Someone who signed up here never meets the web app's join step; with an intro, this intent completes it.
+        if (created.networkIds.length === 0) await networkService.joinIndexEarlyIfAlone(principal.userId);
         if (held) {
           const url = appLink('i', created.id);
           const owner = await userService.findWithGraph(principal.userId);

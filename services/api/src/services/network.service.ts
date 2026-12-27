@@ -5,6 +5,7 @@ import { inviteRequestApprovedTemplate } from '../lib/email/templates';
 import { indexEarlyNetworkId, takesInviteRequests } from '../lib/index-early';
 import { ChatDatabaseAdapter, userDatabaseAdapter } from '../adapters/database.adapter';
 import { handleDatabaseAdapter, type HandleCheck } from '../adapters/handle.database.adapter';
+import { hasIntro } from '../adapters/profile-hold.database.adapter';
 import { ContextInjectionSchema, validateNetworkMetadata } from '../schemas/network.validation';
 
 const logger = log.service.from("NetworkService");
@@ -410,6 +411,35 @@ export class NetworkService {
     logger.verbose('Invite requested', { userId, networkId: card.id, standing });
     const status = standingShown(standing);
     return { network: { id: card.id, title: card.title, key: card.key ?? null, imageUrl: card.imageUrl ?? null }, status };
+  }
+
+  /**
+   * Join Index Early by themselves, for someone who signed up through an AI
+   * assistant (MCP) and never opens the web app, where this join otherwise
+   * happens. Once they are in no network, wait on no other one, and have both
+   * an intro and an intent, file the same request the web app files; the
+   * steward decides. Never throws.
+   *
+   * @param userId - Who just wrote an intent or an intro.
+   * @returns Where they stand with Index Early afterwards, or null when nothing was filed.
+   */
+  async joinIndexEarlyIfAlone(userId: string): Promise<IndexEarlyAccess['status'] | null> {
+    try {
+      const networkId = indexEarlyNetworkId();
+      if (!networkId || await this.adapter.isInAnyNetwork(userId)) return null;
+      if (await this.adapter.getWaitingNetworkCard(userId)) return null;
+      const user = await this.adapter.getUser(userId);
+      if (!user || !hasIntro(user.intro)) return null;
+      if ((await this.adapter.getActiveIntents(userId)).length === 0) return null;
+      const card = await this.adapter.getNetworkInviteCard(networkId);
+      if (!card || !takesInviteRequests(card.id, card.permissions)) return null;
+      const standing = await this.adapter.requestNetworkInvite(card.id, userId);
+      logger.info('Joined Index Early by themselves', { userId, networkId: card.id, standing });
+      return standingShown(standing);
+    } catch (error) {
+      logger.warn('Joining Index Early by themselves failed', { userId, error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }
   }
 
   /**

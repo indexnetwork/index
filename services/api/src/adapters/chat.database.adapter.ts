@@ -1348,6 +1348,24 @@ export class ChatDatabaseAdapter {
     }));
   }
 
+  /** Whether someone belongs to any live network at all, a collective's included. */
+  async isInAnyNetwork(userId: string): Promise<boolean> {
+    const rows = await db
+      .select({ userId: networkMembers.userId })
+      .from(networkMembers)
+      .innerJoin(networks, eq(networkMembers.networkId, networks.id))
+      .where(
+        and(
+          eq(networkMembers.userId, userId),
+          isNull(networkMembers.deletedAt),
+          isNull(networks.deletedAt),
+          sql`${networkMembers.permissions} && ARRAY['owner', 'member', 'admin']::text[]`
+        )
+      )
+      .limit(1);
+    return rows.length > 0;
+  }
+
   async isNetworkMember(networkId: string, userId: string): Promise<boolean> {
     const rows = await db
       .select({ userId: networkMembers.userId })
