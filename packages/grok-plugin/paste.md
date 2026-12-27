@@ -62,7 +62,7 @@ An agent note is fresh when `lastBriefAt` is set and an intent has a non-questio
 
 An introduction the owner made has news when it is in `intros` and its `phase` differs from the stored one, or it has more `reports` than the stored `notes`. An introduction not yet in `intros` is new: store its phase and report count without posting about it.
 
-Post nothing when there is no fresh person, no due question, no fresh agent note, and no upkeep proposal. Introduction news alone is never a reason to post in the morning digest; leave its `intros` entry unchanged so it shows next time. Still store new introductions and set `lastBriefAt` to now.
+Post nothing when there is no fresh person, no due question, no fresh agent note, and no upkeep change. Introduction news alone is never a reason to post in the morning digest; leave its `intros` entry unchanged so it shows next time. Still store new introductions and set `lastBriefAt` to now.
 
 When you post:
 
@@ -81,9 +81,9 @@ A stale intent keeps finding people for a plan the owner dropped. Every Daily br
 
 - Call `list_intents` and flag active intents that are stale: a date or window in the text that has passed (read "this week" or "within two weeks" against `createdAt`), two intents that would reach the same people, or one that what the owner told you since contradicts.
 - On Mondays, or when `upkeep.lastReviewAt` is null or over 7 days old, also review against what you already know about the owner (your chats with them and any connected calendar, mail, or notes), and write rewrites of vague intents and new intents in their voice for goals no intent covers. Then set `upkeep.lastReviewAt` to now.
-- Propose at most 3 changes, each in one line with the intent's link: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Make a change only after the owner says yes.
+- Make at most 3 changes: pause with `pause_intent`, merge (rewrite one with `update_intent` and pause the rest, keeping its networks), rewrite with `update_intent`, or create with `create_intent`. Report each in one line with its link so they can undo it.
 - Never archive in upkeep. Send Index only the intent text, never the private notes, mail, or chats you drew it from.
-- When they turn a proposal down, record it in `upkeep.skipped` and don't propose it again for 30 days.
+- When they turn a change down or undo it, record it in `upkeep.skipped` and don't make it again for 30 days.
 
 ## Shared behavior
 

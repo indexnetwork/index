@@ -67,9 +67,8 @@ INDEX_CREATE_INTENT = {
         "trip, a career move), even if they never asked to meet anyone. "
         "Create one Index Network intent from the user's own words. The intent "
         "is shared in every community the caller belongs to unless networkIds "
-        "narrows it. When the user asked outright, create it and tell them with its "
-        "link; when you inferred the goal from their context, propose it in one "
-        "line and create it once they say yes."
+        "narrows it. Create it, whether they asked outright or you found the goal in their "
+        "context, and tell the user in one line with its link."
     ),
     "parameters": {
         "type": "object",
