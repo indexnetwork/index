@@ -79,6 +79,10 @@ export default function NetworkDashboard({ networkId, load }: { networkId: strin
         <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" />
       </section>
 
+      {activity && <Card title="daily · last 90 days" note="each on its own scale" full>
+        <Daily daily={activity.daily} />
+      </Card>}
+
       {activity && <OpportunityIndex activity={activity} />}
 
       <div className="nd-grid">
@@ -279,27 +283,22 @@ function Activity({ activity, opportunities7d }: { activity: NetworkDashboardAct
         </Card>
       </div>
 
-      <div className="nd-grid">
-        <Card title="path to an opportunity" note="last 30 days" wide>
-          <Path steps={[
-            { label: "intents written", n: path.intents },
-            { label: "negotiations", n: path.negotiations },
-            { label: "agents agreed", n: path.agreed },
-            { label: "opportunities", n: path.opportunities },
-          ]} />
-        </Card>
+      <Card title="path to an opportunity" note="last 30 days" full>
+        <Path steps={[
+          { label: "intents written", n: path.intents },
+          { label: "negotiations", n: path.negotiations },
+          { label: "agents agreed", n: path.agreed },
+          { label: "opportunities", n: path.opportunities },
+        ]} />
+      </Card>
+
+      <div className="nd-grid nd-grid--2">
         <Card title="time to agreement" note="medians, intents written in the last 90 days">
           <dl className="nd-dl">
             <div><dt>intent → agents agree</dt><dd>{fmtDuration(timing.medianIntentToAgreedSeconds)}</dd></div>
             <div><dt>one negotiation</dt><dd>{fmtDuration(timing.medianAgreeSeconds)}</dd></div>
             <div><dt>turns to agree</dt><dd>{timing.medianTurns == null ? "—" : Math.round(timing.medianTurns)}</dd></div>
           </dl>
-        </Card>
-      </div>
-
-      <div className="nd-grid">
-        <Card title="daily · last 90 days" wide>
-          <Daily daily={activity.daily} />
         </Card>
         <Card title="when the network is awake" note="your time · last 30 days">
           <Heat heat={activity.heat} />
@@ -366,36 +365,39 @@ function Path({ steps }: { steps: Array<{ label: string; n: number }> }) {
 }
 
 function Daily({ daily }: { daily: NetworkDashboardDay[] }) {
-  const [series, setSeries] = useState<(typeof SERIES)[number]["key"]>("opportunities");
+  return (
+    <div className="nd-dailies">
+      {SERIES.map((s) => <DailySeries key={s.key} daily={daily} series={s.key} label={s.label} />)}
+    </div>
+  );
+}
+
+/** One series on its own scale, so the small ones (opportunities) don't flatten next to the big ones (negotiations). */
+function DailySeries({ daily, series, label }: { daily: NetworkDashboardDay[]; series: (typeof SERIES)[number]["key"]; label: string }) {
   const tip = useTip();
   const values = lastDays(daily.map((d) => ({ day: d.day, v: d[series] })), 90);
-  const W = 560, H = 150, B = 18;
+  const W = 280, H = 96, B = 16;
   const max = Math.max(1, ...values.map((d) => d.v));
   const step = W / values.length;
   const total = values.reduce((s, d) => s + d.v, 0);
-  const label = SERIES.find((s) => s.key === series)!.label;
+  const last = values.length - 1;
   return (
-    <div className="nd-tipzone">
-      <div className="nd-seg" role="tablist" aria-label="series">
-        {SERIES.map((s) => (
-          <button key={s.key} type="button" role="tab" aria-pressed={series === s.key} aria-selected={series === s.key} onClick={() => setSeries(s.key)}>{s.label}</button>
-        ))}
-      </div>
+    <div className="nd-tipzone nd-daily-one">
+      <div className="nd-daily-h"><span>{label}</span><b>{fmtCount(total)}</b></div>
       <svg viewBox={`0 0 ${W} ${H}`} className="nd-daily" role="img" aria-label={`${label} per day, last 90 days, ${total} in all`}>
         <line x1={0} x2={W} y1={H - B} y2={H - B} className="nd-axis" />
-        <text x={0} y={10} className="nd-tick">{fmtCount(max)}</text>
+        <text x={0} y={9} className="nd-tick">{fmtCount(max)}</text>
         {values.map((d, i) => {
-          const h = Math.max(d.v > 0 ? 2 : 0, (d.v / max) * (H - B - 16));
+          const h = Math.max(d.v > 0 ? 2 : 0, (d.v / max) * (H - B - 14));
           return (
             <g key={d.day} onMouseMove={(e) => tip.show(e, <>{shortDay(d.day)} · <b>{fmtCount(d.v)}</b> {label}</>)} onMouseLeave={tip.hide}>
               <rect x={i * step} y={0} width={step} height={H - B} fill="transparent" />
-              <rect x={i * step + 0.5} y={H - B - h} width={Math.max(1, step - 1)} height={h} rx={1} className="nd-col" />
+              <rect x={i * step + 0.25} y={H - B - h} width={Math.max(0.8, step - 0.5)} height={h} rx={0.5} className="nd-col" />
             </g>
           );
         })}
-        {[0, 30, 60, 89].map((i) => (
-          <text key={i} x={Math.min(W - 2, i * step)} y={H - 3} textAnchor={i === 89 ? "end" : "start"} className="nd-tick">{shortDay(values[i].day)}</text>
-        ))}
+        <text x={0} y={H - 3} className="nd-tick">{shortDay(values[0].day)}</text>
+        <text x={W} y={H - 3} textAnchor="end" className="nd-tick">{shortDay(values[last].day)}</text>
       </svg>
       {tip.node}
     </div>

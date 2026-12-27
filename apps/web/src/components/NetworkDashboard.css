@@ -178,11 +178,12 @@
 .nd-axis { stroke: var(--nd-line); stroke-width: 1; }
 .nd-tick { font-size: 10px; fill: var(--nd-ink-3); font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
 .nd-spark { display: block; width: 100%; height: 44px; margin-bottom: 4px; }
-.nd-daily { display: block; width: 100%; height: auto; margin-top: 10px; }
-.nd-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--nd-line); border-radius: 3px; }
-.nd-seg button { border: 0; background: transparent; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--nd-ink-2); border-radius: 2px; cursor: pointer; }
-.nd-seg button[aria-pressed="true"] { background: var(--nd-ink); color: #fff; }
-.nd-seg button:focus-visible { outline: 2px solid var(--nd-ink); outline-offset: 1px; }
+.nd-daily { display: block; width: 100%; height: auto; margin-top: 6px; }
+.nd-dailies { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 22px; }
+@media (max-width: 760px) { .nd-dailies { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.nd-daily-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--nd-ink-2); }
+.nd-daily-h b { font-weight: 500; color: var(--nd-ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .nd-dailies { grid-template-columns: minmax(0, 1fr); } }
 
 .nd-heat { display: grid; gap: 2px; }
 .nd-heat-row { display: grid; grid-template-columns: 26px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
