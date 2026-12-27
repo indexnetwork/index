@@ -31,25 +31,43 @@ export interface NetworkDashboardActivity {
   heat: number[];
   market: { feesTodayCents: number; feesDaily: Array<{ day: string; cents: number }>; feesWeekCents: number; feesPrevWeekCents: number };
   outcomes: { agreed: number; declined: number; closed: number };
+  /** Intents open at the end of each day, last 90 days. */
+  liveByDay: Array<{ day: string; live: number }>;
 }
 
+/** One theme, read as a market: people looking on one side, people the agents found on the other. */
 export interface NetworkDashboardTheme {
   label: string;
+  /** Demand: different people with a live intent here. */
   people: number;
   intents: number;
+  /** Supply: different people on the other side the agents reached agreement with. */
+  supply: number;
   last7: number;
   prev7: number;
-  offering: number;
-  looking: number;
-  matched: number;
+  freshShare: number;
+  volume7d: number;
+  negotiations30: number;
+  agreed30: number;
+  opportunities30: number;
+  opportunitiesAll: number;
+  fees30Cents: number;
+  waiting: number;
+  oldestWaitDays: number | null;
+  medianWaitDays: number | null;
+  medianClearSeconds: number | null;
+  weeklyIntents: number[];
+  weeklyOpportunities: number[];
   x: number;
   y: number;
 }
 
+export interface NetworkDashboardFlow { a: number; b: number; agreed: number; opportunities: number }
+
 export interface NetworkDashboardData {
   live: NetworkDashboardLive;
   activity: NetworkDashboardActivity | null;
-  themes: { at: string; items: NetworkDashboardTheme[] } | null;
+  themes: { at: string; items: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[] } | null;
 }
 
 export const fmtCount = (n: number) => n.toLocaleString('en-US');

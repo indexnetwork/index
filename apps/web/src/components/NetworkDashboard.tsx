@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { fmtAgo, fmtCount, fmtDuration, fmtMoney, localHeat, pct, type DashboardFeedKind, type NetworkDashboardActivity, type NetworkDashboardData, type NetworkDashboardDay, type NetworkDashboardTheme } from "@/lib/network-dashboard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
+import { Card, useTip } from "./NetworkDashboardKit";
+import { MarketBoard, MarketShare, Movers, OpportunityIndex, TradeFlows, UnmetDemand } from "./NetworkDashboardMarket";
 import "./NetworkDashboard.css";
 
 const REFRESH_MS = 15_000;
@@ -77,6 +79,8 @@ export default function NetworkDashboard({ networkId, load }: { networkId: strin
         <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" />
       </section>
 
+      {activity && <OpportunityIndex activity={activity} />}
+
       <div className="nd-grid">
         <Card title="what people are looking for" note={themes ? `themes from ${fmtCount(themes.items.reduce((s, t) => s + t.intents, 0))} live intents` : undefined} wide>
           {themes ? <ThemeMap themes={themes.items} /> : <Placeholder.Window rows={3} label="grouping intents into themes" />}
@@ -86,23 +90,19 @@ export default function NetworkDashboard({ networkId, load }: { networkId: strin
         </Card>
       </div>
 
-      {themes && themes.items.length > 0 && (
-        <div className="nd-grid nd-grid--3">
-          <Card title="rising" note="new intents, this week vs last">
-            <Rising themes={themes.items} />
-          </Card>
-          <Card title="offering vs looking" note="where the network is short">
-            <SupplyDemand themes={themes.items} />
-          </Card>
-          <Card title="match rate" note="intents whose agents agreed">
-            <MatchRate themes={themes.items} />
-          </Card>
+      {themes && themes.items.length > 0 && <>
+        <MarketBoard themes={themes.items} flows={themes.flows} />
+        <Movers themes={themes.items} />
+        <TradeFlows themes={themes.items} flows={themes.flows} />
+        <div className="nd-grid nd-grid--2">
+          <UnmetDemand themes={themes.items} />
+          <MarketShare themes={themes.items} />
         </div>
-      )}
+      </>}
 
       {activity && <Activity activity={activity} opportunities7d={live.opportunities7d} />}
 
-      <p className="nd-foot">counts only, never names. themes show when at least five people are behind them. numbers refresh every 15 seconds; themes every 15 minutes.</p>
+      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. live numbers refresh every 15 seconds, market numbers every minute, and themes are regrouped every 15 minutes.</p>
     </div>
   );
 }
@@ -126,30 +126,6 @@ function Stat({ n, label, note, pulse }: { n: number; label: string; note?: stri
       {note && <div className="nd-stat-note">{note}</div>}
     </div>
   );
-}
-
-function Card({ title, note, wide, children }: { title: string; note?: string; wide?: boolean; children: ReactNode }) {
-  return (
-    <section className={`nd-card${wide ? " nd-card--wide" : ""}`}>
-      <header className="nd-card-h">
-        <span className="nd-k">{title}</span>
-        {note && <span className="nd-card-note">{note}</span>}
-      </header>
-      {children}
-    </section>
-  );
-}
-
-/** A tooltip that follows the pointer inside its parent. */
-function useTip() {
-  const [tip, setTip] = useState<{ x: number; y: number; text: ReactNode } | null>(null);
-  const show = (e: React.MouseEvent, text: ReactNode) => {
-    const box = (e.currentTarget as Element).closest(".nd-tipzone")?.getBoundingClientRect();
-    if (!box) return;
-    setTip({ x: e.clientX - box.left, y: e.clientY - box.top, text });
-  };
-  const node = tip && <div className="nd-tip" style={{ left: tip.x, top: tip.y }}>{tip.text}</div>;
-  return { show, hide: () => setTip(null), node };
 }
 
 const FEED_TEXT: Record<DashboardFeedKind, [string, string]> = {
@@ -241,7 +217,7 @@ function ThemeMap({ themes }: { themes: NetworkDashboardTheme[] }) {
         {placed.map(({ t, size, w, h, x, y }) => {
           const dark = t.people >= darkCut;
           return (
-            <g key={t.label} className="nd-pill" onMouseMove={(e) => tip.show(e, <><b>{t.label}</b><br />{t.people} people · {t.intents} intents<br />{pct(t.matched, t.intents)}% matched · {t.last7} new this week</>)} onMouseLeave={tip.hide}>
+            <g key={t.label} className="nd-pill" onMouseMove={(e) => tip.show(e, <><b>{t.label}</b><br />{t.people} people · {t.intents} intents<br />{fmtCount(t.supply)} agreed with · {t.opportunities30} cleared in 30 days</>)} onMouseLeave={tip.hide}>
               <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={h / 2} className={dark ? "nd-pill-bg nd-pill-bg--dark" : "nd-pill-bg"} />
               <text x={x} y={y + size * 0.36} textAnchor="middle" fontSize={size} className={dark ? "nd-pill-t nd-pill-t--dark" : "nd-pill-t"}>{t.label}</text>
             </g>
@@ -257,61 +233,6 @@ function ThemeMap({ themes }: { themes: NetworkDashboardTheme[] }) {
       {tip.node}
       <p className="nd-card-note nd-map-note">themes close together are close in meaning. bigger and darker means more people.</p>
     </div>
-  );
-}
-
-function Rising({ themes }: { themes: NetworkDashboardTheme[] }) {
-  const rows = [...themes].sort((a, b) => (b.last7 - b.prev7) - (a.last7 - a.prev7) || b.last7 - a.last7).slice(0, 6);
-  const max = Math.max(1, ...rows.flatMap((t) => [t.last7, t.prev7]));
-  return (
-    <ul className="nd-bars">
-      {rows.map((t) => (
-        <li key={t.label} title={`${t.last7} new this week, ${t.prev7} the week before`}>
-          <span className="nd-bars-l">{t.label}</span>
-          <span className="nd-bars-track">
-            <span className="nd-bar nd-bar--ghost" style={{ width: `${(t.prev7 / max) * 100}%` }} />
-            <span className="nd-bar" style={{ width: `${(t.last7 / max) * 100}%` }} />
-          </span>
-          <span className="nd-bars-n">{t.last7 - t.prev7 > 0 ? "+" : ""}{t.last7 - t.prev7}</span>
-        </li>
-      ))}
-      <li className="nd-legend"><span className="nd-swatch" /> this week <span className="nd-swatch nd-swatch--ghost" /> week before</li>
-    </ul>
-  );
-}
-
-function SupplyDemand({ themes }: { themes: NetworkDashboardTheme[] }) {
-  // Shortest supply first: themes where many look and few offer.
-  const rows = [...themes].sort((a, b) => a.offering / Math.max(1, a.intents) - b.offering / Math.max(1, b.intents) || b.looking - a.looking).slice(0, 6);
-  return (
-    <ul className="nd-bars">
-      {rows.map((t) => (
-        <li key={t.label} title={`${t.offering} offering, ${t.looking} looking`}>
-          <span className="nd-bars-l">{t.label}</span>
-          <span className="nd-bars-track nd-split">
-            <span className="nd-bar" style={{ width: `${pct(t.offering, t.intents)}%` }} />
-            <span className="nd-bar nd-bar--ghost" style={{ width: `${100 - pct(t.offering, t.intents)}%` }} />
-          </span>
-          <span className="nd-bars-n">{t.offering}:{t.looking}</span>
-        </li>
-      ))}
-      <li className="nd-legend"><span className="nd-swatch" /> offering <span className="nd-swatch nd-swatch--ghost" /> looking</li>
-    </ul>
-  );
-}
-
-function MatchRate({ themes }: { themes: NetworkDashboardTheme[] }) {
-  const rows = [...themes].sort((a, b) => b.matched / b.intents - a.matched / a.intents).slice(0, 6);
-  return (
-    <ul className="nd-bars">
-      {rows.map((t) => (
-        <li key={t.label} title={`${t.matched} of ${t.intents} intents`}>
-          <span className="nd-bars-l">{t.label}</span>
-          <span className="nd-bars-track"><span className="nd-bar" style={{ width: `${pct(t.matched, t.intents)}%` }} /></span>
-          <span className="nd-bars-n">{pct(t.matched, t.intents)}%</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -368,7 +289,7 @@ function Activity({ activity, opportunities7d }: { activity: NetworkDashboardAct
             { label: "opportunities", n: path.opportunities },
           ]} />
         </Card>
-        <Card title="time to agreement" note="medians">
+        <Card title="time to agreement" note="medians, intents written in the last 90 days">
           <dl className="nd-dl">
             <div><dt>intent → agents agree</dt><dd>{fmtDuration(timing.medianIntentToAgreedSeconds)}</dd></div>
             <div><dt>one negotiation</dt><dd>{fmtDuration(timing.medianAgreeSeconds)}</dd></div>

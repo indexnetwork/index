@@ -8,20 +8,41 @@ const logger = log.service.from('NetworkDashboardService');
 /** How long each part of the dashboard is reused before the database is asked again. */
 const LIVE_TTL_MS = 15_000;
 const ACTIVITY_TTL_MS = 60_000;
-const THEMES_TTL_MS = 15 * 60_000;
+/** Grouping intents into themes waits on a model; it runs at most every 15 minutes. */
+const CLUSTERS_TTL_MS = 15 * 60_000;
+/** The themes' market numbers are fresh within a minute. */
+const THEMES_TTL_MS = 60_000;
 /** A theme needs at least this many different people behind it, so it never points at anyone. */
 const THEME_MIN_PEOPLE = 5;
 const MAX_THEMES = 12;
 
+/** One theme, read as a market: people looking on one side, people the agents found on the other. */
 export interface DashboardTheme {
   label: string;
+  /** Demand: different people with a live intent in the theme. */
   people: number;
   intents: number;
+  /** Supply: different people on the other side the agents reached agreement with. */
+  supply: number;
   last7: number;
   prev7: number;
-  offering: number;
-  looking: number;
-  matched: number;
+  /** Share of the theme's intents written in the last 14 days; high means a new listing. */
+  freshShare: number;
+  volume7d: number;
+  negotiations30: number;
+  agreed30: number;
+  opportunities30: number;
+  opportunitiesAll: number;
+  fees30Cents: number;
+  /** Intents whose agents never agreed with anyone yet, and how long the oldest has waited. */
+  waiting: number;
+  oldestWaitDays: number | null;
+  medianWaitDays: number | null;
+  /** Median time from writing an intent to its agents' first agreement. */
+  medianClearSeconds: number | null;
+  /** Last 8 weeks, oldest first. */
+  weeklyIntents: number[];
+  weeklyOpportunities: number[];
   /** Position on the theme map, -1..1: themes close in meaning sit close together. */
   x: number;
   y: number;
@@ -30,14 +51,28 @@ export interface DashboardTheme {
 export interface NetworkDashboard {
   live: DashboardLiveRow & { at: string };
   activity: (DashboardActivityRow & { at: string }) | null;
-  themes: { at: string; items: DashboardTheme[] } | null;
+  themes: {
+    at: string;
+    items: DashboardTheme[];
+    /** Negotiations between themes (indexes into items), last 90 days; a ≤ b. */
+    flows: Array<{ a: number; b: number; agreed: number; opportunities: number }>;
+  } | null;
+}
+
+/** A theme as clustered: refreshed every 15 minutes. Its numbers refresh every minute. */
+interface Cluster {
+  label: string;
+  x: number;
+  y: number;
+  members: Array<{ id: string; userId: string; createdAt: number; matched: boolean }>;
 }
 
 type Entry<T> = { at: number; value: Promise<T> };
 const caches = {
   live: new Map<string, Entry<DashboardLiveRow & { at: string }>>(),
   activity: new Map<string, Entry<DashboardActivityRow & { at: string }>>(),
-  themes: new Map<string, Entry<{ at: string; items: DashboardTheme[] }>>(),
+  clusters: new Map<string, Entry<Cluster[]>>(),
+  themes: new Map<string, Entry<NonNullable<NetworkDashboard['themes']>>>(),
 };
 
 function cached<T>(map: Map<string, Entry<T>>, key: string, ttl: number, load: () => Promise<T>): Promise<T> {
@@ -135,23 +170,20 @@ function project(points: number[][]): Array<{ x: number; y: number }> {
 
 let labeler: NetworkThemeLabeler | null = null;
 
-async function buildThemes(networkId: string): Promise<{ at: string; items: DashboardTheme[] }> {
-  const at = new Date().toISOString();
+async function buildClusters(networkId: string): Promise<Cluster[]> {
   const rows: DashboardThemeIntent[] = await networkDashboardDatabaseAdapter.themeIntents(networkId);
   const people = new Set(rows.map((r) => r.userId)).size;
-  if (rows.length < THEME_MIN_PEOPLE * 2 || people < THEME_MIN_PEOPLE * 2) return { at, items: [] };
+  if (rows.length < THEME_MIN_PEOPLE * 2 || people < THEME_MIN_PEOPLE * 2) return [];
 
   const vectors = rows.map((r) => normalize(r.vector));
   const k = Math.max(3, Math.min(MAX_THEMES, Math.round(Math.sqrt(rows.length / 3))));
   const { assign, centroids } = kmeans(vectors, k);
 
-  const now = Date.now();
-  const week = 7 * 86_400_000;
   const groups = centroids.map((centroid, j) => {
     const members = rows.map((r, i) => ({ r, i })).filter(({ i }) => assign[i] === j);
     return { centroid, members, people: new Set(members.map(({ r }) => r.userId)).size };
   }).filter((g) => g.people >= THEME_MIN_PEOPLE);
-  if (groups.length === 0) return { at, items: [] };
+  if (groups.length === 0) return [];
 
   // The labeler reads the asks nearest each centre, at most one per person.
   const samples = groups.map((g) => {
@@ -168,21 +200,92 @@ async function buildThemes(networkId: string): Promise<{ at: string; items: Dash
   if (!labels) throw new Error('Theme labeling failed');
 
   const positions = project(groups.map((g) => g.centroid));
-  const items = groups.map((g, j) => {
-    const list = g.members.map(({ r }) => r);
+  return groups.map((g, j) => ({
+    label: labels[j] ?? '',
+    ...positions[j],
+    members: g.members.map(({ r }) => ({ id: r.id, userId: r.userId, createdAt: r.createdAt.getTime(), matched: r.matched })),
+  })).filter((c) => c.label);
+}
+
+const DAY = 86_400_000;
+const median = (values: number[]): number | null => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+async function buildThemes(networkId: string, clusters: Cluster[]): Promise<NonNullable<NetworkDashboard['themes']>> {
+  const at = new Date().toISOString();
+  if (clusters.length === 0) return { at, items: [], flows: [] };
+  const market = await networkDashboardDatabaseAdapter.themeMarket(
+    networkId,
+    clusters.flatMap((c, th) => c.members.map((m) => ({ id: m.id, th }))),
+  );
+  const firsts = new Map(market.firsts.map((f) => [f.id, f.at ? new Date(f.at).getTime() : null]));
+  const now = Date.now();
+
+  const items = clusters.map((c, th) => {
+    const m = market.themes.find((t) => t.th === th);
+    const weeklyIntents = new Array<number>(8).fill(0);
+    for (const member of c.members) {
+      const wk = Math.floor((now - member.createdAt) / (7 * DAY));
+      if (wk >= 0 && wk < 8) weeklyIntents[7 - wk]++;
+    }
+    const weeklyOpportunities = new Array<number>(8).fill(0);
+    for (const w of market.weekly) if (w.th === th && w.wk >= 0 && w.wk < 8) weeklyOpportunities[7 - w.wk] += w.n;
+    const waitingAges = c.members.filter((x) => firsts.get(x.id) == null).map((x) => (now - x.createdAt) / DAY);
+    // Intents written in the last 90 days, like the network-wide median: older ones predate today's agents.
+    const clearTimes = c.members
+      .filter((x) => now - x.createdAt < 90 * DAY)
+      .map((x) => { const first = firsts.get(x.id); return first != null && first >= x.createdAt ? (first - x.createdAt) / 1000 : null; })
+      .filter((v): v is number => v != null);
     return {
-      label: labels[j] ?? '',
-      people: g.people,
-      intents: list.length,
-      last7: list.filter((r) => now - r.createdAt.getTime() < week).length,
-      prev7: list.filter((r) => { const age = now - r.createdAt.getTime(); return age >= week && age < 2 * week; }).length,
-      offering: list.filter((r) => r.offering).length,
-      looking: list.filter((r) => !r.offering).length,
-      matched: list.filter((r) => r.matched).length,
-      ...positions[j],
+      th,
+      theme: {
+        label: c.label,
+        people: new Set(c.members.map((x) => x.userId)).size,
+        intents: c.members.length,
+        supply: m?.supply ?? 0,
+        last7: weeklyIntents[7],
+        prev7: weeklyIntents[6],
+        freshShare: c.members.filter((x) => now - x.createdAt < 14 * DAY).length / c.members.length,
+        volume7d: m?.volume7d ?? 0,
+        negotiations30: m?.negotiations30 ?? 0,
+        agreed30: m?.agreed30 ?? 0,
+        opportunities30: m?.opportunities30 ?? 0,
+        opportunitiesAll: m?.opportunitiesAll ?? 0,
+        fees30Cents: m?.fees30Cents ?? 0,
+        waiting: waitingAges.length,
+        oldestWaitDays: waitingAges.length ? Math.round(Math.max(...waitingAges)) : null,
+        medianWaitDays: waitingAges.length ? Math.round(median(waitingAges)!) : null,
+        medianClearSeconds: median(clearTimes),
+        weeklyIntents,
+        weeklyOpportunities,
+        x: c.x,
+        y: c.y,
+      } satisfies DashboardTheme,
     };
-  }).filter((t) => t.label);
-  return { at, items: items.sort((a, b) => b.people - a.people) };
+  }).sort((a, b) => b.theme.people - a.theme.people);
+
+  const index = new Map(items.map((item, i) => [item.th, i]));
+  const flows = new Map<string, { a: number; b: number; agreed: number; opportunities: number }>();
+  for (const f of market.flows) {
+    const ia = index.get(f.a), ib = index.get(f.b);
+    if (ia == null || ib == null) continue;
+    const [a, b] = ia <= ib ? [ia, ib] : [ib, ia];
+    const key = `${a}:${b}`;
+    const entry = flows.get(key) ?? { a, b, agreed: 0, opportunities: 0 };
+    // Each negotiation shows up once from each side; count it once.
+    entry.agreed += a === b ? f.agreed : f.agreed / 2;
+    entry.opportunities += a === b ? f.opportunities : f.opportunities / 2;
+    flows.set(key, entry);
+  }
+  return {
+    at,
+    items: items.map((item) => item.theme),
+    flows: [...flows.values()].map((f) => ({ ...f, agreed: Math.round(f.agreed), opportunities: Math.round(f.opportunities) })).filter((f) => f.agreed > 0),
+  };
 }
 
 // ─── Service ─────────────────────────────────────────────────────────────────
@@ -212,7 +315,8 @@ export class NetworkDashboardService {
       ...(await networkDashboardDatabaseAdapter.activity(networkId)),
       at: new Date().toISOString(),
     }));
-    const themes = cached(caches.themes, networkId, THEMES_TTL_MS, () => buildThemes(networkId));
+    const clusters = cached(caches.clusters, networkId, CLUSTERS_TTL_MS, () => buildClusters(networkId));
+    const themes = cached(caches.themes, networkId, THEMES_TTL_MS, async () => buildThemes(networkId, await clusters));
 
     const soft = <T>(p: Promise<T>, what: string, waitMs: number): Promise<T | null> =>
       Promise.race([

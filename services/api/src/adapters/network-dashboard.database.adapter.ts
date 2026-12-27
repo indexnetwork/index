@@ -60,15 +60,31 @@ export interface DashboardActivityRow {
     feesPrevWeekCents: number;
   };
   outcomes: { agreed: number; declined: number; closed: number };
+  /** Intents open at the end of each of the last 90 days, for the opportunity index. */
+  liveByDay: Array<{ day: string; live: number }>;
 }
 
 export interface DashboardThemeIntent {
+  id: string;
   userId: string;
   text: string;
   createdAt: Date;
   offering: boolean;
   matched: boolean;
   vector: number[];
+}
+
+export interface DashboardThemeMarketRow {
+  themes: Array<{
+    th: number; supply: number; volume7d: number; negotiations30: number; agreed30: number;
+    opportunities30: number; opportunitiesAll: number; fees30Cents: number;
+  }>;
+  /** Opportunities per theme per week; week 0 is the last 7 days. */
+  weekly: Array<{ th: number; wk: number; n: number }>;
+  /** When each intent's agents first agreed with someone, if ever. */
+  firsts: Array<{ id: string; at: string | null }>;
+  /** Negotiations between two themes' intents, last 90 days, both directions. */
+  flows: Array<{ a: number; b: number; agreed: number; opportunities: number }>;
 }
 
 export class NetworkDashboardDatabaseAdapter {
@@ -143,7 +159,7 @@ export class NetworkDashboardDatabaseAdapter {
   }
 
   async activity(networkId: string): Promise<DashboardActivityRow> {
-    const [daily, timing, heat, fees, outcomes] = await Promise.all([
+    const [daily, timing, heat, fees, outcomes, liveByDay] = await Promise.all([
       db.execute(sql`
         with net as (${netOpps(networkId)}),
         ev as (
@@ -180,8 +196,10 @@ export class NetworkDashboardDatabaseAdapter {
             join lateral (
               select min(g.settled_at) as first_at from negotiations g
               where g.outcome = 'agreed' and (g.initiator_intent_id = i.id or g.responder_intent_id = i.id)
+                and g.opportunity_id in (select id from net)
             ) f on f.first_at is not null and f.first_at >= i.created_at
-            where n.network_id = ${networkId} and i.created_at > now() - interval '90 days') as intent_secs
+            -- Live intents only, the same population the market board's "first match" reads.
+            where ${liveIntent(networkId)} and i.created_at > now() - interval '90 days') as intent_secs
       `),
       db.execute(sql`
         with net as (${netOpps(networkId)}),
@@ -208,6 +226,18 @@ export class NetworkDashboardDatabaseAdapter {
         select g.outcome, count(*) as n from negotiations g join net on net.id = g.opportunity_id
         where g.settled_at > now() - interval '30 days' and g.outcome is not null
         group by 1
+      `),
+      db.execute(sql`
+        with days as (
+          select generate_series(date_trunc('day', now() at time zone 'UTC') - interval '89 days', date_trunc('day', now() at time zone 'UTC'), interval '1 day') as d
+        ),
+        nets as (
+          select i.created_at, i.archived_at from intent_networks n join intents i on i.id = n.intent_id
+          where n.network_id = ${networkId} and i.is_private = false
+        )
+        select to_char(d, 'YYYY-MM-DD') as day,
+          (select count(*) from nets where created_at < d + interval '1 day' and (archived_at is null or archived_at >= d + interval '1 day')) as live
+        from days order by d
       `),
     ]);
 
@@ -258,13 +288,85 @@ export class NetworkDashboardDatabaseAdapter {
         feesPrevWeekCents: sumFees(dayAgo(14), dayAgo(7)),
       },
       outcomes: { agreed: outcomeCount('agreed'), declined: outcomeCount('declined'), closed: outcomeCount('closed') },
+      liveByDay: rowsOf(liveByDay).map((r) => ({ day: String(r.day), live: num(r.live) })),
+    };
+  }
+
+  /**
+   * The market behind each theme: who the agents found on the other side,
+   * how much negotiating, what cleared, what it cost, and which themes trade
+   * with which. Only negotiations inside this network count.
+   * @param members - Each theme's intents: `th` is the theme's index.
+   */
+  async themeMarket(networkId: string, members: Array<{ id: string; th: number }>): Promise<DashboardThemeMarketRow> {
+    if (members.length === 0) return { themes: [], weekly: [], firsts: [], flows: [] };
+    const [row] = rowsOf(await db.execute(sql`
+      with t as (select * from jsonb_to_recordset(${JSON.stringify(members)}::jsonb) as t(id text, th int)),
+      net as (${netOpps(networkId)}),
+      g as materialized (
+        select t.th, t.id as intent_id, g.id, g.created_at, g.outcome, g.settled_at,
+          g.responder_user_id as other, g.responder_intent_id as other_intent, net.status
+        from t join negotiations g on g.initiator_intent_id = t.id join net on net.id = g.opportunity_id
+        union all
+        select t.th, t.id, g.id, g.created_at, g.outcome, g.settled_at,
+          g.initiator_user_id, g.initiator_intent_id, net.status
+        from t join negotiations g on g.responder_intent_id = t.id join net on net.id = g.opportunity_id
+      ),
+      fees as (
+        select t.th, sum(s.amount_cents) as cents from agent_spend s
+        join t on t.id = s.intent_id join net on net.id = s.opportunity_id
+        where s.created_at > now() - interval '30 days' group by 1
+      )
+      select
+        (select coalesce(json_agg(x), '[]') from (
+          select g.th,
+            -- Supply: people the agents reached agreement with. Nearly everyone gets negotiated with.
+            count(distinct g.other) filter (where g.outcome = 'agreed') as supply,
+            count(*) filter (where g.created_at > now() - interval '7 days') as volume7d,
+            count(*) filter (where g.created_at > now() - interval '30 days') as negotiations30,
+            count(*) filter (where g.outcome = 'agreed' and g.settled_at > now() - interval '30 days') as agreed30,
+            count(distinct g.id) filter (where g.status = 'accepted' and g.settled_at > now() - interval '30 days') as opportunities30,
+            count(distinct g.id) filter (where g.status = 'accepted') as opportunities_all,
+            coalesce(max(f.cents), 0) as fees30
+          from g left join fees f on f.th = g.th group by g.th
+        ) x) as themes,
+        (select coalesce(json_agg(x), '[]') from (
+          select th, floor(extract(epoch from now() - settled_at) / 604800)::int as wk, count(distinct id) as n
+          from g where status = 'accepted' and settled_at > now() - interval '56 days' group by 1, 2
+        ) x) as weekly,
+        (select coalesce(json_agg(x), '[]') from (
+          select t.id, min(g.settled_at) filter (where g.outcome = 'agreed') as at
+          from t left join g on g.intent_id = t.id group by t.id
+        ) x) as firsts,
+        (select coalesce(json_agg(x), '[]') from (
+          select g.th as a, t2.th as b,
+            count(distinct g.id) filter (where g.outcome = 'agreed') as agreed,
+            count(distinct g.id) filter (where g.status = 'accepted') as opportunities
+          from g join t t2 on t2.id = g.other_intent
+          where g.created_at > now() - interval '90 days'
+          group by 1, 2
+        ) x) as flows
+    `));
+    const parse = <T>(value: unknown): T[] => (typeof value === 'string' ? JSON.parse(value) : (value as T[] | null)) ?? [];
+    type R = Record<string, unknown>;
+    return {
+      themes: parse<R>(row?.themes).map((r) => ({
+        th: num(r.th), supply: num(r.supply), volume7d: num(r.volume7d), negotiations30: num(r.negotiations30),
+        agreed30: num(r.agreed30), opportunities30: num(r.opportunities30), opportunitiesAll: num(r.opportunities_all),
+        fees30Cents: num(r.fees30),
+      })),
+      weekly: parse<R>(row?.weekly).map((r) => ({ th: num(r.th), wk: num(r.wk), n: num(r.n) })),
+      firsts: parse<R>(row?.firsts).map((r) => ({ id: String(r.id), at: r.at == null ? null : iso(r.at) })),
+      flows: parse<R>(row?.flows).map((r) => ({ a: num(r.a), b: num(r.b), agreed: num(r.agreed), opportunities: num(r.opportunities) })),
     };
   }
 
   /** Live intents with a shortened embedding, for clustering into themes. */
   async themeIntents(networkId: string, limit = 2000): Promise<DashboardThemeIntent[]> {
     const rows = rowsOf(await db.execute(sql`
-      select i.user_id, coalesce(nullif(i.summary, ''), i.payload) as text, i.created_at,
+      select i.id, i.user_id, coalesce(nullif(i.summary, ''), i.payload) as text,
+        -- created_at has no time zone; read it as epoch so the server's local zone can't shift it.
+        extract(epoch from i.created_at) * 1000 as created_ms,
         i.speech_act_type = 'COMMISSIVE' as offering,
         exists (
           select 1 from negotiations g
@@ -277,9 +379,10 @@ export class NetworkDashboardDatabaseAdapter {
       limit ${limit}
     `));
     return rows.map((r) => ({
+      id: String(r.id),
       userId: String(r.user_id),
       text: String(r.text ?? ''),
-      createdAt: new Date(r.created_at as string),
+      createdAt: new Date(Number(r.created_ms)),
       offering: r.offering === true,
       matched: r.matched === true,
       vector: JSON.parse(String(r.vec)) as number[],
