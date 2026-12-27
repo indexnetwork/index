@@ -38,7 +38,7 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
         const next = await loadRef.current();
         if (cancelled) return;
         // A part that timed out on the server keeps what was shown before.
-        setData((prev) => ({ sharing: next.sharing, live: next.live, activity: next.activity ?? prev?.activity ?? null, themes: next.themes ?? prev?.themes ?? null }));
+        setData((prev) => ({ sharing: next.sharing ?? { public: false, canChange: false }, live: next.live, activity: next.activity ?? prev?.activity ?? null, themes: next.themes ?? prev?.themes ?? null }));
         setFailed(false);
       } catch {
         if (!cancelled) setFailed(true);
@@ -77,11 +77,11 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
           sub={live.opportunitiesPrev7d === 0 && live.opportunities7d === 0 ? "none this week or last"
             : `${change > 0 ? "↑" : change < 0 ? "↓" : "→"} ${fmtCount(Math.abs(change))} vs the week before`}
           tone={change > 0 ? "up" : change < 0 ? "down" : undefined} />
-        <Stat n={live.members} label="members" sub={`+${fmtCount(live.membersJoined7d)} joined this week`} />
-        <Stat n={live.liveIntents} label="live intents" sub={`+${fmtCount(live.intentsWritten7d)} written this week`} />
-        <Stat n={live.negotiatingNow} label="negotiating now" pulse={live.negotiatingNow > 0} sub={`+${fmtCount(live.negotiationsStarted24h)} started in 24 hours`} />
-        <Stat n={live.agentsActiveHour} label="agents active" note="last hour" sub={`${fmtCount(live.agentsActiveDay)} in 24 hours`} />
-        <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" sub={`${fmtCount(live.outsideAgentsDay)} in 24 hours`} />
+        <Stat n={live.members} label="members" sub={since(live.membersJoined7d, "joined this week")} />
+        <Stat n={live.liveIntents} label="live intents" sub={since(live.intentsWritten7d, "written this week")} />
+        <Stat n={live.negotiatingNow} label="negotiating now" pulse={live.negotiatingNow > 0} sub={since(live.negotiationsStarted24h, "started in 24 hours")} />
+        <Stat n={live.agentsActiveHour} label="agents active" note="last hour" sub={since(live.agentsActiveDay, "in 24 hours", "")} />
+        <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" sub={since(live.outsideAgentsDay, "in 24 hours", "")} />
       </section>
 
       {activity && <Card title="daily · last 90 days" note="each on its own scale" full>
@@ -168,6 +168,9 @@ function LiveBadge({ at, now, stale }: { at: string; now: number; stale: boolean
     </div>
   );
 }
+
+/** A pillar's second line; nothing while an older API leaves the count out. */
+const since = (n: number | undefined, what: string, sign = "+") => (typeof n === "number" ? `${sign}${fmtCount(n)} ${what}` : undefined);
 
 function Stat({ n, label, note, sub, tone, pulse }: { n: number; label: string; note?: string; sub?: string; tone?: "up" | "down"; pulse?: boolean }) {
   return (
