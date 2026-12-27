@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 
-import { fmtCount, fmtDuration, fmtMoney, pct, type NetworkDashboardActivity, type NetworkDashboardFlow, type NetworkDashboardTheme } from "@/lib/network-dashboard";
+import { bucketLabel, fmtCount, fmtDuration, fmtMoney, pct, type DashboardBucket, type NetworkDashboardActivity, type NetworkDashboardFlow, type NetworkDashboardTheme } from "@/lib/network-dashboard";
 import { Card, Trend, useTip } from "./NetworkDashboardKit";
 
 /**
@@ -10,60 +10,51 @@ import { Card, Trend, useTip } from "./NetworkDashboardKit";
  * yes) are what clears.
  */
 
-const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const clearRate = (t: NetworkDashboardTheme) => (t.negotiations30 > 0 ? t.opportunities30 / t.negotiations30 : 0);
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }).toLowerCase();
+const clearRate = (t: NetworkDashboardTheme) => (t.negotiations > 0 ? t.opportunities / t.negotiations : 0);
 const fmtRate = (r: number) => (r === 0 ? "0%" : r < 0.001 ? "<0.1%" : `${(r * 100).toFixed(r < 0.1 ? 1 : 0)}%`);
-const momentum = (t: NetworkDashboardTheme) => t.last7 - t.prev7;
+/** The period's last slice against the one before it. */
+const momentum = (t: NetworkDashboardTheme) => (t.sliceIntents.at(-1) ?? 0) - (t.sliceIntents.at(-2) ?? 0);
 
 // ─── opportunity index ──────────────────────────────────────────────────────
 
 /**
- * Opportunities over the trailing 30 days per 100 open intents, day by day:
+ * Opportunities over the 30 days before each point per 100 open intents:
  * how readily the network turns what people ask for into opportunities.
  */
-export function OpportunityIndex({ activity }: { activity: NetworkDashboardActivity }) {
+export function OpportunityIndex({ activity, bucket }: { activity: NetworkDashboardActivity; bucket: DashboardBucket }) {
   const tip = useTip();
-  const series = useMemo(() => {
-    const opps = new Map(activity.daily.map((d) => [d.day, d.opportunities]));
-    const days = activity.liveByDay;
-    const out: Array<{ day: string; v: number }> = [];
-    for (let i = 29; i < days.length; i++) {
-      let sum = 0;
-      for (let j = i - 29; j <= i; j++) sum += opps.get(days[j].day) ?? 0;
-      out.push({ day: days[i].day, v: days[i].live > 0 ? (sum / days[i].live) * 100 : 0 });
-    }
-    return out;
-  }, [activity]);
+  const series = activity.index;
   if (series.length < 2) return null;
-  const now = series[series.length - 1].v;
-  const then = series[0].v;
+  const now = series[series.length - 1].value;
+  const then = series[0].value;
   const W = 560, H = 120, B = 16;
-  const max = Math.max(0.5, ...series.map((d) => d.v)) * 1.1;
+  const max = Math.max(0.5, ...series.map((d) => d.value)) * 1.1;
   const step = W / (series.length - 1);
   const y = (v: number) => H - B - (v / max) * (H - B - 8);
-  const line = series.map((d, i) => `${(i * step).toFixed(1)},${y(d.v).toFixed(1)}`).join(" ");
+  const line = series.map((d, i) => `${(i * step).toFixed(1)},${y(d.value).toFixed(1)}`).join(" ");
   return (
     <section className="nd-card nd-card--full nd-index">
       <div className="nd-index-head">
         <div>
           <div className="nd-k">opportunity index</div>
-          <div className="nd-card-note">opportunities in the last 30 days per 100 open intents</div>
+          <div className="nd-card-note">opportunities in the 30 days before each point, per 100 open intents</div>
           <div className="nd-index-n">{now.toFixed(1)}</div>
-          <div className="nd-hero-sub">{now >= then ? "↑" : "↓"} {Math.abs(now - then).toFixed(1)} since {shortDay(series[0].day)}</div>
+          <div className="nd-hero-sub">{now >= then ? "↑" : "↓"} {Math.abs(now - then).toFixed(1)} since {bucketLabel(series[0].at, bucket, true)}</div>
         </div>
         <div className="nd-tipzone nd-index-chart">
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="nd-index-svg" role="img" aria-label={`opportunity index over 60 days, now ${now.toFixed(1)}`}>
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="nd-index-svg" role="img" aria-label={`opportunity index over the period, now ${now.toFixed(1)}`}>
             <line x1={0} x2={W} y1={H - B} y2={H - B} className="nd-axis" />
             <polyline points={`0,${H - B} ${line} ${W},${H - B}`} className="nd-index-area" />
             <polyline points={line} fill="none" className="nd-index-line" />
             {series.map((d, i) => (
-              <rect key={d.day} x={i * step - step / 2} y={0} width={step} height={H} fill="transparent"
-                onMouseMove={(e) => tip.show(e, <>{shortDay(d.day)} · <b>{d.v.toFixed(2)}</b></>)} onMouseLeave={tip.hide} />
+              <rect key={d.at} x={i * step - step / 2} y={0} width={step} height={H} fill="transparent"
+                onMouseMove={(e) => tip.show(e, <>{bucketLabel(d.at, bucket, true)} · <b>{d.value.toFixed(2)}</b></>)} onMouseLeave={tip.hide} />
             ))}
             <circle cx={W} cy={y(now)} r={3.5} className="nd-index-dot" />
           </svg>
           {tip.node}
-          <div className="nd-index-ticks"><span>{shortDay(series[0].day)}</span><span>today</span></div>
+          <div className="nd-index-ticks"><span>{bucketLabel(series[0].at, bucket, true)}</span><span>{bucketLabel(series[series.length - 1].at, bucket, true)}</span></div>
         </div>
       </div>
     </section>
@@ -72,30 +63,30 @@ export function OpportunityIndex({ activity }: { activity: NetworkDashboardActiv
 
 // ─── market board ───────────────────────────────────────────────────────────
 
-type SortKey = "people" | "supply" | "volume7d" | "opportunities30" | "rate" | "fee" | "clear" | "momentum";
+type SortKey = "people" | "supply" | "negotiations" | "opportunities" | "rate" | "fee" | "clear" | "momentum";
 
 const COLUMNS: Array<{ key: SortKey; label: string; title: string }> = [
-  { key: "people", label: "demand", title: "different people looking here" },
-  { key: "supply", label: "supply", title: "different people the agents reached agreement with" },
-  { key: "volume7d", label: "volume 7d", title: "negotiations started in the last 7 days" },
-  { key: "opportunities30", label: "cleared 30d", title: "opportunities in the last 30 days: both people said yes" },
-  { key: "rate", label: "clear rate", title: "opportunities per negotiation, last 30 days" },
-  { key: "fee", label: "fee / opp", title: "discovery fees per opportunity, last 30 days" },
-  { key: "clear", label: "first match", title: "median time from writing an intent to its agents' first agreement" },
-  { key: "momentum", label: "8 weeks", title: "new intents per week; arrow is this week vs last" },
+  { key: "people", label: "demand", title: "different people looking here, right now" },
+  { key: "supply", label: "supply", title: "different people the agents reached agreement with in the period" },
+  { key: "negotiations", label: "volume", title: "negotiations started in the period" },
+  { key: "opportunities", label: "cleared", title: "opportunities in the period: both people said yes" },
+  { key: "rate", label: "clear rate", title: "opportunities per negotiation in the period" },
+  { key: "fee", label: "fee / opp", title: "discovery fees per opportunity in the period" },
+  { key: "clear", label: "first match", title: "median time from writing an intent (in the period) to its agents' first agreement" },
+  { key: "momentum", label: "trend", title: "new intents across the period in eight slices; arrow is the last slice vs the one before" },
 ];
 
 function sortValue(t: NetworkDashboardTheme, key: SortKey): number {
   switch (key) {
     case "rate": return clearRate(t);
-    case "fee": return t.opportunities30 > 0 ? t.fees30Cents / t.opportunities30 : Infinity;
+    case "fee": return t.opportunities > 0 ? t.feesCents / t.opportunities : Infinity;
     case "clear": return t.medianClearSeconds ?? Infinity;
     case "momentum": return momentum(t);
     default: return t[key];
   }
 }
 
-export function MarketBoard({ themes, flows }: { themes: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[] }) {
+export function MarketBoard({ themes, flows, phrase, slices }: { themes: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[]; phrase: string; slices: string[] }) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "people", desc: true });
   const [open, setOpen] = useState<string | null>(null);
   const rows = useMemo(() => {
@@ -107,7 +98,7 @@ export function MarketBoard({ themes, flows }: { themes: NetworkDashboardTheme[]
   }, [themes, sort]);
   const maxSide = Math.max(1, ...themes.flatMap((t) => [t.people, t.supply]));
   return (
-    <Card title="market board" note="each theme is a market: people looking on one side, people the agents reached agreement with on the other. click a row for its order book." full>
+    <Card title={`market board · ${phrase}`} note="each theme is a market: people looking on one side, people the agents reached agreement with on the other. click a row for its order book." full>
       <div className="nd-board-wrap">
         <table className="nd-board">
           <thead>
@@ -132,16 +123,16 @@ export function MarketBoard({ themes, flows }: { themes: NetworkDashboardTheme[]
                     <td className="nd-board-theme"><span className="nd-board-caret" aria-hidden>{expanded ? "▾" : "▸"}</span>{t.label}{t.freshShare >= 0.35 && <span className="nd-tag">new</span>}</td>
                     <td>{fmtCount(t.people)}</td>
                     <td>{fmtCount(t.supply)}</td>
-                    <td>{fmtCount(t.volume7d)}</td>
-                    <td>{fmtCount(t.opportunities30)}</td>
+                    <td>{fmtCount(t.negotiations)}</td>
+                    <td>{fmtCount(t.opportunities)}</td>
                     <td>{fmtRate(clearRate(t))}</td>
-                    <td>{t.opportunities30 > 0 ? fmtMoney(t.fees30Cents / t.opportunities30) : "—"}</td>
+                    <td>{t.opportunities > 0 ? fmtMoney(t.feesCents / t.opportunities) : "—"}</td>
                     <td>{fmtDuration(t.medianClearSeconds)}</td>
-                    <td className="nd-board-trend"><Trend values={t.weeklyIntents} /><span className={m > 0 ? "nd-up" : m < 0 ? "nd-down" : "nd-flat"}>{m > 0 ? "▲" : m < 0 ? "▼" : "–"}</span></td>
+                    <td className="nd-board-trend"><Trend values={t.sliceIntents} /><span className={m > 0 ? "nd-up" : m < 0 ? "nd-down" : "nd-flat"}>{m > 0 ? "▲" : m < 0 ? "▼" : "–"}</span></td>
                   </tr>
                   {expanded && (
                     <tr className="nd-board-detail">
-                      <td colSpan={COLUMNS.length + 1}><OrderBook theme={t} index={i} themes={themes} flows={flows} maxSide={maxSide} /></td>
+                      <td colSpan={COLUMNS.length + 1}><OrderBook theme={t} index={i} themes={themes} flows={flows} maxSide={maxSide} phrase={phrase} slices={slices} /></td>
                     </tr>
                   )}
                 </Fragment>
@@ -154,7 +145,7 @@ export function MarketBoard({ themes, flows }: { themes: NetworkDashboardTheme[]
   );
 }
 
-function OrderBook({ theme: t, index, themes, flows, maxSide }: { theme: NetworkDashboardTheme; index: number; themes: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[]; maxSide: number }) {
+function OrderBook({ theme: t, index, themes, flows, maxSide, phrase, slices }: { theme: NetworkDashboardTheme; index: number; themes: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[]; maxSide: number; phrase: string; slices: string[] }) {
   const partners = flows
     .filter((f) => f.a === index || f.b === index)
     .map((f) => ({ other: f.a === index ? f.b : f.a, agreed: f.agreed, opportunities: f.opportunities }))
@@ -186,7 +177,7 @@ function OrderBook({ theme: t, index, themes, flows, maxSide }: { theme: Network
           <div><dt>still waiting for a first agreement</dt><dd>{fmtCount(t.waiting)}</dd></div>
           <div><dt>longest wait</dt><dd>{t.oldestWaitDays == null ? "—" : `${t.oldestWaitDays} d`}</dd></div>
           <div><dt>opportunities, all time</dt><dd>{fmtCount(t.opportunitiesAll)}</dd></div>
-          <div><dt>discovery fees, 30 days</dt><dd>{fmtMoney(t.fees30Cents)}</dd></div>
+          <div><dt>discovery fees · {phrase}</dt><dd>{fmtMoney(t.feesCents)}</dd></div>
         </dl>
       </div>
       <div>
@@ -198,26 +189,26 @@ function OrderBook({ theme: t, index, themes, flows, maxSide }: { theme: Network
             ))}
           </ul>
         )}
-        <p className="nd-card-note">agreements in the last 90 days.</p>
-        <div className="nd-k nd-book-k">opportunities by week</div>
-        <WeekBars values={t.weeklyOpportunities} />
+        <p className="nd-card-note">agreements · {phrase}.</p>
+        <div className="nd-k nd-book-k">opportunities across the period</div>
+        <SliceBars values={t.sliceOpportunities} slices={slices} />
       </div>
     </div>
   );
 }
 
-function WeekBars({ values }: { values: number[] }) {
+function SliceBars({ values, slices }: { values: number[]; slices: string[] }) {
   const max = Math.max(1, ...values);
   return (
-    <div className="nd-weekbars" role="img" aria-label={`opportunities per week, oldest first: ${values.join(", ")}`}>
-      {values.map((v, i) => <span key={i} title={`${v} · ${values.length - 1 - i === 0 ? "this week" : `${values.length - 1 - i} weeks ago`}`} style={{ height: `${Math.max(v > 0 ? 8 : 2, (v / max) * 100)}%` }} />)}
+    <div className="nd-weekbars" role="img" aria-label={`opportunities in eight slices of the period, oldest first: ${values.join(", ")}`}>
+      {values.map((v, i) => <span key={i} title={`${v}${slices[i] ? ` · from ${shortDay(slices[i])}` : ""}`} style={{ height: `${Math.max(v > 0 ? 8 : 2, (v / max) * 100)}%` }} />)}
     </div>
   );
 }
 
 // ─── trade flows ────────────────────────────────────────────────────────────
 
-export function TradeFlows({ themes, flows }: { themes: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[] }) {
+export function TradeFlows({ themes, flows, phrase }: { themes: NetworkDashboardTheme[]; flows: NetworkDashboardFlow[]; phrase: string }) {
   const tip = useTip();
   const cell = new Map(flows.map((f) => [`${f.a}:${f.b}`, f]));
   const get = (a: number, b: number) => cell.get(a <= b ? `${a}:${b}` : `${b}:${a}`);
@@ -225,7 +216,7 @@ export function TradeFlows({ themes, flows }: { themes: NetworkDashboardTheme[];
   const top = [...flows].filter((f) => f.a !== f.b).sort((x, y) => y.agreed - x.agreed).slice(0, 6);
   return (
     <div className="nd-grid">
-      <Card title="trade flows" note="agreements between themes, last 90 days. darker means more." wide>
+      <Card title="trade flows" note={`agreements between themes · ${phrase}. darker means more.`} wide>
         <div className="nd-tipzone nd-flows-wrap">
           <table className="nd-flows" aria-label="agreements between themes">
             <thead>
@@ -254,7 +245,7 @@ export function TradeFlows({ themes, flows }: { themes: NetworkDashboardTheme[];
         </div>
       </Card>
       <Card title="biggest crossings" note="themes that find each other most">
-        {top.length === 0 ? <p className="nd-empty">no agreements across themes yet.</p> : (
+        {top.length === 0 ? <p className="nd-empty">no agreements across themes in this period.</p> : (
           <ul className="nd-cross">
             {top.map((f) => (
               <li key={`${f.a}:${f.b}`}>
@@ -295,26 +286,26 @@ export function UnmetDemand({ themes }: { themes: NetworkDashboardTheme[] }) {
 /** Validated categorical slots (light surface); everything past five folds into "other". */
 const SHARE_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
 
-export function MarketShare({ themes }: { themes: NetworkDashboardTheme[] }) {
+export function MarketShare({ themes, phrase, slices }: { themes: NetworkDashboardTheme[]; phrase: string; slices: string[] }) {
   const tip = useTip();
   const top = [...themes].sort((a, b) => b.intents - a.intents).slice(0, 5);
   const rest = themes.filter((t) => !top.includes(t));
   const series = [
-    ...top.map((t, i) => ({ label: t.label, color: SHARE_COLORS[i], weekly: t.weeklyIntents })),
-    ...(rest.length ? [{ label: "other themes", color: "#d9d9d5", weekly: Array.from({ length: 8 }, (_, w) => rest.reduce((s, t) => s + t.weeklyIntents[w], 0)) }] : []),
+    ...top.map((t, i) => ({ label: t.label, color: SHARE_COLORS[i], values: t.sliceIntents })),
+    ...(rest.length ? [{ label: "other themes", color: "#d9d9d5", values: Array.from({ length: 8 }, (_, w) => rest.reduce((s, t) => s + t.sliceIntents[w], 0)) }] : []),
   ];
-  const weeks = Array.from({ length: 8 }, (_, w) => series.reduce((s, x) => s + x.weekly[w], 0));
+  const cols = Array.from({ length: 8 }, (_, w) => series.reduce((s, x) => s + x.values[w], 0));
   return (
-    <Card title="market share" note="each theme's share of new intents, by week">
+    <Card title="market share" note={`each theme's share of new intents · ${phrase}, in eight slices`}>
       <div className="nd-tipzone">
-        <div className="nd-share" role="img" aria-label="share of new intents by theme, last 8 weeks">
-          {weeks.map((total, w) => (
+        <div className="nd-sharebars" role="img" aria-label="share of new intents by theme across the period">
+          {cols.map((total, w) => (
             <div key={w} className="nd-share-col">
               {series.map((s) => {
-                const v = s.weekly[w];
+                const v = s.values[w];
                 if (!total || !v) return null;
                 return <span key={s.label} style={{ flexGrow: v, background: s.color }}
-                  onMouseMove={(e) => tip.show(e, <>{s.label}<br /><b>{pct(v, total)}%</b> · {v} of {total} · {7 - w === 0 ? "this week" : `${7 - w} weeks ago`}</>)}
+                  onMouseMove={(e) => tip.show(e, <>{s.label}<br /><b>{pct(v, total)}%</b> · {v} of {total}{slices[w] ? ` · from ${shortDay(slices[w])}` : ""}</>)}
                   onMouseLeave={tip.hide} />;
               })}
               {!total && <span className="nd-share-empty" />}
@@ -322,7 +313,7 @@ export function MarketShare({ themes }: { themes: NetworkDashboardTheme[] }) {
           ))}
         </div>
         {tip.node}
-        <div className="nd-index-ticks"><span>8 weeks ago</span><span>this week</span></div>
+        <div className="nd-index-ticks"><span>{slices[0] ? shortDay(slices[0]) : ""}</span><span>now</span></div>
         <ul className="nd-share-keys">
           {series.map((s) => <li key={s.label}><span className="nd-swatch" style={{ background: s.color }} />{s.label}</li>)}
         </ul>

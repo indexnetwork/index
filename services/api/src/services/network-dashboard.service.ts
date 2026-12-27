@@ -1,6 +1,6 @@
 import { NetworkThemeLabeler } from '@indexnetwork/protocol';
 
-import { networkDashboardDatabaseAdapter, type DashboardActivityRow, type DashboardLiveRow, type DashboardThemeIntent } from '../adapters/network-dashboard.database.adapter';
+import { DASHBOARD_PRESETS, networkDashboardDatabaseAdapter, type DashboardActivityRow, type DashboardBucket, type DashboardLiveRow, type DashboardPreset, type DashboardRange, type DashboardThemeIntent } from '../adapters/network-dashboard.database.adapter';
 import { log } from '../lib/log';
 
 const logger = log.service.from('NetworkDashboardService');
@@ -16,7 +16,7 @@ const THEMES_TTL_MS = 60_000;
 const THEME_MIN_PEOPLE = 5;
 const MAX_THEMES = 12;
 
-/** One theme, read as a market: people looking on one side, people the agents found on the other. */
+/** One theme, read as a market: people looking on one side, people the agents found on the other. Counts cover the period picked. */
 export interface DashboardTheme {
   label: string;
   /** Demand: different people with a live intent in the theme. */
@@ -24,39 +24,47 @@ export interface DashboardTheme {
   intents: number;
   /** Supply: different people on the other side the agents reached agreement with. */
   supply: number;
-  last7: number;
-  prev7: number;
   /** Share of the theme's intents written in the last 14 days; high means a new listing. */
   freshShare: number;
-  volume7d: number;
-  negotiations30: number;
-  agreed30: number;
-  opportunities30: number;
+  negotiations: number;
+  agreed: number;
+  opportunities: number;
   opportunitiesAll: number;
-  fees30Cents: number;
+  feesCents: number;
   /** Intents whose agents never agreed with anyone yet, and how long the oldest has waited. */
   waiting: number;
   oldestWaitDays: number | null;
   medianWaitDays: number | null;
-  /** Median time from writing an intent to its agents' first agreement. */
+  /** Median time from writing an intent (in the period) to its agents' first agreement. */
   medianClearSeconds: number | null;
-  /** Last 8 weeks, oldest first. */
-  weeklyIntents: number[];
-  weeklyOpportunities: number[];
+  /** The period in eight equal slices, oldest first. */
+  sliceIntents: number[];
+  sliceOpportunities: number[];
   /** Position on the theme map, -1..1: themes close in meaning sit close together. */
   x: number;
   y: number;
 }
 
+/** What the viewer asked for: a preset, or two days; in their time zone. */
+export interface DashboardRangeQuery {
+  preset: DashboardPreset;
+  tz: string;
+  from?: string;
+  to?: string;
+}
+
 export interface NetworkDashboard {
-  /** Whether anyone can watch it at <key>/dashboard, and whether this viewer may change that. */
+  /** Whether anyone can watch it at <key>/stats, and whether this viewer may change that. */
   sharing: { public: boolean; canChange: boolean };
+  range: { preset: DashboardPreset; from: string; to: string; bucket: DashboardBucket; tz: string; min: string };
   live: DashboardLiveRow & { at: string };
   activity: (DashboardActivityRow & { at: string }) | null;
   themes: {
     at: string;
     items: DashboardTheme[];
-    /** Negotiations between themes (indexes into items), last 90 days; a ≤ b. */
+    /** Where each of the eight slices starts. */
+    slices: string[];
+    /** Negotiations between themes (indexes into items) in the period; a ≤ b. */
     flows: Array<{ a: number; b: number; agreed: number; opportunities: number }>;
   } | null;
 }
@@ -217,29 +225,32 @@ const median = (values: number[]): number | null => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-async function buildThemes(networkId: string, clusters: Cluster[]): Promise<NonNullable<NetworkDashboard['themes']>> {
+async function buildThemes(networkId: string, clusters: Cluster[], r: DashboardRange): Promise<NonNullable<NetworkDashboard['themes']>> {
   const at = new Date().toISOString();
-  if (clusters.length === 0) return { at, items: [], flows: [] };
+  const span = r.to.getTime() - r.from.getTime();
+  const slices = Array.from({ length: 8 }, (_, i) => new Date(r.from.getTime() + (span * i) / 8).toISOString());
+  if (clusters.length === 0) return { at, items: [], slices, flows: [] };
   const market = await networkDashboardDatabaseAdapter.themeMarket(
     networkId,
     clusters.flatMap((c, th) => c.members.map((m) => ({ id: m.id, th }))),
+    r,
   );
   const firsts = new Map(market.firsts.map((f) => [f.id, f.at ? new Date(f.at).getTime() : null]));
   const now = Date.now();
+  const from = r.from.getTime(), to = r.to.getTime();
+  const inRange = (t: number) => t >= from && t < to;
 
   const items = clusters.map((c, th) => {
     const m = market.themes.find((t) => t.th === th);
-    const weeklyIntents = new Array<number>(8).fill(0);
+    const sliceIntents = new Array<number>(8).fill(0);
     for (const member of c.members) {
-      const wk = Math.floor((now - member.createdAt) / (7 * DAY));
-      if (wk >= 0 && wk < 8) weeklyIntents[7 - wk]++;
+      if (inRange(member.createdAt)) sliceIntents[Math.min(7, Math.floor(((member.createdAt - from) / span) * 8))]++;
     }
-    const weeklyOpportunities = new Array<number>(8).fill(0);
-    for (const w of market.weekly) if (w.th === th && w.wk >= 0 && w.wk < 8) weeklyOpportunities[7 - w.wk] += w.n;
+    const sliceOpportunities = new Array<number>(8).fill(0);
+    for (const x of market.slices) if (x.th === th && x.sl >= 0 && x.sl < 8) sliceOpportunities[x.sl] += x.n;
     const waitingAges = c.members.filter((x) => firsts.get(x.id) == null).map((x) => (now - x.createdAt) / DAY);
-    // Intents written in the last 90 days, like the network-wide median: older ones predate today's agents.
     const clearTimes = c.members
-      .filter((x) => now - x.createdAt < 90 * DAY)
+      .filter((x) => inRange(x.createdAt))
       .map((x) => { const first = firsts.get(x.id); return first != null && first >= x.createdAt ? (first - x.createdAt) / 1000 : null; })
       .filter((v): v is number => v != null);
     return {
@@ -249,21 +260,18 @@ async function buildThemes(networkId: string, clusters: Cluster[]): Promise<NonN
         people: new Set(c.members.map((x) => x.userId)).size,
         intents: c.members.length,
         supply: m?.supply ?? 0,
-        last7: weeklyIntents[7],
-        prev7: weeklyIntents[6],
         freshShare: c.members.filter((x) => now - x.createdAt < 14 * DAY).length / c.members.length,
-        volume7d: m?.volume7d ?? 0,
-        negotiations30: m?.negotiations30 ?? 0,
-        agreed30: m?.agreed30 ?? 0,
-        opportunities30: m?.opportunities30 ?? 0,
+        negotiations: m?.negotiations ?? 0,
+        agreed: m?.agreed ?? 0,
+        opportunities: m?.opportunities ?? 0,
         opportunitiesAll: m?.opportunitiesAll ?? 0,
-        fees30Cents: m?.fees30Cents ?? 0,
+        feesCents: m?.feesCents ?? 0,
         waiting: waitingAges.length,
         oldestWaitDays: waitingAges.length ? Math.round(Math.max(...waitingAges)) : null,
         medianWaitDays: waitingAges.length ? Math.round(median(waitingAges)!) : null,
         medianClearSeconds: median(clearTimes),
-        weeklyIntents,
-        weeklyOpportunities,
+        sliceIntents,
+        sliceOpportunities,
         x: c.x,
         y: c.y,
       } satisfies DashboardTheme,
@@ -286,8 +294,33 @@ async function buildThemes(networkId: string, clusters: Cluster[]): Promise<NonN
   return {
     at,
     items: items.map((item) => item.theme),
+    slices,
     flows: [...flows.values()].map((f) => ({ ...f, agreed: Math.round(f.agreed), opportunities: Math.round(f.opportunities) })).filter((f) => f.agreed > 0),
   };
+}
+
+/** A zone both this server and Postgres know, or UTC. */
+function safeZone(tz: string | undefined): string {
+  if (!tz || tz.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(tz)) return 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return tz;
+  } catch {
+    return 'UTC';
+  }
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Reads `range`, `from`, `to` and `tz` from a request's query; the last 28 days by default. */
+export function parseRangeQuery(params: URLSearchParams): DashboardRangeQuery | null {
+  const preset = (params.get('range') ?? '28d') as DashboardPreset;
+  if (!DASHBOARD_PRESETS.includes(preset)) return null;
+  const tz = safeZone(params.get('tz') ?? undefined);
+  if (preset !== 'custom') return { preset, tz };
+  const from = params.get('from') ?? '', to = params.get('to') ?? '';
+  if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) return null;
+  return { preset, tz, from, to };
 }
 
 // ─── Service ─────────────────────────────────────────────────────────────────
@@ -301,11 +334,24 @@ export class NetworkDashboardService {
   /**
    * The dashboard when this viewer may see it: members always, anyone else
    * only when its owners share it publicly. Null otherwise (the caller 404s).
+   * @throws Error "Bad range" when the period can't be read.
    */
-  async forViewer(networkId: string, userId: string | null): Promise<NetworkDashboard | null> {
+  async forViewer(networkId: string, userId: string | null, query: DashboardRangeQuery = { preset: '28d', tz: 'UTC' }): Promise<NetworkDashboard | null> {
     const access = await networkDashboardDatabaseAdapter.access(networkId, userId);
     if (!access.exists || (!access.shared && !access.member)) return null;
-    return { ...(await this.get(networkId)), sharing: { public: access.shared, canChange: access.owner } };
+    const range = await networkDashboardDatabaseAdapter.resolveRange(
+      networkId, query.preset, query.tz, query.from && query.to ? { from: query.from, to: query.to } : undefined,
+    );
+    if (!range) throw new Error('Bad range');
+    const key = `${networkId}|${query.preset}|${query.tz}|${query.from ?? ''}|${query.to ?? ''}`;
+    return {
+      ...(await this.get(networkId, key, range)),
+      sharing: { public: access.shared, canChange: access.owner },
+      range: {
+        preset: query.preset, from: range.from.toISOString(), to: range.to.toISOString(),
+        bucket: range.bucket, tz: range.tz, min: range.min.toISOString(),
+      },
+    };
   }
 
   /**
@@ -319,17 +365,19 @@ export class NetworkDashboardService {
     return { public: shared };
   }
 
-  private async get(networkId: string): Promise<Omit<NetworkDashboard, "sharing">> {
+  private async get(networkId: string, key: string, range: DashboardRange): Promise<Pick<NetworkDashboard, 'live' | 'activity' | 'themes'>> {
+    // Short periods move by the minute; longer ones can wait a minute.
+    const ttl = range.bucket === 'minute' || range.bucket === 'hour' ? LIVE_TTL_MS : ACTIVITY_TTL_MS;
     const live = cached(caches.live, networkId, LIVE_TTL_MS, async () => ({
       ...(await networkDashboardDatabaseAdapter.live(networkId)),
       at: new Date().toISOString(),
     }));
-    const activity = cached(caches.activity, networkId, ACTIVITY_TTL_MS, async () => ({
-      ...(await networkDashboardDatabaseAdapter.activity(networkId)),
+    const activity = cached(caches.activity, key, ttl, async () => ({
+      ...(await networkDashboardDatabaseAdapter.activity(networkId, range)),
       at: new Date().toISOString(),
     }));
     const clusters = cached(caches.clusters, networkId, CLUSTERS_TTL_MS, () => buildClusters(networkId));
-    const themes = cached(caches.themes, networkId, THEMES_TTL_MS, async () => buildThemes(networkId, await clusters));
+    const themes = cached(caches.themes, key, Math.max(ttl, THEMES_TTL_MS), async () => buildThemes(networkId, await clusters, range));
 
     const soft = <T>(p: Promise<T>, what: string, waitMs: number): Promise<T | null> =>
       Promise.race([

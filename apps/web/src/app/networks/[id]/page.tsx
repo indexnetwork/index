@@ -182,7 +182,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
   }, [networks, network, checkOwnership, user?.id, isOwner]);
 
   const hasSteward = network?.permissions?.steward?.enabled === true;
-  const loadDashboard = useCallback(() => networksService.getNetworkDashboard(networkId), [networksService, networkId]);
+  const loadDashboard = useCallback((query: string) => networksService.getNetworkDashboard(networkId, query), [networksService, networkId]);
   const dashboardSharing = useMemo(() => ({
     networkKey: networkKey ?? null,
     setPublic: (isPublic: boolean) => networksService.setNetworkDashboardSharing(networkId, isPublic),

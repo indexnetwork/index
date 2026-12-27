@@ -396,8 +396,9 @@ export const createNetworksService = (api: ReturnType<typeof useAuthenticatedAPI
     return response.sharing?.public ?? isPublic;
   },
 
-  getNetworkDashboard: async (networkId: string): Promise<NetworkDashboardData> => {
-    const response = await api.get<{ dashboard?: NetworkDashboardData }>(`/networks/${networkId}/dashboard`);
+  /** @param query - The period, as `rangeQuery` writes it. */
+  getNetworkDashboard: async (networkId: string, query = ''): Promise<NetworkDashboardData> => {
+    const response = await api.get<{ dashboard?: NetworkDashboardData }>(`/networks/${networkId}/dashboard${query ? `?${query}` : ''}`);
     if (!response.dashboard) throw new Error('Network not found');
     return response.dashboard;
   },
@@ -450,9 +451,9 @@ export const networksService = {
     return response.pulse;
   },
 
-  /** An open network's live dashboard, signed in or not. */
-  getPublicNetworkDashboard: async (networkId: string): Promise<NetworkDashboardData> => {
-    const response = await apiClient.getPublic<{ dashboard?: NetworkDashboardData }>(`/networks/public/${networkId}/dashboard`);
+  /** A network's stats when its owners share them publicly, signed in or not. @param query - The period, as `rangeQuery` writes it. */
+  getPublicNetworkDashboard: async (networkId: string, query = ''): Promise<NetworkDashboardData> => {
+    const response = await apiClient.getPublic<{ dashboard?: NetworkDashboardData }>(`/networks/public/${networkId}/dashboard${query ? `?${query}` : ''}`);
     if (!response.dashboard) throw new Error('Network not found');
     return response.dashboard;
   },

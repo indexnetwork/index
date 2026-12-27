@@ -53,21 +53,47 @@ export interface DashboardLiveRow {
   feed: Array<{ kind: DashboardFeedKind; at: string }>;
 }
 
+export type DashboardBucket = 'minute' | 'hour' | 'day' | 'week' | 'month';
+
+/** The period every card reads, in the viewer's time zone. */
+export interface DashboardRange {
+  from: Date;
+  to: Date;
+  bucket: DashboardBucket;
+  /** IANA zone the buckets and the heat map follow. */
+  tz: string;
+  /** When the network started: nothing exists before it. */
+  min: Date;
+}
+
+export type DashboardPreset =
+  | 'realtime' | 'today' | 'yesterday' | '24h' | '7d' | '28d' | '91d'
+  | 'mtd' | 'lastmonth' | 'ytd' | '12mo' | 'all' | 'custom';
+
+export const DASHBOARD_PRESETS: DashboardPreset[] = ['realtime', 'today', 'yesterday', '24h', '7d', '28d', '91d', 'mtd', 'lastmonth', 'ytd', '12mo', 'all', 'custom'];
+
+export interface DashboardBucketRow {
+  /** Local start of the bucket, YYYY-MM-DDTHH:MI. */
+  at: string;
+  intents: number;
+  negotiations: number;
+  agreed: number;
+  opportunities: number;
+  feesCents: number;
+}
+
 export interface DashboardActivityRow {
-  daily: Array<{ day: string; intents: number; negotiations: number; agreed: number; opportunities: number }>;
-  path: { intents: number; negotiations: number; agreed: number; opportunities: number };
-  timing: { medianAgreeSeconds: number | null; medianTurns: number | null; medianIntentToAgreedSeconds: number | null };
-  /** 168 cells, Monday 00:00 UTC first, one per hour of the week, last 30 days. */
-  heat: number[];
-  market: {
-    feesTodayCents: number;
-    feesDaily: Array<{ day: string; cents: number }>;
-    feesWeekCents: number;
-    feesPrevWeekCents: number;
+  series: DashboardBucketRow[];
+  totals: {
+    intents: number; negotiations: number; agreed: number; opportunities: number; feesCents: number;
+    membersJoined: number; agentsActive: number;
   };
+  timing: { medianAgreeSeconds: number | null; medianTurns: number | null; medianIntentToAgreedSeconds: number | null };
+  /** 168 cells, Monday 00:00 in the viewer's zone first, one per hour of the week. */
+  heat: number[];
   outcomes: { agreed: number; declined: number; closed: number };
-  /** Intents open at the end of each of the last 90 days, for the opportunity index. */
-  liveByDay: Array<{ day: string; live: number }>;
+  /** Opportunities in the 30 days before each bucket's end per 100 intents open then. */
+  index: Array<{ at: string; value: number }>;
 }
 
 export interface DashboardThemeIntent {
@@ -82,15 +108,32 @@ export interface DashboardThemeIntent {
 
 export interface DashboardThemeMarketRow {
   themes: Array<{
-    th: number; supply: number; volume7d: number; negotiations30: number; agreed30: number;
-    opportunities30: number; opportunitiesAll: number; fees30Cents: number;
+    th: number; supply: number; negotiations: number; agreed: number;
+    opportunities: number; opportunitiesAll: number; feesCents: number;
   }>;
-  /** Opportunities per theme per week; week 0 is the last 7 days. */
-  weekly: Array<{ th: number; wk: number; n: number }>;
+  /** Opportunities per theme per slice of the period: slice 0 is the oldest of eight. */
+  slices: Array<{ th: number; sl: number; n: number }>;
   /** When each intent's agents first agreed with someone, if ever. */
   firsts: Array<{ id: string; at: string | null }>;
-  /** Negotiations between two themes' intents, last 90 days, both directions. */
+  /** Negotiations between two themes' intents started in the period, both directions. */
   flows: Array<{ a: number; b: number; agreed: number; opportunities: number }>;
+}
+
+/** Timestamps stored without a zone hold UTC wall time; read them as instants. */
+const utc = (column: SQL): SQL => sql`(${column} at time zone 'UTC')`;
+
+const BUCKETS: Record<DashboardBucket, string> = { minute: 'minute', hour: 'hour', day: 'day', week: 'week', month: 'month' };
+const unit = (bucket: DashboardBucket): SQL => sql.raw(`'${BUCKETS[bucket]}'`);
+const step = (bucket: DashboardBucket): SQL => sql.raw(`interval '1 ${BUCKETS[bucket]}'`);
+
+/** The span decides the bucket: a chart keeps between about 24 and 100 bars. */
+export function bucketFor(from: Date, to: Date): DashboardBucket {
+  const hours = (to.getTime() - from.getTime()) / 3_600_000;
+  if (hours <= 2) return 'minute';
+  if (hours <= 49) return 'hour';
+  if (hours <= 24 * 92) return 'day';
+  if (hours <= 24 * 400) return 'week';
+  return 'month';
 }
 
 export class NetworkDashboardDatabaseAdapter {
@@ -115,6 +158,50 @@ export class NetworkDashboardDatabaseAdapter {
       update networks set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('publicDashboard', ${shared}::boolean), updated_at = now()
       where id = ${networkId} and deleted_at is null
     `);
+  }
+
+  /**
+   * The period a preset names, in the viewer's zone. Days start at local
+   * midnight, so "last 7 days" is today and the six days before it.
+   * @param custom - First and last day, YYYY-MM-DD, for the custom preset.
+   */
+  async resolveRange(networkId: string, preset: DashboardPreset, tz: string, custom?: { from: string; to: string }): Promise<DashboardRange | null> {
+    const day = sql`date_trunc('day', now() at time zone ${tz})`;
+    const month = sql`date_trunc('month', now() at time zone ${tz})`;
+    const local = (x: SQL) => sql`((${x}) at time zone ${tz})`;
+    const daysBack = (n: number) => local(sql`${day} - ${sql.raw(`interval '${n} days'`)}`);
+    let from: SQL;
+    let to: SQL = sql`now()`;
+    switch (preset) {
+      case 'realtime': from = sql`now() - interval '30 minutes'`; break;
+      case 'today': from = local(day); break;
+      case 'yesterday': from = daysBack(1); to = local(day); break;
+      case '24h': from = sql`now() - interval '24 hours'`; break;
+      case '7d': from = daysBack(6); break;
+      case '28d': from = daysBack(27); break;
+      case '91d': from = daysBack(90); break;
+      case 'mtd': from = local(month); break;
+      case 'lastmonth': from = local(sql`${month} - interval '1 month'`); to = local(month); break;
+      case 'ytd': from = local(sql`date_trunc('year', now() at time zone ${tz})`); break;
+      case '12mo': from = daysBack(364); break;
+      case 'all': from = utc(sql`n.created_at`); break;
+      case 'custom':
+        if (!custom) return null;
+        from = sql`(${custom.from}::date)::timestamp at time zone ${tz}`;
+        to = sql`least(now(), ((${custom.to}::date + 1)::timestamp at time zone ${tz}))`;
+        break;
+    }
+    const [row] = rowsOf(await db.execute(sql`
+      select ${from} as from_at, ${to} as to_at, ${utc(sql`n.created_at`)} as min_at
+      from networks n where n.id = ${networkId}
+    `));
+    if (!row) return null;
+    const min = new Date(row.min_at as string);
+    // Nothing happened before the network existed: a longer range starts with it.
+    const start = new Date(Math.max(new Date(row.from_at as string).getTime(), min.getTime()));
+    const end = new Date(row.to_at as string);
+    if (!(end > start)) return null;
+    return { from: start, to: end, bucket: bucketFor(start, end), tz, min };
   }
 
   async live(networkId: string): Promise<DashboardLiveRow> {
@@ -194,137 +281,144 @@ export class NetworkDashboardDatabaseAdapter {
     };
   }
 
-  async activity(networkId: string): Promise<DashboardActivityRow> {
-    const [daily, timing, heat, fees, outcomes, liveByDay] = await Promise.all([
+  async activity(networkId: string, r: DashboardRange): Promise<DashboardActivityRow> {
+    const from = r.from.toISOString(), to = r.to.toISOString();
+    const inRange = (ts: SQL) => sql`${ts} >= ${from}::timestamptz and ${ts} < ${to}::timestamptz`;
+    const [series, totals, timing, heat, outcomes, index] = await Promise.all([
       db.execute(sql`
-        with net as (${netOpps(networkId)}),
+        with b as (
+          select generate_series(date_trunc(${unit(r.bucket)}, ${from}::timestamptz at time zone ${r.tz}), (${to}::timestamptz - interval '1 millisecond') at time zone ${r.tz}, ${step(r.bucket)}) as s
+        ),
+        net as (${netOpps(networkId)}),
         ev as (
-          select e.type as kind, e.at from opportunity_events e join net on net.id = e.opportunity_id
-            where e.type in ('opened', 'agreed') and e.at > now() - interval '90 days'
+          select e.type as kind, e.at as ts, 0::bigint as v from opportunity_events e join net on net.id = e.opportunity_id
+            where e.type in ('opened', 'agreed') and ${inRange(sql`e.at`)}
           union all
-          select 'accepted', max(e.at) from opportunity_events e
+          select 'accepted', max(e.at), 0 from opportunity_events e
             join net on net.id = e.opportunity_id and net.status = 'accepted'
-            where e.type = 'committed' group by e.opportunity_id having max(e.at) > now() - interval '90 days'
+            where e.type = 'committed' group by e.opportunity_id having ${inRange(sql`max(e.at)`)}
           union all
-          select 'intent', n.created_at from intent_networks n join intents i on i.id = n.intent_id
-            where n.network_id = ${networkId} and n.created_at > now() - interval '90 days'
-        )
-        select to_char(date_trunc('day', at at time zone 'UTC'), 'YYYY-MM-DD') as day,
-          count(*) filter (where kind = 'intent') as intents,
-          count(*) filter (where kind = 'opened') as negotiations,
-          count(*) filter (where kind = 'agreed') as agreed,
-          count(*) filter (where kind = 'accepted') as opportunities
-        from ev group by 1 order by 1
+          select 'intent', ${utc(sql`n.created_at`)}, 0 from intent_networks n
+            where n.network_id = ${networkId} and ${inRange(utc(sql`n.created_at`))}
+          union all
+          select 'fee', s.created_at, s.amount_cents from agent_spend s join net on net.id = s.opportunity_id
+            where ${inRange(sql`s.created_at`)}
+        ),
+        bucketed as (select date_trunc(${unit(r.bucket)}, ts at time zone ${r.tz}) as s, kind, v from ev)
+        select to_char(b.s, 'YYYY-MM-DD"T"HH24:MI') as at,
+          count(x.kind) filter (where x.kind = 'intent') as intents,
+          count(x.kind) filter (where x.kind = 'opened') as negotiations,
+          count(x.kind) filter (where x.kind = 'agreed') as agreed,
+          count(x.kind) filter (where x.kind = 'accepted') as opportunities,
+          coalesce(sum(x.v) filter (where x.kind = 'fee'), 0) as fees
+        from b left join bucketed x on x.s = b.s
+        group by b.s order by b.s
+      `),
+      db.execute(sql`
+        with net as (${netOpps(networkId)})
+        select
+          (select count(*) from network_members m join users u on u.id = m.user_id
+            where m.network_id = ${networkId} and m.deleted_at is null and u.deleted_at is null
+              and ${inRange(utc(sql`m.created_at`))}) as members,
+          (select count(distinct t.seat_user_id) from negotiation_turns t
+            join negotiations g on g.id = t.negotiation_id join net on net.id = g.opportunity_id
+            where ${inRange(sql`t.created_at`)}) as agents
       `),
       db.execute(sql`
         with net as (${netOpps(networkId)}),
         agreed as (
           select g.id, g.created_at, g.settled_at from negotiations g join net on net.id = g.opportunity_id
-          where g.outcome = 'agreed' and g.settled_at > now() - interval '30 days'
+          where g.outcome = 'agreed' and ${inRange(sql`g.settled_at`)}
         )
         select
           (select percentile_cont(0.5) within group (order by extract(epoch from settled_at - created_at)) from agreed) as agree_secs,
           (select percentile_cont(0.5) within group (order by turns) from (
             select (select count(*) from negotiation_turns t where t.negotiation_id = agreed.id) as turns from agreed
           ) x) as turns,
-          (select percentile_cont(0.5) within group (order by extract(epoch from f.first_at - i.created_at))
+          (select percentile_cont(0.5) within group (order by extract(epoch from f.first_at - ${utc(sql`i.created_at`)}))
             from intent_networks n join intents i on i.id = n.intent_id
             join lateral (
               select min(g.settled_at) as first_at from negotiations g
               where g.outcome = 'agreed' and (g.initiator_intent_id = i.id or g.responder_intent_id = i.id)
                 and g.opportunity_id in (select id from net)
-            ) f on f.first_at is not null and f.first_at >= i.created_at
-            -- Live intents only, the same population the market board's "first match" reads.
-            where ${liveIntent(networkId)} and i.created_at > now() - interval '90 days') as intent_secs
+            ) f on f.first_at is not null and f.first_at >= ${utc(sql`i.created_at`)}
+            -- Live intents written in the period, the same population the market board's "first match" reads.
+            where ${liveIntent(networkId)} and ${inRange(utc(sql`i.created_at`))}) as intent_secs
       `),
       db.execute(sql`
         with net as (${netOpps(networkId)}),
         t as (
-          select t.created_at as at from negotiation_turns t
+          select t.created_at as ts from negotiation_turns t
             join negotiations g on g.id = t.negotiation_id join net on net.id = g.opportunity_id
-            where t.created_at > now() - interval '30 days'
+            where ${inRange(sql`t.created_at`)}
           union all
-          select n.created_at from intent_networks n where n.network_id = ${networkId} and n.created_at > now() - interval '30 days'
+          select ${utc(sql`n.created_at`)} from intent_networks n where n.network_id = ${networkId} and ${inRange(utc(sql`n.created_at`))}
         )
-        select ((extract(isodow from at at time zone 'UTC')::int - 1) * 24 + extract(hour from at at time zone 'UTC')::int) as cell,
+        select ((extract(isodow from ts at time zone ${r.tz})::int - 1) * 24 + extract(hour from ts at time zone ${r.tz})::int) as cell,
           count(*) as n
         from t group by 1
       `),
       db.execute(sql`
         with net as (${netOpps(networkId)})
-        select to_char(date_trunc('day', s.created_at at time zone 'UTC'), 'YYYY-MM-DD') as day, sum(s.amount_cents) as cents
-        from agent_spend s join net on net.id = s.opportunity_id
-        where s.created_at > now() - interval '30 days'
-        group by 1 order by 1
-      `),
-      db.execute(sql`
-        with net as (${netOpps(networkId)})
         select g.outcome, count(*) as n from negotiations g join net on net.id = g.opportunity_id
-        where g.settled_at > now() - interval '30 days' and g.outcome is not null
+        where ${inRange(sql`g.settled_at`)} and g.outcome is not null
         group by 1
       `),
       db.execute(sql`
-        with days as (
-          select generate_series(date_trunc('day', now() at time zone 'UTC') - interval '89 days', date_trunc('day', now() at time zone 'UTC'), interval '1 day') as d
+        with b as (
+          select generate_series(date_trunc(${unit(r.bucket)}, ${from}::timestamptz at time zone ${r.tz}), (${to}::timestamptz - interval '1 millisecond') at time zone ${r.tz}, ${step(r.bucket)}) as s
+        ),
+        pts as (select s, least((s + ${step(r.bucket)}) at time zone ${r.tz}, ${to}::timestamptz) as e from b),
+        net as (${netOpps(networkId)}),
+        acc as (
+          select max(e.at) as at from opportunity_events e
+          join net on net.id = e.opportunity_id and net.status = 'accepted'
+          where e.type = 'committed' group by e.opportunity_id
         ),
         nets as (
-          select i.created_at, i.archived_at from intent_networks n join intents i on i.id = n.intent_id
+          select ${utc(sql`i.created_at`)} as c, ${utc(sql`i.archived_at`)} as a
+          from intent_networks n join intents i on i.id = n.intent_id
           where n.network_id = ${networkId} and i.is_private = false
         )
-        select to_char(d, 'YYYY-MM-DD') as day,
-          (select count(*) from nets where created_at < d + interval '1 day' and (archived_at is null or archived_at >= d + interval '1 day')) as live
-        from days order by d
+        select to_char(s, 'YYYY-MM-DD"T"HH24:MI') as at,
+          (select count(*) from acc where acc.at > e - interval '30 days' and acc.at <= e) as opps,
+          (select count(*) from nets where c <= e and (a is null or a > e)) as live
+        from pts order by s
       `),
     ]);
 
-    const dailyRows = rowsOf(daily).map((r) => ({
-      day: String(r.day),
-      intents: num(r.intents),
-      negotiations: num(r.negotiations),
-      agreed: num(r.agreed),
-      opportunities: num(r.opportunities),
+    const rows = rowsOf(series).map((x) => ({
+      at: String(x.at),
+      intents: num(x.intents),
+      negotiations: num(x.negotiations),
+      agreed: num(x.agreed),
+      opportunities: num(x.opportunities),
+      feesCents: num(x.fees),
     }));
-    const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-    const path = dailyRows.filter((d) => d.day > since30).reduce(
-      (sum, d) => ({
-        intents: sum.intents + d.intents,
-        negotiations: sum.negotiations + d.negotiations,
-        agreed: sum.agreed + d.agreed,
-        opportunities: sum.opportunities + d.opportunities,
-      }),
-      { intents: 0, negotiations: 0, agreed: 0, opportunities: 0 },
-    );
-
+    const sum = (k: keyof Omit<DashboardBucketRow, 'at'>) => rows.reduce((s2, x) => s2 + x[k], 0);
     const cells = new Array<number>(168).fill(0);
-    for (const r of rowsOf(heat)) {
-      const cell = num(r.cell);
-      if (cell >= 0 && cell < 168) cells[cell] = num(r.n);
+    for (const x of rowsOf(heat)) {
+      const cell = num(x.cell);
+      if (cell >= 0 && cell < 168) cells[cell] = num(x.n);
     }
-
-    const feesDaily = rowsOf(fees).map((r) => ({ day: String(r.day), cents: num(r.cents) }));
-    const today = new Date().toISOString().slice(0, 10);
-    const dayAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-    const sumFees = (from: string, to: string) => feesDaily.filter((f) => f.day > from && f.day <= to).reduce((s, f) => s + f.cents, 0);
-
+    const tot = rowsOf(totals)[0] ?? {};
     const t = rowsOf(timing)[0] ?? {};
-    const outcomeCount = (name: string) => num(rowsOf(outcomes).find((r) => r.outcome === name)?.n);
+    const outcomeCount = (name: string) => num(rowsOf(outcomes).find((x) => x.outcome === name)?.n);
     return {
-      daily: dailyRows,
-      path,
+      series: rows,
+      totals: {
+        intents: sum('intents'), negotiations: sum('negotiations'), agreed: sum('agreed'),
+        opportunities: sum('opportunities'), feesCents: sum('feesCents'),
+        membersJoined: num(tot.members), agentsActive: num(tot.agents),
+      },
       timing: {
         medianAgreeSeconds: numOrNull(t.agree_secs),
         medianTurns: numOrNull(t.turns),
         medianIntentToAgreedSeconds: numOrNull(t.intent_secs),
       },
       heat: cells,
-      market: {
-        feesTodayCents: feesDaily.find((f) => f.day === today)?.cents ?? 0,
-        feesDaily,
-        feesWeekCents: sumFees(dayAgo(7), today),
-        feesPrevWeekCents: sumFees(dayAgo(14), dayAgo(7)),
-      },
       outcomes: { agreed: outcomeCount('agreed'), declined: outcomeCount('declined'), closed: outcomeCount('closed') },
-      liveByDay: rowsOf(liveByDay).map((r) => ({ day: String(r.day), live: num(r.live) })),
+      index: rowsOf(index).map((x) => ({ at: String(x.at), value: num(x.live) > 0 ? (num(x.opps) / num(x.live)) * 100 : 0 })),
     };
   }
 
@@ -334,8 +428,10 @@ export class NetworkDashboardDatabaseAdapter {
    * with which. Only negotiations inside this network count.
    * @param members - Each theme's intents: `th` is the theme's index.
    */
-  async themeMarket(networkId: string, members: Array<{ id: string; th: number }>): Promise<DashboardThemeMarketRow> {
-    if (members.length === 0) return { themes: [], weekly: [], firsts: [], flows: [] };
+  async themeMarket(networkId: string, members: Array<{ id: string; th: number }>, r: DashboardRange): Promise<DashboardThemeMarketRow> {
+    if (members.length === 0) return { themes: [], slices: [], firsts: [], flows: [] };
+    const from = r.from.toISOString(), to = r.to.toISOString();
+    const inRange = (ts: SQL) => sql`${ts} >= ${from}::timestamptz and ${ts} < ${to}::timestamptz`;
     const [row] = rowsOf(await db.execute(sql`
       with t as (select * from jsonb_to_recordset(${JSON.stringify(members)}::jsonb) as t(id text, th int)),
       net as (${netOpps(networkId)}),
@@ -351,25 +447,25 @@ export class NetworkDashboardDatabaseAdapter {
       fees as (
         select t.th, sum(s.amount_cents) as cents from agent_spend s
         join t on t.id = s.intent_id join net on net.id = s.opportunity_id
-        where s.created_at > now() - interval '30 days' group by 1
+        where ${inRange(sql`s.created_at`)} group by 1
       )
       select
         (select coalesce(json_agg(x), '[]') from (
           select g.th,
             -- Supply: people the agents reached agreement with. Nearly everyone gets negotiated with.
-            count(distinct g.other) filter (where g.outcome = 'agreed') as supply,
-            count(*) filter (where g.created_at > now() - interval '7 days') as volume7d,
-            count(*) filter (where g.created_at > now() - interval '30 days') as negotiations30,
-            count(*) filter (where g.outcome = 'agreed' and g.settled_at > now() - interval '30 days') as agreed30,
-            count(distinct g.id) filter (where g.status = 'accepted' and g.settled_at > now() - interval '30 days') as opportunities30,
+            count(distinct g.other) filter (where g.outcome = 'agreed' and ${inRange(sql`g.settled_at`)}) as supply,
+            count(*) filter (where ${inRange(sql`g.created_at`)}) as negotiations,
+            count(*) filter (where g.outcome = 'agreed' and ${inRange(sql`g.settled_at`)}) as agreed,
+            count(distinct g.id) filter (where g.status = 'accepted' and ${inRange(sql`g.settled_at`)}) as opportunities,
             count(distinct g.id) filter (where g.status = 'accepted') as opportunities_all,
-            coalesce(max(f.cents), 0) as fees30
+            coalesce(max(f.cents), 0) as fees
           from g left join fees f on f.th = g.th group by g.th
         ) x) as themes,
         (select coalesce(json_agg(x), '[]') from (
-          select th, floor(extract(epoch from now() - settled_at) / 604800)::int as wk, count(distinct id) as n
-          from g where status = 'accepted' and settled_at > now() - interval '56 days' group by 1, 2
-        ) x) as weekly,
+          select th, least(7, floor(extract(epoch from settled_at - ${from}::timestamptz) / greatest(1, extract(epoch from ${to}::timestamptz - ${from}::timestamptz)) * 8))::int as sl,
+            count(distinct id) as n
+          from g where status = 'accepted' and ${inRange(sql`settled_at`)} group by 1, 2
+        ) x) as slices,
         (select coalesce(json_agg(x), '[]') from (
           select t.id, min(g.settled_at) filter (where g.outcome = 'agreed') as at
           from t left join g on g.intent_id = t.id group by t.id
@@ -379,21 +475,20 @@ export class NetworkDashboardDatabaseAdapter {
             count(distinct g.id) filter (where g.outcome = 'agreed') as agreed,
             count(distinct g.id) filter (where g.status = 'accepted') as opportunities
           from g join t t2 on t2.id = g.other_intent
-          where g.created_at > now() - interval '90 days'
+          where ${inRange(sql`g.created_at`)}
           group by 1, 2
         ) x) as flows
     `));
     const parse = <T>(value: unknown): T[] => (typeof value === 'string' ? JSON.parse(value) : (value as T[] | null)) ?? [];
     type R = Record<string, unknown>;
     return {
-      themes: parse<R>(row?.themes).map((r) => ({
-        th: num(r.th), supply: num(r.supply), volume7d: num(r.volume7d), negotiations30: num(r.negotiations30),
-        agreed30: num(r.agreed30), opportunities30: num(r.opportunities30), opportunitiesAll: num(r.opportunities_all),
-        fees30Cents: num(r.fees30),
+      themes: parse<R>(row?.themes).map((x) => ({
+        th: num(x.th), supply: num(x.supply), negotiations: num(x.negotiations), agreed: num(x.agreed),
+        opportunities: num(x.opportunities), opportunitiesAll: num(x.opportunities_all), feesCents: num(x.fees),
       })),
-      weekly: parse<R>(row?.weekly).map((r) => ({ th: num(r.th), wk: num(r.wk), n: num(r.n) })),
-      firsts: parse<R>(row?.firsts).map((r) => ({ id: String(r.id), at: r.at == null ? null : iso(r.at) })),
-      flows: parse<R>(row?.flows).map((r) => ({ a: num(r.a), b: num(r.b), agreed: num(r.agreed), opportunities: num(r.opportunities) })),
+      slices: parse<R>(row?.slices).map((x) => ({ th: num(x.th), sl: num(x.sl), n: num(x.n) })),
+      firsts: parse<R>(row?.firsts).map((x) => ({ id: String(x.id), at: x.at == null ? null : iso(x.at) })),
+      flows: parse<R>(row?.flows).map((x) => ({ a: num(x.a), b: num(x.b), agreed: num(x.agreed), opportunities: num(x.opportunities) })),
     };
   }
 

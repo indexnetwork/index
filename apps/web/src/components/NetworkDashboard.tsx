@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
-import { fmtAgo, fmtCount, fmtDuration, fmtMoney, localHeat, pct, type DashboardFeedKind, type NetworkDashboardActivity, type NetworkDashboardData, type NetworkDashboardDay, type NetworkDashboardTheme } from "@/lib/network-dashboard";
+import { BUCKET_WORD, bucketLabel, DEFAULT_RANGE, DASHBOARD_PRESET_SET, fmtAgo, fmtCount, fmtDuration, fmtMoney, heatRows, pct, rangePhrase, rangeQuery, type DashboardBucket, type DashboardFeedKind, type DashboardRangeChoice, type NetworkDashboardActivity, type NetworkDashboardBucket, type NetworkDashboardData, type NetworkDashboardTheme } from "@/lib/network-dashboard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { Card, useTip } from "./NetworkDashboardKit";
 import { MarketBoard, MarketShare, OpportunityIndex, TradeFlows, UnmetDemand } from "./NetworkDashboardMarket";
+import { RangePicker } from "./NetworkDashboardRange";
 import "./NetworkDashboard.css";
 
 const REFRESH_MS = 15_000;
@@ -17,11 +18,32 @@ const REFRESH_MS = 15_000;
  */
 export default function NetworkDashboard({ networkId, load, sharing }: {
   networkId: string;
-  load: () => Promise<NetworkDashboardData>;
+  /** Reads the stats for a period, given as the API's query string. */
+  load: (query: string) => Promise<NetworkDashboardData>;
   /** Members' view: where the public copy lives, and how to switch it. Left out on the public page. */
   sharing?: { networkKey: string | null; setPublic: (isPublic: boolean) => Promise<boolean> };
 }) {
   const [data, setData] = useState<NetworkDashboardData | null>(null);
+  // The period lives in the address, so a link opens the same view.
+  const [params, setParams] = useSearchParams();
+  const choice = useMemo<DashboardRangeChoice>(() => {
+    const preset = params.get("range");
+    if (!preset || !DASHBOARD_PRESET_SET.has(preset)) return DEFAULT_RANGE;
+    if (preset === "custom") {
+      const from = params.get("from"), to = params.get("to");
+      return from && to ? { preset: "custom", from, to } : DEFAULT_RANGE;
+    }
+    return { preset: preset as DashboardRangeChoice["preset"] };
+  }, [params]);
+  const query = useMemo(() => rangeQuery(choice), [choice]);
+  const setChoice = (next: DashboardRangeChoice) => setParams((prev) => {
+    const out = new URLSearchParams(prev);
+    out.delete("from"); out.delete("to");
+    if (next.preset === DEFAULT_RANGE.preset) out.delete("range"); else out.set("range", next.preset);
+    if (next.preset === "custom" && next.from && next.to) { out.set("from", next.from); out.set("to", next.to); }
+    return out;
+  }, { replace: true });
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -35,10 +57,20 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
       if (document.visibilityState !== "visible" || inFlight) return;
       inFlight = true;
       try {
-        const next = await loadRef.current();
+        const next = await loadRef.current(query);
         if (cancelled) return;
-        // A part that timed out on the server keeps what was shown before.
-        setData((prev) => ({ sharing: next.sharing ?? { public: false, canChange: false }, live: next.live, activity: next.activity ?? prev?.activity ?? null, themes: next.themes ?? prev?.themes ?? null }));
+        // A part that timed out on the server keeps what was shown before, for the same period only.
+        setData((prev) => {
+          const same = prev?.range && next.range && prev.range.preset === next.range.preset && prev.range.from.slice(0, 10) === next.range.from.slice(0, 10);
+          return {
+            sharing: next.sharing ?? { public: false, canChange: false },
+            range: next.range,
+            live: next.live,
+            activity: next.activity ?? (same ? prev?.activity : null) ?? null,
+            themes: next.themes ?? (same ? prev?.themes : null) ?? null,
+          };
+        });
+        setLoadedQuery(query);
         setFailed(false);
       } catch {
         if (!cancelled) setFailed(true);
@@ -51,7 +83,7 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
     const tick = setInterval(() => setNow(Date.now()), 1_000);
     document.addEventListener("visibilitychange", refresh);
     return () => { cancelled = true; clearInterval(timer); clearInterval(tick); document.removeEventListener("visibilitychange", refresh); };
-  }, [networkId, reload]);
+  }, [networkId, reload, query]);
 
   if (!data) {
     return failed
@@ -59,36 +91,41 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
       : <Placeholder.Window rows={6} label="loading the stats" />;
   }
 
-  const { live, activity, themes } = data;
-  const change = live.opportunities7d - live.opportunitiesPrev7d;
+  const { live, range } = data;
+  // Same for themes: until the API sends the period's shape, leave them out.
+  const themes = data.themes && (data.themes.items.length === 0 || Array.isArray(data.themes.items[0]?.sliceIntents)) ? data.themes : null;
+  // Older APIs answer without a period: their activity has another shape.
+  const activity = range && data.activity?.series ? data.activity : null;
+  const phrase = rangePhrase(choice);
+  const bucket: DashboardBucket = range?.bucket ?? "day";
+  const loading = loadedQuery !== query;
+  const totals = activity?.totals;
   return (
-    <div className="nd">
+    <div className={`nd${loading ? " nd--loading" : ""}`}>
       {sharing && <SharingBar state={data.sharing} networkKey={sharing.networkKey} setPublic={sharing.setPublic}
         onChange={(isPublic) => setData((prev) => prev && { ...prev, sharing: { ...prev.sharing, public: isPublic } })} />}
 
-      {/* ── now ─────────────────────────────────────────────── */}
+      {/* ── period + now ────────────────────────────────────── */}
       <div className="nd-now">
-        <span className="nd-k">right now</span>
+        <RangePicker choice={choice} range={range} now={now} onChange={setChoice} />
         <LiveBadge at={live.at} now={now} stale={failed} />
       </div>
 
-      <section className="nd-stats" aria-label="right now">
-        <Stat n={live.opportunities7d} label="opportunities" note="last 7 days · both people said yes"
-          sub={live.opportunitiesPrev7d === 0 && live.opportunities7d === 0 ? "none this week or last"
-            : `${change > 0 ? "↑" : change < 0 ? "↓" : "→"} ${fmtCount(Math.abs(change))} vs the week before`}
-          tone={change > 0 ? "up" : change < 0 ? "down" : undefined} />
-        <Stat n={live.members} label="members" sub={since(live.membersJoined7d, "joined this week")} />
-        <Stat n={live.liveIntents} label="live intents" sub={since(live.intentsWritten7d, "written this week")} />
-        <Stat n={live.negotiatingNow} label="negotiating now" pulse={live.negotiatingNow > 0} sub={since(live.negotiationsStarted24h, "started in 24 hours")} />
-        <Stat n={live.agentsActiveHour} label="agents active" note="last hour" sub={since(live.agentsActiveDay, "in 24 hours", "")} />
+      <section className="nd-stats" aria-label="the network">
+        <Stat n={totals?.opportunities ?? null} label="opportunities" note={`${phrase} · both people said yes`}
+          sub={totals ? `${fmtCount(totals.agreed)} agreed by agents` : undefined} />
+        <Stat n={live.members} label="members" sub={totals ? `+${fmtCount(totals.membersJoined)} joined · ${phrase}` : undefined} />
+        <Stat n={live.liveIntents} label="live intents" sub={totals ? `+${fmtCount(totals.intents)} written · ${phrase}` : undefined} />
+        <Stat n={live.negotiatingNow} label="negotiating now" pulse={live.negotiatingNow > 0} sub={totals ? `+${fmtCount(totals.negotiations)} started · ${phrase}` : undefined} />
+        <Stat n={live.agentsActiveHour} label="agents active" note="last hour" sub={totals ? `${fmtCount(totals.agentsActive)} · ${phrase}` : undefined} />
         <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" sub={since(live.outsideAgentsDay, "in 24 hours", "")} />
       </section>
 
-      {activity && <Card title="daily · last 90 days" note="each on its own scale" full>
-        <Daily daily={activity.daily} />
+      {activity && <Card title={`${BUCKET_WORD[bucket]} · ${phrase}`} note="each on its own scale" full>
+        <Daily series={activity.series} bucket={bucket} />
       </Card>}
 
-      {activity && <OpportunityIndex activity={activity} />}
+      {activity && <OpportunityIndex activity={activity} bucket={bucket} />}
 
       <div className="nd-grid">
         <Card title="what people are looking for" note={themes ? `themes from ${fmtCount(themes.items.reduce((s, t) => s + t.intents, 0))} live intents` : undefined} wide>
@@ -100,17 +137,17 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
       </div>
 
       {themes && themes.items.length > 0 && <>
-        <MarketBoard themes={themes.items} flows={themes.flows} />
-        <TradeFlows themes={themes.items} flows={themes.flows} />
+        <MarketBoard themes={themes.items} flows={themes.flows} phrase={phrase} slices={themes.slices ?? []} />
+        <TradeFlows themes={themes.items} flows={themes.flows} phrase={phrase} />
         <div className="nd-grid nd-grid--2">
           <UnmetDemand themes={themes.items} />
-          <MarketShare themes={themes.items} />
+          <MarketShare themes={themes.items} phrase={phrase} slices={themes.slices ?? []} />
         </div>
       </>}
 
-      {activity && <Activity activity={activity} opportunities7d={live.opportunities7d} />}
+      {activity && <Activity activity={activity} phrase={phrase} bucket={bucket} />}
 
-      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. live numbers refresh every 15 seconds, market numbers every minute, and themes are regrouped every 15 minutes.</p>
+      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. members, live intents and the feed are live; everything else covers the period picked. numbers refresh every 15 seconds to a minute, and themes are regrouped every 15 minutes.</p>
     </div>
   );
 }
@@ -172,10 +209,10 @@ function LiveBadge({ at, now, stale }: { at: string; now: number; stale: boolean
 /** A pillar's second line; nothing while an older API leaves the count out. */
 const since = (n: number | undefined, what: string, sign = "+") => (typeof n === "number" ? `${sign}${fmtCount(n)} ${what}` : undefined);
 
-function Stat({ n, label, note, sub, tone, pulse }: { n: number; label: string; note?: string; sub?: string; tone?: "up" | "down"; pulse?: boolean }) {
+function Stat({ n, label, note, sub, tone, pulse }: { n: number | null; label: string; note?: string; sub?: string; tone?: "up" | "down"; pulse?: boolean }) {
   return (
     <div className="nd-stat">
-      <div className="nd-stat-n">{pulse && <span className="nd-pulse" aria-hidden />}{fmtCount(n)}</div>
+      <div className="nd-stat-n">{pulse && <span className="nd-pulse" aria-hidden />}{n == null ? "—" : fmtCount(n)}</div>
       <div className="nd-stat-l">{label}</div>
       {note && <div className="nd-stat-note">{note}</div>}
       {sub && <div className={`nd-stat-sub${tone ? ` nd-${tone}` : ""}`}>{sub}</div>}
@@ -272,7 +309,7 @@ function ThemeMap({ themes }: { themes: NetworkDashboardTheme[] }) {
         {placed.map(({ t, size, w, h, x, y }) => {
           const dark = t.people >= darkCut;
           return (
-            <g key={t.label} className="nd-pill" onMouseMove={(e) => tip.show(e, <><b>{t.label}</b><br />{t.people} people · {t.intents} intents<br />{fmtCount(t.supply)} agreed with · {t.opportunities30} cleared in 30 days</>)} onMouseLeave={tip.hide}>
+            <g key={t.label} className="nd-pill" onMouseMove={(e) => tip.show(e, <><b>{t.label}</b><br />{t.people} people · {t.intents} intents<br />{fmtCount(t.supply)} agreed with · {fmtCount(t.opportunities)} cleared</>)} onMouseLeave={tip.hide}>
               <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={h / 2} className={dark ? "nd-pill-bg nd-pill-bg--dark" : "nd-pill-bg"} />
               <text x={x} y={y + size * 0.36} textAnchor="middle" fontSize={size} className={dark ? "nd-pill-t nd-pill-t--dark" : "nd-pill-t"}>{t.label}</text>
             </g>
@@ -293,34 +330,31 @@ function ThemeMap({ themes }: { themes: NetworkDashboardTheme[] }) {
 
 // ─── market + time ──────────────────────────────────────────────────────────
 
-const SERIES: Array<{ key: keyof Omit<NetworkDashboardDay, "day">; label: string }> = [
+const SERIES: Array<{ key: keyof Omit<NetworkDashboardBucket, "at" | "feesCents">; label: string }> = [
   { key: "intents", label: "intents" },
   { key: "negotiations", label: "negotiations" },
   { key: "agreed", label: "agents agreed" },
   { key: "opportunities", label: "opportunities" },
 ];
 
-function Activity({ activity, opportunities7d }: { activity: NetworkDashboardActivity; opportunities7d: number }) {
-  const { path, timing, market, outcomes } = activity;
-  // Thirty days keeps the ratio steady; one quiet week swings it wildly.
-  const fees30 = market.feesDaily.reduce((sum, f) => sum + f.cents, 0);
-  const perOpp = path.opportunities > 0 ? fees30 / path.opportunities : null;
-  const perOppWeek = opportunities7d > 0 ? market.feesWeekCents / opportunities7d : null;
+function Activity({ activity, phrase, bucket }: { activity: NetworkDashboardActivity; phrase: string; bucket: DashboardBucket }) {
+  const { totals, timing, outcomes } = activity;
+  const perOpp = totals.opportunities > 0 ? totals.feesCents / totals.opportunities : null;
   const settled = outcomes.agreed + outcomes.declined + outcomes.closed;
   return (
     <>
       <div className="nd-grid nd-grid--3">
-        <Card title="discovery fees · today" note="what agents spent finding opportunities">
-          <div className="nd-big">{fmtMoney(market.feesTodayCents)}</div>
-          <Spark values={lastDays(market.feesDaily.map((f) => ({ day: f.day, v: f.cents })), 30)} format={(v) => fmtMoney(v)} />
-          <div className="nd-card-note">last 30 days</div>
+        <Card title="discovery fees" note={`what agents spent finding opportunities · ${phrase}`}>
+          <div className="nd-big">{fmtMoney(totals.feesCents)}</div>
+          <Spark values={activity.series.map((b) => ({ at: b.at, v: b.feesCents }))} bucket={bucket} format={(v) => fmtMoney(v)} />
+          <div className="nd-card-note">{BUCKET_WORD[bucket]}</div>
         </Card>
-        <Card title="fees per opportunity" note="discovery fees ÷ opportunities">
+        <Card title="fees per opportunity" note={`discovery fees ÷ opportunities · ${phrase}`}>
           <div className="nd-big">{perOpp == null ? "—" : fmtMoney(perOpp)}</div>
-          <div className="nd-card-note">last 30 days · {perOppWeek == null ? "no opportunities this week yet" : `${fmtMoney(perOppWeek)} this week`}</div>
+          <div className="nd-card-note">{totals.opportunities === 0 ? "no opportunities in this period." : `${fmtMoney(totals.feesCents)} over ${fmtCount(totals.opportunities)} opportunities`}</div>
         </Card>
-        <Card title="how negotiations end" note="last 30 days">
-          {settled === 0 ? <p className="nd-empty">none finished yet.</p> : <>
+        <Card title="how negotiations end" note={phrase}>
+          {settled === 0 ? <p className="nd-empty">none finished in this period.</p> : <>
             <div className="nd-stack" role="img" aria-label={`agreed ${outcomes.agreed}, declined ${outcomes.declined}, closed without agreement ${outcomes.closed}`}>
               <span style={{ flexGrow: outcomes.agreed }} className="nd-stack-a" />
               <span style={{ flexGrow: outcomes.declined }} className="nd-stack-d" />
@@ -335,24 +369,24 @@ function Activity({ activity, opportunities7d }: { activity: NetworkDashboardAct
         </Card>
       </div>
 
-      <Card title="path to an opportunity" note="last 30 days" full>
+      <Card title="path to an opportunity" note={phrase} full>
         <Path steps={[
-          { label: "intents written", n: path.intents },
-          { label: "negotiations", n: path.negotiations },
-          { label: "agents agreed", n: path.agreed },
-          { label: "opportunities", n: path.opportunities },
+          { label: "intents written", n: totals.intents },
+          { label: "negotiations", n: totals.negotiations },
+          { label: "agents agreed", n: totals.agreed },
+          { label: "opportunities", n: totals.opportunities },
         ]} />
       </Card>
 
       <div className="nd-grid nd-grid--2">
-        <Card title="time to agreement" note="medians, intents written in the last 90 days">
+        <Card title="time to agreement" note={`medians · ${phrase}`}>
           <dl className="nd-dl">
             <div><dt>intent → agents agree</dt><dd>{fmtDuration(timing.medianIntentToAgreedSeconds)}</dd></div>
             <div><dt>one negotiation</dt><dd>{fmtDuration(timing.medianAgreeSeconds)}</dd></div>
             <div><dt>turns to agree</dt><dd>{timing.medianTurns == null ? "—" : Math.round(timing.medianTurns)}</dd></div>
           </dl>
         </Card>
-        <Card title="when the network is awake" note="your time · last 30 days">
+        <Card title="when the network is awake" note={`your time · ${phrase}`}>
           <Heat heat={activity.heat} />
         </Card>
       </div>
@@ -360,30 +394,20 @@ function Activity({ activity, opportunities7d }: { activity: NetworkDashboardAct
   );
 }
 
-function lastDays(rows: Array<{ day: string; v: number }>, days: number): Array<{ day: string; v: number }> {
-  const byDay = new Map(rows.map((r) => [r.day, r.v]));
-  return Array.from({ length: days }, (_, i) => {
-    const day = new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10);
-    return { day, v: byDay.get(day) ?? 0 };
-  });
-}
-
-const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-
-function Spark({ values, format }: { values: Array<{ day: string; v: number }>; format: (v: number) => string }) {
+function Spark({ values, bucket, format }: { values: Array<{ at: string; v: number }>; bucket: DashboardBucket; format: (v: number) => string }) {
   const tip = useTip();
   const W = 240, H = 44;
   const max = Math.max(1, ...values.map((d) => d.v));
-  const step = W / values.length;
+  const step = W / Math.max(1, values.length);
   return (
     <div className="nd-tipzone">
       <svg viewBox={`0 0 ${W} ${H}`} className="nd-spark" preserveAspectRatio="none">
         {values.map((d, i) => {
           const h = Math.max(d.v > 0 ? 2 : 0, (d.v / max) * (H - 2));
           return (
-            <g key={d.day} onMouseMove={(e) => tip.show(e, <>{shortDay(d.day)} · <b>{format(d.v)}</b></>)} onMouseLeave={tip.hide}>
+            <g key={d.at} onMouseMove={(e) => tip.show(e, <>{bucketLabel(d.at, bucket, true)} · <b>{format(d.v)}</b></>)} onMouseLeave={tip.hide}>
               <rect x={i * step} y={0} width={step} height={H} fill="transparent" />
-              <rect x={i * step + 1} y={H - h} width={Math.max(1, step - 2)} height={h} rx={1} className="nd-col" />
+              <rect x={i * step + 0.5} y={H - h} width={Math.max(0.8, step - 1)} height={h} rx={1} className="nd-col" />
             </g>
           );
         })}
@@ -416,40 +440,42 @@ function Path({ steps }: { steps: Array<{ label: string; n: number }> }) {
   );
 }
 
-function Daily({ daily }: { daily: NetworkDashboardDay[] }) {
+function Daily({ series, bucket }: { series: NetworkDashboardBucket[]; bucket: DashboardBucket }) {
   return (
     <div className="nd-dailies">
-      {SERIES.map((s) => <DailySeries key={s.key} daily={daily} series={s.key} label={s.label} />)}
+      {SERIES.map((s) => <DailySeries key={s.key} series={series} bucket={bucket} field={s.key} label={s.label} />)}
     </div>
   );
 }
 
 /** One series on its own scale, so the small ones (opportunities) don't flatten next to the big ones (negotiations). */
-function DailySeries({ daily, series, label }: { daily: NetworkDashboardDay[]; series: (typeof SERIES)[number]["key"]; label: string }) {
+function DailySeries({ series, bucket, field, label }: { series: NetworkDashboardBucket[]; bucket: DashboardBucket; field: (typeof SERIES)[number]["key"]; label: string }) {
   const tip = useTip();
-  const values = lastDays(daily.map((d) => ({ day: d.day, v: d[series] })), 90);
+  const values = series.map((b) => ({ at: b.at, v: b[field] }));
   const W = 280, H = 96, B = 16;
   const max = Math.max(1, ...values.map((d) => d.v));
-  const step = W / values.length;
-  const total = values.reduce((s, d) => s + d.v, 0);
+  const step = W / Math.max(1, values.length);
+  const total = values.reduce((sum, d) => sum + d.v, 0);
   const last = values.length - 1;
   return (
     <div className="nd-tipzone nd-daily-one">
       <div className="nd-daily-h"><span>{label}</span><b>{fmtCount(total)}</b></div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="nd-daily" role="img" aria-label={`${label} per day, last 90 days, ${total} in all`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="nd-daily" role="img" aria-label={`${label} ${BUCKET_WORD[bucket]}, ${total} in all`}>
         <line x1={0} x2={W} y1={H - B} y2={H - B} className="nd-axis" />
         <text x={0} y={9} className="nd-tick">{fmtCount(max)}</text>
         {values.map((d, i) => {
           const h = Math.max(d.v > 0 ? 2 : 0, (d.v / max) * (H - B - 14));
           return (
-            <g key={d.day} onMouseMove={(e) => tip.show(e, <>{shortDay(d.day)} · <b>{fmtCount(d.v)}</b> {label}</>)} onMouseLeave={tip.hide}>
+            <g key={d.at} onMouseMove={(e) => tip.show(e, <>{bucketLabel(d.at, bucket, true)} · <b>{fmtCount(d.v)}</b> {label}</>)} onMouseLeave={tip.hide}>
               <rect x={i * step} y={0} width={step} height={H - B} fill="transparent" />
-              <rect x={i * step + 0.25} y={H - B - h} width={Math.max(0.8, step - 0.5)} height={h} rx={0.5} className="nd-col" />
+              <rect x={i * step + 0.25} y={H - B - h} width={Math.max(0.8, step - (values.length > 40 ? 0.5 : 2))} height={h} rx={0.5} className="nd-col" />
             </g>
           );
         })}
-        <text x={0} y={H - 3} className="nd-tick">{shortDay(values[0].day)}</text>
-        <text x={W} y={H - 3} textAnchor="end" className="nd-tick">{shortDay(values[last].day)}</text>
+        {last >= 0 && <>
+          <text x={0} y={H - 3} className="nd-tick">{bucketLabel(values[0].at, bucket)}</text>
+          {last > 0 && <text x={W} y={H - 3} textAnchor="end" className="nd-tick">{bucketLabel(values[last].at, bucket)}</text>}
+        </>}
       </svg>
       {tip.node}
     </div>
@@ -460,7 +486,7 @@ const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 function Heat({ heat }: { heat: number[] }) {
   const tip = useTip();
-  const grid = localHeat(heat);
+  const grid = heatRows(heat);
   const max = Math.max(1, ...grid.flat());
   return (
     <div className="nd-tipzone">

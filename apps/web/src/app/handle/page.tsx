@@ -252,7 +252,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
 
 /** A network's live dashboard for anyone, when its owners share it publicly. */
 function PublicNetworkDashboard({ handle, network }: { handle: string; network: Extract<Holder, { kind: "network" }> }) {
-  const load = useCallback(() => publicNetworks.getPublicNetworkDashboard(network.id), [network.id]);
+  const load = useCallback((query: string) => publicNetworks.getPublicNetworkDashboard(network.id, query), [network.id]);
   useEffect(() => {
     const before = document.title;
     document.title = `${network.title} · live stats | Index Network`;

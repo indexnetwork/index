@@ -7,7 +7,7 @@ import { isStaff } from '../lib/staff';
 import { networkInvitationService } from '../services/network-invitation.service';
 import { InviteRequestsClosedError, NetworkKeyError, networkService } from '../services/network.service';
 import { stewardService } from '../services/steward.service';
-import { networkDashboardService } from '../services/network-dashboard.service';
+import { networkDashboardService, parseRangeQuery } from '../services/network-dashboard.service';
 
 const logger = log.controller.from('network');
 
@@ -714,19 +714,15 @@ export class NetworkController {
    * IMPORTANT: This must come before GET /public/:id and GET /:id.
    */
   @Get('/public/:id/dashboard')
-  async getPublicNetworkDashboard(_req: Request, _user: unknown, params: Record<string, string>) {
-    const dashboard = await networkDashboardService.forViewer(params.id, null);
-    if (!dashboard) return Response.json({ error: 'Network not found' }, { status: 404 });
-    return Response.json({ dashboard });
+  async getPublicNetworkDashboard(req: Request, _user: unknown, params: Record<string, string>) {
+    return dashboardResponse(params.id, null, req);
   }
 
   /** The same dashboard for a member, shared publicly or not. */
   @Get('/:id/dashboard')
   @UseGuards(AuthGuard)
-  async getNetworkDashboard(_req: Request, user: AuthenticatedUser, params: Record<string, string>) {
-    const dashboard = await networkDashboardService.forViewer(params.id, user.id);
-    if (!dashboard) return Response.json({ error: 'Network not found' }, { status: 404 });
-    return Response.json({ dashboard });
+  async getNetworkDashboard(req: Request, user: AuthenticatedUser, params: Record<string, string>) {
+    return dashboardResponse(params.id, user.id, req);
   }
 
   /** Share the dashboard with anyone, or with members only. Owner-only. Body: `{ public: boolean }`. */
@@ -808,4 +804,22 @@ export class NetworkController {
     }
   }
 
+}
+
+/**
+ * A network's stats for the period in the query (`range`, or `from` and `to`
+ * with `range=custom`; `tz`). 400 for a period that can't be read, 404 when
+ * the viewer may not see them.
+ */
+async function dashboardResponse(networkId: string, userId: string | null, req: Request): Promise<Response> {
+  const query = parseRangeQuery(new URL(req.url).searchParams);
+  if (!query) return Response.json({ error: 'Bad range' }, { status: 400 });
+  try {
+    const dashboard = await networkDashboardService.forViewer(networkId, userId, query);
+    if (!dashboard) return Response.json({ error: 'Network not found' }, { status: 404 });
+    return Response.json({ dashboard });
+  } catch (err: unknown) {
+    if (errorMessage(err) === 'Bad range') return Response.json({ error: 'Bad range' }, { status: 400 });
+    throw err;
+  }
 }
