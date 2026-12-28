@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { docsUrl } from "@/app/site/links";
 import { useAgents } from "@/contexts/APIContext";
 import { agentPrompt } from "@/lib/agent-prompt";
 import { settingsPath } from "@/lib/settings-tabs";
@@ -161,14 +160,12 @@ function ConnectDialog({ onClose, load }: {
           </li>
         </ol>
 
-        <footer className="cs-foot">
-          {arrived ? (
+        {arrived && (
+          <footer className="cs-foot">
             <button type="button" className="cs-link" onClick={() => { onClose(); navigate(settingsPath("agents")); }}>agent settings ›</button>
-          ) : (
-            <p>prefer to set it up yourself? <a className="cs-link" href={docsUrl("/use/mcp")} target="_blank" rel="noreferrer">follow the steps ›</a></p>
-          )}
-          {arrived && <button type="button" className="wb-btn primary" onClick={onClose}>done</button>}
-        </footer>
+            <button type="button" className="wb-btn primary" onClick={onClose}>done</button>
+          </footer>
+        )}
       </div>
     </div>
   );
