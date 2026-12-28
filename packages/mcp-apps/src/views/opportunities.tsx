@@ -17,6 +17,43 @@ export type Opportunity = {
 
 type Decision = 'accepted' | 'rejected';
 
+/** The agents' newest move in one negotiation (open_index `moves`, by opportunity id). */
+export type Move = { own: boolean; action: 'propose' | 'counter' | 'accept' | 'decline'; message: string; at: string };
+export type Moves = Record<string, Move>;
+
+/** Pleasantries say nothing about the deal, so the line skips them (web's live wire). */
+const PLEASANTRY = /^(thank you|thanks|hi|hello|hey|great|glad|appreciate|happy to hear)\b/i;
+function gist(message: string): string {
+  const text = message.trim().replace(/\s+/g, ' ');
+  const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z0-9"'“])/).filter(Boolean);
+  return sentences.find((sentence) => !PLEASANTRY.test(sentence)) ?? sentences[0] ?? text;
+}
+const THEIR_VERB = { propose: 'wrote', counter: 'replied', accept: 'agreed', decline: 'passed' } as const;
+const OWN_VERB = { propose: 'wrote to', counter: 'replied to', accept: 'agreed with', decline: 'passed on' } as const;
+
+/** "Liz's agent replied: …" or "your agent replied to Liz's agent: …", as web home says it. */
+export function moveLine(o: Opportunity, move: Move): string {
+  const first = firstName(o.peer.name || 'them');
+  const who = move.own ? `your agent ${OWN_VERB[move.action]} ${first}'s agent` : `${first}'s agent ${THEIR_VERB[move.action]}`;
+  return `${who}: ${gist(move.message)}`;
+}
+
+/**
+ * Who your agent is talking with: one row per person, under their newest
+ * move across every match with them, newest first; people with no move yet
+ * keep their order, last.
+ */
+export function talkingPeople(list: Opportunity[], moves: Moves): Opportunity[] {
+  const at = (o: Opportunity) => { const m = moves[o.id]; return m ? Date.parse(m.at) : 0; };
+  const best = new Map<string, Opportunity>();
+  for (const o of list) {
+    const key = o.peer.userId || o.id;
+    const held = best.get(key);
+    if (!held || at(o) > at(held)) best.set(key, o);
+  }
+  return [...best.values()].sort((a, b) => at(b) - at(a));
+}
+
 /** Waiting on the owner: the only state where accept and pass show. */
 export const awaiting = (o: Opportunity) => o.status === 'pending' && !o.viewerCommitted && !o.peerChat;
 
@@ -86,17 +123,20 @@ function Actions({ o, d }: { o: Opportunity; d: Decisions }) {
 }
 
 /** One person in a list (web ProposalCard): face, name, the headline, accept and pass. */
-export function PersonCard({ o, d, on, onOpen }: { o: Opportunity; d: Decisions; on?: boolean; onOpen?: (o: Opportunity) => void }) {
+export function PersonCard({ o, d, on, onOpen, move }: { o: Opportunity; d: Decisions; on?: boolean; onOpen?: (o: Opportunity) => void; move?: Move }) {
   if (d.decided[o.id] === 'rejected') return null;
+  // In talks the card has no write-up yet (the server's "Agents are talking"): say what the agents said last, or nothing.
+  const talks = o.status === 'negotiating';
+  const blurb = talks ? (move ? moveLine(o, move) : '') : o.headline;
   return (
     <div class={`ix-card${onOpen ? ' go' : ''}${on ? ' on' : ''}`} onClick={() => onOpen?.(o)}>
       <Avatar person={o.peer} />
       <div class="ix-card-body">
         <div class="ix-card-top">
-          <span class="ix-name">{o.peer.name || 'Someone'}</span>
+          <span class="ix-name">{o.peer.name || 'Someone'}{talks && move && <span class="ix-when"> · {ago(move.at)}</span>}</span>
           <Actions o={o} d={d} />
         </div>
-        {o.headline && <p class="ix-blurb">{o.headline}</p>}
+        {blurb && <p class="ix-blurb">{blurb}</p>}
         {d.decided[o.id] === 'accepted' && <p class="ix-note">your chat with {firstName(o.peer.name)} is open. they don&apos;t need to accept first.</p>}
         {o.priorOpportunity && <p class="ix-note">{o.priorOpportunity.status === 'accepted' ? 'already connected' : 'you said yes earlier'}</p>}
       </div>

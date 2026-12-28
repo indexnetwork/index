@@ -121,6 +121,7 @@ a { color: inherit; }
 .ix-card-body { flex: 1; min-width: 0; }
 .ix-card-top { display: flex; align-items: center; gap: 10px; min-height: 28px; }
 .ix-name { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix-when { font: 400 12px var(--ix-mono); color: var(--ix-dim); }
 .ix-blurb { color: var(--ix-ink2); font-size: 13px; margin: 2px 0 0; }
 .ix-via { font: 400 11px var(--ix-mono); color: var(--ix-dim); }
 .ix-note { font: 400 12px var(--ix-mono); color: var(--ix-dim); margin: 4px 0 0; }
