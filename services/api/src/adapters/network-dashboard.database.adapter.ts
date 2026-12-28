@@ -78,6 +78,8 @@ export interface DashboardBucketRow {
   intents: number;
   negotiations: number;
   agreed: number;
+  /** Opportunities that got their first yes from a person, whether or not the other said yes too. */
+  firstYes: number;
   opportunities: number;
   feesCents: number;
 }
@@ -85,7 +87,7 @@ export interface DashboardBucketRow {
 export interface DashboardActivityRow {
   series: DashboardBucketRow[];
   totals: {
-    intents: number; negotiations: number; agreed: number; opportunities: number; feesCents: number;
+    intents: number; negotiations: number; agreed: number; firstYes: number; opportunities: number; feesCents: number;
     membersJoined: number; agentsActive: number;
   };
   timing: { medianAgreeSeconds: number | null; medianTurns: number | null; medianIntentToAgreedSeconds: number | null };
@@ -294,6 +296,9 @@ export class NetworkDashboardDatabaseAdapter {
           select e.type as kind, e.at as ts, 0::bigint as v from opportunity_events e join net on net.id = e.opportunity_id
             where e.type in ('opened', 'agreed') and ${inRange(sql`e.at`)}
           union all
+          select 'first_yes', min(e.at), 0 from opportunity_events e join net on net.id = e.opportunity_id
+            where e.type = 'committed' group by e.opportunity_id having ${inRange(sql`min(e.at)`)}
+          union all
           select 'accepted', max(e.at), 0 from opportunity_events e
             join net on net.id = e.opportunity_id and net.status = 'accepted'
             where e.type = 'committed' group by e.opportunity_id having ${inRange(sql`max(e.at)`)}
@@ -309,6 +314,7 @@ export class NetworkDashboardDatabaseAdapter {
           count(x.kind) filter (where x.kind = 'intent') as intents,
           count(x.kind) filter (where x.kind = 'opened') as negotiations,
           count(x.kind) filter (where x.kind = 'agreed') as agreed,
+          count(x.kind) filter (where x.kind = 'first_yes') as first_yes,
           count(x.kind) filter (where x.kind = 'accepted') as opportunities,
           coalesce(sum(x.v) filter (where x.kind = 'fee'), 0) as fees
         from b left join bucketed x on x.s = b.s
@@ -392,6 +398,7 @@ export class NetworkDashboardDatabaseAdapter {
       intents: num(x.intents),
       negotiations: num(x.negotiations),
       agreed: num(x.agreed),
+      firstYes: num(x.first_yes),
       opportunities: num(x.opportunities),
       feesCents: num(x.fees),
     }));
@@ -408,7 +415,7 @@ export class NetworkDashboardDatabaseAdapter {
       series: rows,
       totals: {
         intents: sum('intents'), negotiations: sum('negotiations'), agreed: sum('agreed'),
-        opportunities: sum('opportunities'), feesCents: sum('feesCents'),
+        firstYes: sum('firstYes'), opportunities: sum('opportunities'), feesCents: sum('feesCents'),
         membersJoined: num(tot.members), agentsActive: num(tot.agents),
       },
       timing: {

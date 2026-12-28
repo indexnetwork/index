@@ -166,7 +166,7 @@
 .nd-tick { font-size: 10px; fill: var(--nd-ink-3); font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
 .nd-spark { display: block; width: 100%; height: 44px; margin-bottom: 4px; }
 .nd-daily { display: block; width: 100%; height: auto; margin-top: 6px; }
-.nd-dailies { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 22px; }
+.nd-dailies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 22px; }
 @media (max-width: 760px) { .nd-dailies { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .nd-daily-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--nd-ink-2); }
 .nd-daily-h b { font-weight: 500; color: var(--nd-ink); font-variant-numeric: tabular-nums; }
