@@ -17,11 +17,53 @@ function targetFor(tool: string | undefined, input: Json | null, result: Json): 
   if (personId) return { page: 'home', personId };
   const opportunityId = str(input?.opportunityId) ?? str((result.opportunity as Json | undefined)?.id);
   if (opportunityId) return { page: 'home', opportunityId };
-  const intentId = str(input?.intentId) ?? str((result.intent as Json | undefined)?.id);
+  // create_intent answers with intentId at the top; get_intent and update_intent with intent.id.
+  const intentId = str(input?.intentId) ?? str(result.intentId) ?? str((result.intent as Json | undefined)?.id);
   if (intentId && !intentId.startsWith('opportunity:')) return { page: 'intent', intentId };
   if (tool === 'list_intents' || (!tool && result.intents && !result.opportunities)) return { page: 'intents' };
   if (tool === 'get_my_profile' || tool === 'update_my_profile' || (!tool && result.profile && !result.opportunities)) return { page: 'profile' };
   return { page: 'home' };
+}
+
+/** How often the open app reloads, so new matches, questions and intents show up without reopening it. */
+const REFRESH_MS = 20_000;
+
+/** open_index's arguments for the place an app payload opened on. */
+function openArgs(open: IndexTarget | undefined): Json {
+  if (open?.intentId) return { intentId: open.intentId };
+  if (open?.opportunityId) return { opportunityId: open.opportunityId };
+  return open?.page && open.page !== 'home' && open.page !== 'intent' ? { page: open.page } : {};
+}
+
+/**
+ * Keeps the app's payload current: reloads it from open_index every
+ * REFRESH_MS while the panel is visible, and at once when it comes back into
+ * view. A new tool result starts over from that result. `tick` counts
+ * reloads, for views that fetch their own data.
+ */
+function useLive(base: Json | null, resultKey: string) {
+  const [fresh, setFresh] = useState<Json | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { setFresh(null); }, [resultKey]);
+  useEffect(() => {
+    if (!base) return;
+    const args = openArgs(base.open as IndexTarget | undefined);
+    let live = true;
+    let busy = false;
+    const reload = () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      callTool('open_index', args)
+        .then((next) => { if (live) { setFresh(next); setTick((n) => n + 1); } })
+        .catch(() => undefined)
+        .finally(() => { busy = false; });
+    };
+    const timer = window.setInterval(reload, REFRESH_MS);
+    const onShow = () => { if (document.visibilityState === 'visible') reload(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { live = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onShow); };
+  }, [base]);
+  return { data: fresh ?? base, tick };
 }
 
 function Root() {
@@ -44,10 +86,11 @@ function Root() {
   }, [resultKey]);
   // The app belongs beside the chat: ask for the panel if the host started it inline.
   useEffect(() => { if (displayMode === 'inline' && canDisplay('fullscreen')) void requestMode('fullscreen'); }, [displayMode]);
-  const data = whole ?? app;
+  const base = whole ?? app;
+  const { data, tick } = useLive(base, resultKey);
   if (failed) return <div class="ix-empty">couldn't open index. try again in a moment.</div>;
   if (!data) return <div class="ix-empty">loading index…</div>;
-  return <HomeView data={data} />;
+  return <HomeView data={data} tick={tick} />;
 }
 
 void ready.finally(() => render(<Root />, document.getElementById('root')!));

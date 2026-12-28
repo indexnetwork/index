@@ -28,7 +28,7 @@ type Page = { name: 'home' } | { name: 'intents' } | { name: 'intent'; intent: I
  * the person you pick in a pane on the right; on a narrow panel the pane
  * takes the whole width and "◂ back" returns.
  */
-export function HomeView({ data }: { data: Record<string, unknown> }) {
+export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; tick?: number }) {
   const { displayMode, link } = useHost();
   const opportunities = (data.opportunities as Opportunity[] | undefined) ?? [];
   const intents = (data.intents as Intent[] | undefined) ?? [];
@@ -130,7 +130,7 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
       </PageCol>
     )
     : page.name === 'intent' ? (
-      <IntentPage intent={page.intent} d={d} picked={person?.id} onPick={setPerson} onBack={() => go({ name: 'intents' })} />
+      <IntentPage intent={intents.find((i) => i.id === page.intent.id) ?? page.intent} tick={tick} d={d} picked={person?.id} onPick={setPerson} onBack={() => go({ name: 'intents' })} />
     )
     : (
       <PageCol title="profile" sub="what other people's agents read before suggesting a meeting.">
