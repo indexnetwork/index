@@ -16,7 +16,7 @@ export default function HeroAccess() {
     <div className="home-access">
       <div className="home-platforms">
         <Link className="home-platform" to="/login">
-          Open app
+          Get Index
           <span className="home-platform-arrow" aria-hidden="true">{"→"}</span>
         </Link>
         <CopyPromptButton className="home-platform home-platform--secondary" icon={<CopyIcon />} label="Copy prompt for your agent" />

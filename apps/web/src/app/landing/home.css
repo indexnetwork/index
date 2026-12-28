@@ -212,6 +212,14 @@
 }
 /* Hover zooms in: the product view comes forward and the painting drifts a little further. */
 .site .home-run-scene:hover { color: inherit; }
+/* A screenshot cropped to the same shape as the drawn views, so the shots line up. */
+.home-run-img {
+  display: block;
+  height: auto;
+  aspect-ratio: 1040 / 640;
+  object-fit: cover;
+  object-position: top left;
+}
 .home-run-shot:hover .pm-frame { transform: scale(1.05); }
 .home-run-shot:hover .home-run-scene::before { transform: scale(1.08); }
 @media (prefers-reduced-motion: reduce) {
