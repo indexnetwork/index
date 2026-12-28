@@ -6,7 +6,11 @@
  * fixtures shaped like Index's real tool results.
  *
  *   ?theme=light|dark
- *   ?scene=chat|link|sidebar
+ *   ?scene=chat|link|sidebar|demo
+ *
+ * demo is the sidebar app alone, driven step by step from window.indexDemo
+ * (preview/record-demo.mjs films it): an intent typed into the composer, the agent
+ * finding a match, accepting it, then the chat.
  */
 import { AppBridge, PostMessageTransport, type McpUiDisplayMode, type McpUiHostContext } from '@modelcontextprotocol/ext-apps/app-bridge';
 
@@ -14,7 +18,7 @@ import * as fx from './fixtures';
 
 type Json = Record<string, unknown>;
 type Theme = 'light' | 'dark';
-type Scene = 'chat' | 'link' | 'sidebar';
+type Scene = 'chat' | 'link' | 'sidebar' | 'demo';
 
 const params = new URLSearchParams(location.search);
 let theme: Theme = params.get('theme') === 'dark' ? 'dark' : 'light';
@@ -48,7 +52,45 @@ function indexResult(result: Json, summary: string) {
 }
 const DESTRUCTIVE = new Set(['accept_opportunity', 'reject_opportunity']);
 
+/* ── The demo scene's story, one stage at a time ────────────────────────── */
+const DEMO = scene === 'demo';
+const demo = { intentMade: false, stage: 0, accepted: false, chat: [] as Json[] };
+const byId = (id: string) => fx.opportunities.find((o) => o.id === id) as Json;
+const noor = { id: 'op-noor', status: 'negotiating', negotiating: true, viewerCommitted: false, peerChat: null, priorOpportunity: null, headline: 'Noor could help with outage forecasting', url: 'https://index.network/o/op-noor', peer: { userId: 'u-noor', name: 'Noor Haddad', avatar: null, url: 'https://index.network/u/u-noor' }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+/** The cofounder intent's matches: none, then two conversations, then Lena agreed. */
+function demoMatches(): Json[] {
+  if (demo.stage === 0) return [];
+  const lena = demo.stage === 1 ? { ...byId('op-lena'), status: 'negotiating', negotiating: true }
+    : demo.accepted ? { ...byId('op-lena'), viewerCommitted: true, peerChat: { url: 'https://index.network/u/u-lena/chat' } }
+      : byId('op-lena');
+  return [lena, noor];
+}
+function demoTool(name: string, args: Json) {
+  const intents = demo.intentMade ? fx.intents : fx.intents.filter((i) => i.id !== 'in-cofounder');
+  const home = [byId('op-mika'), byId('op-june'), ...demoMatches()];
+  switch (name) {
+    case 'list_opportunities': return indexResult({ opportunities: args.intentId === 'in-cofounder' ? demoMatches() : [], pagination: { limit: 50, offset: 0, count: 0 } }, 'Opportunities');
+    case 'get_intent_conversation': return indexResult({ conversations: [] }, 'Questions');
+    case 'list_intents': return indexResult({ intents, pagination: { page: 1, limit: 20, total: intents.length } }, 'Intents');
+    case 'accept_opportunity': demo.accepted = true; return undefined;
+    case 'get_chat': return indexResult({ messages: args.peerUserId === 'u-lena' ? demo.chat : [] }, 'Chat');
+    case 'send_chat_message': {
+      const message = { id: `c-${demo.chat.length}`, mine: true, text: args.text, at: new Date().toISOString() };
+      demo.chat.push(message);
+      setTimeout(() => demo.chat.push({ id: 'c-reply', mine: false, text: "Hi Alex! Thursday works. I've wanted to talk to a team working on outages for a while.", at: new Date().toISOString() }), 2600);
+      return indexResult({ message }, 'Sent');
+    }
+    case 'open_index': {
+      const open = args.intentId ? { page: 'intent', intentId: args.intentId } : { page: 'home' };
+      return indexResult({ opportunities: home, intents, conversations: [], profile: fx.profile, missing: [], open, focus: null }, 'Index opened');
+    }
+    default: return undefined;
+  }
+}
+
 function callIndexTool(name: string, args: Json) {
+  const staged = DEMO ? demoTool(name, args) : undefined;
+  if (staged) return staged;
   const opportunityId = String(args.opportunityId ?? '');
   const findOpp = () => fx.opportunities.find((o) => o.id === opportunityId) as Json | undefined;
   switch (name) {
@@ -160,7 +202,7 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
 
   bridge.oncalltool = async ({ name, arguments: args = {} }) => {
     logEvent('tools/call', `${name} ${JSON.stringify(args)}`);
-    if (DESTRUCTIVE.has(name) && !(await confirmTool(name, args))) {
+    if (DESTRUCTIVE.has(name) && !DEMO && !(await confirmTool(name, args))) {
       return { isError: true, content: [{ type: 'text', text: '{"success":false,"code":"denied","error":"You denied this in ChatGPT."}' }] };
     }
     await new Promise((r) => setTimeout(r, 250));
@@ -282,7 +324,7 @@ function openSidebarApp(path?: string) {
 
 function boot() {
   applyTheme(theme);
-  conversation();
+  if (!DEMO) conversation();
   $('#nav-index').onclick = () => openSidebarApp('/');
   $('#nav-chat').onclick = () => { document.body.classList.remove('app-open'); $('#nav-index').classList.remove('on'); };
   $('#app-close').onclick = () => { document.body.classList.remove('app-open'); $('#nav-index').classList.remove('on'); };
@@ -292,8 +334,38 @@ function boot() {
   syncLinks();
 
   if (scene === 'sidebar') openSidebarApp('/');
+  if (DEMO) startDemo();
   // A card's deep link: the sidebar app opens on that person.
   if (scene === 'link') openSidebarApp('/o/op-lena');
+}
+
+/**
+ * The demo's controls, for the recorder: type into ChatGPT's composer, send
+ * it (ChatGPT makes the intent and the app opens on it), move the story on.
+ */
+function startDemo() {
+  document.body.classList.add('app-open');
+  $('#nav-index').classList.add('on');
+  $('.sb-chat.on')?.classList.remove('on');
+  const host = $('#app-surface');
+  const shell = el('div', 'widget app-widget');
+  const inner = el('div', 'widget-slot');
+  shell.append(inner);
+  host.append(shell);
+  mountWidget(inner, { view: 'home', tool: 'open_index', mode: 'fullscreen', available: ['fullscreen'], docked: true });
+  const box = $('.composer .grow');
+  (window as unknown as { indexDemo: Json }).indexDemo = {
+    type: (text: string) => { box.textContent = text; box.classList.toggle('typed', !!text); },
+    send: () => {
+      box.textContent = 'Ask anything';
+      box.classList.remove('typed');
+      demo.intentMade = true;
+      const created = { intentId: 'in-cofounder', intent: fx.intents[0] };
+      void sidebarBridge?.sendToolInput({ arguments: { description: fx.intents[0]!.description } });
+      void sidebarBridge?.sendToolResult(indexResult(created, 'Intent created') as never);
+    },
+    stage: (n: number) => { demo.stage = n; },
+  };
 }
 
 function syncLinks() {

@@ -131,12 +131,17 @@ function ChatScreen() {
         <span className="gpt-light gpt-light--r" /><span className="gpt-light gpt-light--y" /><span className="gpt-light gpt-light--g" />
         <span className="gpt-window-url">chatgpt.com</span>
       </div>
-      <img
+      <video
         className="gpt-window-img"
-        src="/site/chatgpt-hero.webp"
-        width={3200}
-        height={2000}
-        alt="ChatGPT with the Index app open beside the chat: questions from agents to answer with one tap, two matches waiting on accept or pass, and June's profile in the side panel"
+        src="/site/chatgpt-demo.mp4"
+        poster="/site/chatgpt-demo-poster.webp"
+        width={1920}
+        height={1200}
+        autoPlay
+        muted
+        loop
+        playsInline
+        aria-label="Index opened from ChatGPT's sidebar: you type what you're looking for, Index makes it an intent, your agent talks with two people, Lena's agent agrees, you accept, and the chat with Lena opens"
       />
     </div>
   );
