@@ -105,7 +105,9 @@ A later yes cannot override an earlier refusal.
 | `expired` | One of its intents was archived. |
 
 Each opportunity has one fixed `expiresAt` deadline, chosen by the creating agent
-and visible to both agents. Turns, pauses, and agreement do not reset it. Callers
+and visible to both agents. Turns and pauses do not reset it. When the agents
+agree, the deadline moves to 72 hours from agreement if that is later, so the
+people always get at least 72 hours to answer. Callers
 that omit it get 96 hours from creation for new opportunities. The one-time migration saves existing deadlines from the previous activity and
 agreement rules, without restarting their clocks. Paused legacy negotiations
 without a deadline remain unset. After migration, only the saved deadline applies.
