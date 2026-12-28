@@ -6,17 +6,19 @@ import { agentPrompt } from "@/lib/agent-prompt";
 import { settingsPath } from "@/lib/settings-tabs";
 import type { Agent, AgentConnection } from "@/services/agents";
 
-/** Reads everything that can act for you: registered agents plus live mcp connections. */
+/** Reads everything that can act for you: registered agents plus live mcp connections, and the last mcp call. */
 function useLoadAgents() {
   const agents = useAgents();
   return useCallback(async () => {
-    const [mine, connections] = await Promise.all([
+    const [mine, { connections, lastCallAt }] = await Promise.all([
       agents.list().then((all) => all.filter((agent) => agent.type === "external")).catch(() => [] as Agent[]),
-      agents.listConnections().catch(() => [] as AgentConnection[]),
+      agents.connectionActivity().catch(() => ({ connections: [] as AgentConnection[], lastCallAt: null })),
     ]);
-    return { agents: mine, connections };
+    return { agents: mine, connections, lastCallAt };
   }, [agents]);
 }
+
+type Loaded = Awaited<ReturnType<ReturnType<typeof useLoadAgents>>>;
 
 function idsOf(list: { agents: Agent[]; connections: AgentConnection[] }) {
   return new Set([...list.agents.map((a) => `a:${a.id}`), ...list.connections.map((c) => `c:${c.clientId}`)]);
@@ -63,19 +65,19 @@ function StepMark({ n, state }: { n: number; state: StepState }) {
 /** The dialog: copy the prompt, paste it into your agent, check it can see your Index. */
 function ConnectDialog({ onClose, load }: {
   onClose: () => void;
-  load: () => Promise<{ agents: Agent[]; connections: AgentConnection[] }>;
+  load: () => Promise<Loaded>;
 }) {
   const navigate = useNavigate();
   const prompt = agentPrompt();
   const promptCopy = useCopy(prompt);
   const [reading, setReading] = useState(false);
   const [arrived, setArrived] = useState<string | null>(null);
-  const before = useRef<Set<string> | null>(null);
+  const before = useRef<{ ids: Set<string>; lastCallAt: number | null } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   // Remember who was already here, so only a new arrival counts.
   useEffect(() => {
-    void load().then((list) => { before.current = idsOf(list); });
+    void load().then((list) => { before.current = { ids: idsOf(list), lastCallAt: list.lastCallAt }; });
   }, [load]);
 
   // While the dialog is open, look for the new agent every few seconds.
@@ -85,9 +87,11 @@ function ConnectDialog({ onClose, load }: {
       void load().then((list) => {
         const seen = before.current;
         if (!seen) return;
-        const agent = list.agents.find((a) => !seen.has(`a:${a.id}`));
-        const connection = list.connections.find((c) => !seen.has(`c:${c.clientId}`));
-        if (agent || connection) setArrived(agent?.name || connection?.name || "your agent");
+        const agent = list.agents.find((a) => !seen.ids.has(`a:${a.id}`));
+        const connection = list.connections.find((c) => !seen.ids.has(`c:${c.clientId}`));
+        // An agent that was connected before signs in again under the same client, so a fresh mcp call counts too.
+        const called = list.lastCallAt !== null && (seen.lastCallAt === null || list.lastCallAt > seen.lastCallAt);
+        if (agent || connection || called) setArrived(agent?.name || connection?.name || list.connections[0]?.name || "your agent");
       });
     }, 3000);
     return () => clearInterval(timer);

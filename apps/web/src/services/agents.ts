@@ -82,6 +82,15 @@ export const createAgentsService = (api: ReturnType<typeof useAuthenticatedAPI>)
     return Array.isArray(response.connections) ? response.connections : [];
   },
 
+  /** Connections plus when any agent last called your Index over MCP (ms). A reconnecting agent adds no connection; lastCallAt still moves. */
+  connectionActivity: async (): Promise<{ connections: AgentConnection[]; lastCallAt: number | null }> => {
+    const response = await api.get<{ connections?: AgentConnection[]; lastCallAt?: number | null }>('/agents/connections');
+    return {
+      connections: Array.isArray(response.connections) ? response.connections : [],
+      lastCallAt: typeof response.lastCallAt === 'number' ? response.lastCallAt : null,
+    };
+  },
+
   revokeConnection: async (clientId: string): Promise<void> => {
     await api.delete<void>(`/agents/connections/${encodeURIComponent(clientId)}`);
   },

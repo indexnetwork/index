@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 
+import { getRedisClient } from '../../adapters/cache.adapter';
 import { authenticateApiKey, SessionOnlyGuard } from '../../guards/auth.guard';
 import { userService } from '../../services/user.service';
 import { log } from '../log';
@@ -13,7 +14,7 @@ import { mcpInstructions } from './mcp.instructions';
 import { checkProfile } from './mcp.profile';
 import { instrumentMcpServer, logMcpInitialize, type RpcMessage } from './mcp.telemetry';
 import { registerMcpTools } from './mcp.tools';
-import type { McpPrincipal } from './mcp.types';
+import { mcpLastCallKey, type McpPrincipal } from './mcp.types';
 
 // `src/` and `dist/` sit at the same depth, and `package.json` is outside `rootDir`, so it cannot be imported.
 const { version } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -159,9 +160,16 @@ function createIndexMcpServer(
   return server;
 }
 
+/** Stamp the user's last MCP call; never blocks or fails the request. */
+function stampLastCall(userId: string): void {
+  getRedisClient().set(mcpLastCallKey(userId), String(Date.now()), 'EX', 7 * 24 * 60 * 60)
+    .catch((error: unknown) => logger.warn('MCP last-call stamp failed', { userId, error: String(error) }));
+}
+
 /** Serve one stateless MCP request, in either protocol era, with no protocol session state. */
 export async function handleMcpRequest(request: Request, principal: McpPrincipal): Promise<Response> {
   const messages = await parseRpcMessages(request);
+  stampLastCall(principal.userId);
   logMcpInitialize(messages, principal);
   const onboarding = await firstConnection(messages, principal);
   const profileMissing = await checkProfile(messages, principal, onboarding === 'result');

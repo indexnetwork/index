@@ -16,3 +16,6 @@ export interface McpPrincipal {
   /** Profile fields still empty, set at most daily so the result reminds the owner's agent. */
   profileMissing?: Array<'intro' | 'location' | 'links'>;
 }
+
+/** Where the last MCP call of a user is kept, so the web's connect dialog can see an agent arrive. */
+export const mcpLastCallKey = (userId: string) => `mcp:last-call:${userId}`;

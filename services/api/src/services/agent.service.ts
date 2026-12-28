@@ -1,7 +1,9 @@
 import { agentDatabaseAdapter, type AgentRegistryStore, type AgentRow, type McpClientRow } from '../adapters/agent.database.adapter';
+import { getRedisClient } from '../adapters/cache.adapter';
 import { userDatabaseAdapter } from '../adapters/database.adapter';
 import { log } from '../lib/log';
 import { deleteSeatSubscriptions } from '../lib/mcp/mcp.seat-store';
+import { mcpLastCallKey } from '../lib/mcp/mcp.types';
 
 const logger = log.service.from('AgentService');
 
@@ -103,6 +105,12 @@ export class AgentService {
   /** MCP clients connected to the user's Index over OAuth. */
   async listMcpClients(userId: string): Promise<McpClientRow[]> {
     return this.db.listMcpClientsForUser(userId);
+  }
+
+  /** When any agent last called the user's MCP (ms), or null; a reconnecting agent adds no new client, so this shows it arriving. */
+  async lastMcpCallAt(userId: string): Promise<number | null> {
+    const stamp = await getRedisClient().get(mcpLastCallKey(userId)).catch(() => null);
+    return stamp ? Number(stamp) : null;
   }
 
   /**
