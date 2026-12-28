@@ -3,38 +3,9 @@
 
 .site-section:target { scroll-margin-top: 24px; }
 
-/* ---------- install options: plugin and Dot prompt ---------- */
-.gpt-ways {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 28px 40px;
-  padding-top: 28px;
-  border-top: 1px solid var(--divider);
-}
-.gpt-way { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.gpt-way-title {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--sans);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: var(--ink);
-}
-.gpt-way-num {
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  font-family: var(--mono);
-  font-size: 11px;
-  background: var(--tag-bg);
-  color: var(--tag-ink);
-}
+/* ---------- install ---------- */
+.gpt-install { gap: 16px; }
 .gpt-way-body { margin: 0; font-size: 14px; line-height: 1.6; font-weight: 300; color: var(--body); text-wrap: pretty; }
-.gpt-way .site-btn-row { gap: 16px; }
 
 .gpt-prompt {
   display: flex;
@@ -60,9 +31,9 @@
 }
 .site .gpt-prompt-copy:hover { color: var(--blue); }
 
-@media (max-width: 640px) {
-  .gpt-ways { grid-template-columns: minmax(0, 1fr); }
-}
+/* Dots: a separate block at the bottom, set off by a rule */
+.gpt-dots { margin-top: 24px; padding-top: 56px; border-top: 1px solid var(--divider); padding-bottom: 40px; }
+.gpt-dot-setup { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 
 /* ---------- hero stage: a real screen of Index in ChatGPT, on the landscape ---------- */
 .gpt-stage {

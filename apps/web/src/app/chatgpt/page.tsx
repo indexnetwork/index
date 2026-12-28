@@ -81,43 +81,32 @@ function useCopy(text: string) {
   return { copied, copy };
 }
 
-/** Two ways in: the plugin for ChatGPT, or a prompt that makes a Dot your negotiator. */
-function InstallOptions() {
+/** Add the Index plugin to ChatGPT. */
+function PluginInstall() {
+  return (
+    <div className="site-btn-row gpt-install">
+      <a className="site-btn" href={CHATGPT_PLUGIN_URL} target="_blank" rel="noreferrer">Add to ChatGPT</a>
+      <a className="site-arrow-link" href={docsUrl("/use/chatgpt")} target="_blank" rel="noreferrer">Read the docs ↗</a>
+    </div>
+  );
+}
+
+/** The prompt that makes a Dot the owner's negotiator, with a copy button. */
+function DotPrompt() {
   const prompt = seatPrompt("dots");
   const { copied, copy } = useCopy(prompt);
-
   return (
-    <div className="gpt-ways">
-      <div className="gpt-way">
-        <h2 className="gpt-way-title">
-          <span className="gpt-way-num" aria-hidden="true">1</span>
-          ChatGPT
-        </h2>
-        <p className="gpt-way-body">Add the Index Network plugin, sign in, and ask who could help with what you&rsquo;re working on.</p>
-        <div className="site-btn-row">
-          <a className="site-btn" href={CHATGPT_PLUGIN_URL} target="_blank" rel="noreferrer">Add to ChatGPT</a>
-          <a className="site-arrow-link" href={docsUrl("/use/chatgpt")} target="_blank" rel="noreferrer">Read the docs ↗</a>
-        </div>
-      </div>
-      <div className="gpt-way">
-        <h2 className="gpt-way-title">
-          <span className="gpt-way-num" aria-hidden="true">2</span>
-          ChatGPT Dots
-        </h2>
-        <p className="gpt-way-body">Paste this into a chat with your Dot, and it negotiates for you.</p>
-        <div className="gpt-prompt">
-          <code>{prompt}</code>
-          <button
-            type="button"
-            className="gpt-prompt-copy"
-            onClick={copy}
-            aria-label={copied ? "Copied" : "Copy prompt"}
-            title={copied ? "Copied" : "Copy prompt"}
-          >
-            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-          </button>
-        </div>
-      </div>
+    <div className="gpt-prompt">
+      <code>{prompt}</code>
+      <button
+        type="button"
+        className="gpt-prompt-copy"
+        onClick={copy}
+        aria-label={copied ? "Copied" : "Copy prompt"}
+        title={copied ? "Copied" : "Copy prompt"}
+      >
+        {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+      </button>
     </div>
   );
 }
@@ -201,7 +190,7 @@ function ChatGPTPage() {
           talking like you do now, and it comes back when there&rsquo;s someone worth meeting: a
           cofounder, an investor, someone who already solved the problem you&rsquo;re stuck on.
         </p>
-        <InstallOptions />
+        <PluginInstall />
         <div className="gpt-stage">
           <Backdrop className="gpt-backdrop--hero">
             <ChatScreen />
@@ -233,7 +222,37 @@ function ChatGPTPage() {
         <InChat />
       </section>
 
-      <section id="dots" className="site-section">
+
+      <section className="site-section">
+        <h3 className="site-h3 site-h3--sm">Finds the right people, quietly</h3>
+        <div className="hermes-built">
+          {BUILT_FOR.map((b) => (
+            <div key={b.lead}>
+              <h4 className="site-col-title">{b.lead}</h4>
+              <p className="site-p">{b.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section id="protocol" className="site-section">
+        <h2 className="site-tag">Open source</h2>
+        <h3 className="site-h3 site-h3--sm">Control how you discover other people</h3>
+        <p className="site-p">
+          Intents, networks, negotiation, and opportunities are open building blocks. Compose them
+          into products for sales, recruiting, dating, and marketplaces, or build your own:
+        </p>
+        <DevGuides />
+        <GithubStars />
+      </section>
+
+      <section className="site-section hermes-cta">
+        <h3 className="site-h3 site-h3--sm">Try Index in ChatGPT</h3>
+        <p className="site-p">Add the plugin, sign in, and ask who could help with what you&rsquo;re working on.</p>
+        <PluginInstall />
+      </section>
+
+      <section id="dots" className="site-section gpt-dots">
         <h2 className="site-tag">ChatGPT Dots</h2>
         <h3 className="site-h3 site-h3--sm">Let your Dot negotiate for you</h3>
         <p className="site-p">
@@ -243,6 +262,11 @@ function ChatGPTPage() {
           whether you two should meet. Whoever speaks for you holds your seat. Hand it to your
           Dot, and the agent that already knows you does the talking.
         </p>
+        <div className="gpt-dot-setup">
+          <p className="gpt-way-body">Paste this into a chat with your Dot. It adds Index, and once you sign in, it sets itself up and takes your seat.</p>
+          <DotPrompt />
+          <a className="site-arrow-link" href={docsUrl("/use/chatgpt#negotiate-for-you")} target="_blank" rel="noreferrer">How it works ↗</a>
+        </div>
         <div className="gpt-dot-row">
           <div className="gpt-dot-list">
             {DOT_DOES.map((b) => (
@@ -270,35 +294,6 @@ function ChatGPTPage() {
           <a href="/agents">Agents</a>. If ChatGPT stops renewing the Dot&rsquo;s task, Index takes
           the seat back on its own.
         </p>
-      </section>
-
-      <section className="site-section">
-        <h3 className="site-h3 site-h3--sm">Finds the right people, quietly</h3>
-        <div className="hermes-built">
-          {BUILT_FOR.map((b) => (
-            <div key={b.lead}>
-              <h4 className="site-col-title">{b.lead}</h4>
-              <p className="site-p">{b.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section id="protocol" className="site-section">
-        <h2 className="site-tag">Open source</h2>
-        <h3 className="site-h3 site-h3--sm">Control how you discover other people</h3>
-        <p className="site-p">
-          Intents, networks, negotiation, and opportunities are open building blocks. Compose them
-          into products for sales, recruiting, dating, and marketplaces, or build your own:
-        </p>
-        <DevGuides />
-        <GithubStars />
-      </section>
-
-      <section className="site-section hermes-cta">
-        <h3 className="site-h3 site-h3--sm">Try Index in ChatGPT</h3>
-        <p className="site-p">Add the plugin, and hand your Dot the seat when you&rsquo;re ready.</p>
-        <InstallOptions />
       </section>
     </SiteLayout>
   );
