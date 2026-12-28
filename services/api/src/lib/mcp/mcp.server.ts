@@ -2,9 +2,14 @@ import { readFileSync } from 'node:fs';
 
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 
+import { eq } from 'drizzle-orm';
+
 import { getRedisClient } from '../../adapters/cache.adapter';
 import { authenticateApiKey, SessionOnlyGuard } from '../../guards/auth.guard';
+import { oauthApplications } from '../../schemas/database.schema';
 import { userService } from '../../services/user.service';
+import { knownMcpClientName } from '../betterauth/mcp-known-clients';
+import db from '../drizzle/drizzle';
 import { log } from '../log';
 
 import { attachWidgetsToTools, mcpAppsEnabled, registerWidgetResources } from './apps/mcp.apps';
@@ -14,7 +19,7 @@ import { mcpInstructions } from './mcp.instructions';
 import { checkProfile } from './mcp.profile';
 import { instrumentMcpServer, logMcpInitialize, type RpcMessage } from './mcp.telemetry';
 import { registerMcpTools } from './mcp.tools';
-import { mcpLastCallKey, type McpPrincipal } from './mcp.types';
+import { mcpLastCallKey, type McpCredential, type McpPrincipal } from './mcp.types';
 
 // `src/` and `dist/` sit at the same depth, and `package.json` is outside `rootDir`, so it cannot be imported.
 const { version } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -126,11 +131,28 @@ async function firstConnection(messages: RpcMessage[], principal: McpPrincipal):
   }
 }
 
+/**
+ * Whether the credential is ChatGPT's own OAuth client: its redirect goes to
+ * chatgpt.com, which a client can't claim by name alone.
+ */
+async function isChatGptClient(credential: McpCredential | undefined): Promise<boolean> {
+  if (credential?.kind !== 'oauth') return false;
+  try {
+    const [row] = await db.select({ urls: oauthApplications.redirectUrls }).from(oauthApplications)
+      .where(eq(oauthApplications.clientId, credential.id)).limit(1);
+    return (row?.urls ?? '').split(/[\s,]+/).some((url) => knownMcpClientName(url) === 'ChatGPT');
+  } catch {
+    // ChatGPT still gets its domain through openai/widgetDomain.
+    return false;
+  }
+}
+
 /** Build a fresh owner-scoped MCP server for one stateless HTTP request. */
 function createIndexMcpServer(
   principal: McpPrincipal,
   onboarding: 'instructions' | 'result' | null,
   profileMissing: McpPrincipal['profileMissing'] | null,
+  chatgpt: boolean,
 ): McpServer {
   const server = new McpServer({
     name: 'index',
@@ -147,7 +169,7 @@ function createIndexMcpServer(
   instrumentMcpServer(server, principal);
   if (mcpAppsEnabled()) {
     attachWidgetsToTools(server);
-    registerWidgetResources(server);
+    registerWidgetResources(server, chatgpt);
   }
   registerMcpTools(server, {
     ...principal,
@@ -173,6 +195,9 @@ export async function handleMcpRequest(request: Request, principal: McpPrincipal
   logMcpInitialize(messages, principal);
   const onboarding = await firstConnection(messages, principal);
   const profileMissing = await checkProfile(messages, principal, onboarding === 'result');
-  const handler = createMcpHandler(() => createIndexMcpServer(principal, onboarding, profileMissing));
+  // Only resource reads carry the app's domain, so only they look up the client.
+  const readsResources = mcpAppsEnabled() && messages.some((m) => m.method?.startsWith('resources/'));
+  const chatgpt = readsResources && await isChatGptClient(principal.credential);
+  const handler = createMcpHandler(() => createIndexMcpServer(principal, onboarding, profileMissing, chatgpt));
   return handler.fetch(request);
 }

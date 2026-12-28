@@ -98,15 +98,17 @@ const DISPLAY_MODES = { availableDisplayModes: ['fullscreen'], preferredDisplayM
 /**
  * List one ui:// resource per widget view.
  *
- * No standard `ui.domain`: each host expects its own value there and rejects
- * another's (Claude wants `<sha256(connector url)[:32]>.claudemcpcontent.com`
- * and blocks the app on anything else), and without it every host uses its
- * default sandbox. ChatGPT gets its app domain through its own alias,
- * `openai/widgetDomain`, which no other host reads.
+ * `ui.domain` is host-specific: ChatGPT reads it as the app's domain, Claude
+ * validates it against `<sha256(connector url)[:32]>.claudemcpcontent.com` and
+ * blocks the app on anything else (Grok showed the app blocked with it too). So only
+ * ChatGPT's client gets it; every other host gets none and uses its default
+ * sandbox. `openai/widgetDomain` (ChatGPT's alias, read by no other host)
+ * carries the same domain to ChatGPT on every request.
  */
-export function registerWidgetResources(server: McpServer): void {
+export function registerWidgetResources(server: McpServer, chatgpt: boolean): void {
   const ui = {
     prefersBorder: false,
+    ...(chatgpt && { domain: WEB_APP_URL }),
     csp: { connectDomains: [], resourceDomains: resourceDomains() },
   };
   for (const view of WIDGET_VIEWS) {
