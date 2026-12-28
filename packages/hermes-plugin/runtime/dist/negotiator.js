@@ -46607,7 +46607,7 @@ async function wake(input) {
         type: "object",
         additionalProperties: false,
         properties: {
-          expiresAt: { type: "string", description: "Choose a future ISO 8601 deadline for the opportunities created by this call, based on the intent timing. Both agents see this same fixed deadline; turns and acceptance do not extend it. Allow time for both people to respond." },
+          expiresAt: { type: "string", description: "Choose a future ISO 8601 deadline for the opportunities created by this call, based on the intent timing. Both agents see this same fixed deadline; turns do not extend it. Once the agents agree, the people always get at least 72 more hours." },
           plan: { type: "string", minLength: 1 },
           queries: {
             type: "array",
