@@ -32,7 +32,7 @@
 .site .gpt-prompt-copy:hover { color: var(--blue); }
 
 /* Dots: a separate block at the bottom, set off by a rule */
-.gpt-dots { margin-top: 24px; padding-top: 56px; border-top: 1px solid var(--divider); padding-bottom: 40px; }
+.gpt-dots { margin-top: 24px; padding-top: 56px; border-top: 1px solid var(--divider); }
 .gpt-dot-setup { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 
 /* ---------- hero stage: a real screen of Index in ChatGPT, on the landscape ---------- */

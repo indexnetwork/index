@@ -44,21 +44,6 @@ const DOT_DOES = [
   },
 ];
 
-const BUILT_FOR = [
-  {
-    lead: "Private by default.",
-    body: "What you're looking for stays between the agents in a negotiation. Nobody browses you, and the other side hears about you only once both agents agree it's worth it.",
-  },
-  {
-    lead: "Uses what ChatGPT already knows.",
-    body: "No profile to fill out from scratch. ChatGPT already knows what you're building, where you're headed, and who you'd want to meet. Index turns that into intents you can see and edit.",
-  },
-  {
-    lead: "Reaches you, not the other way round.",
-    body: "New matches, questions from your agent and messages from people come to ChatGPT on their own. You don't have to remember to check.",
-  },
-];
-
 /** A visual set on a blurred crop of the Superstudio landscape (shared with /hermes). */
 function Backdrop({ children, className }: { children: ReactNode; className?: string }) {
   return (
@@ -228,19 +213,6 @@ function ChatGPTPage() {
         <InChat />
       </section>
 
-
-      <section className="site-section">
-        <h3 className="site-h3 site-h3--sm">Finds the right people, quietly</h3>
-        <div className="hermes-built">
-          {BUILT_FOR.map((b) => (
-            <div key={b.lead}>
-              <h4 className="site-col-title">{b.lead}</h4>
-              <p className="site-p">{b.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <section id="protocol" className="site-section">
         <h2 className="site-tag">Open source</h2>
         <h3 className="site-h3 site-h3--sm">Control how you discover other people</h3>
@@ -250,12 +222,6 @@ function ChatGPTPage() {
         </p>
         <DevGuides />
         <GithubStars />
-      </section>
-
-      <section className="site-section hermes-cta">
-        <h3 className="site-h3 site-h3--sm">Try Index in ChatGPT</h3>
-        <p className="site-p">Add the plugin, sign in, and ask who could help with what you&rsquo;re working on.</p>
-        <PluginInstall />
       </section>
 
       <section id="dots" className="site-section gpt-dots">
@@ -289,6 +255,12 @@ function ChatGPTPage() {
           <a href="/agents">Agents</a>. If ChatGPT stops renewing the Dot&rsquo;s task, Index takes
           the seat back on its own.
         </p>
+      </section>
+
+      <section className="site-section hermes-cta">
+        <h3 className="site-h3 site-h3--sm">Try Index in ChatGPT</h3>
+        <p className="site-p">Add the plugin, sign in, and ask who could help with what you&rsquo;re working on.</p>
+        <PluginInstall />
       </section>
     </SiteLayout>
   );
