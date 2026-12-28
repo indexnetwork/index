@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useAuthContext } from "@/contexts/AuthContext";
+import { useNetworksState } from "@/contexts/NetworksContext";
 import { useAuth } from "@/contexts/APIContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 import { APIError } from "@/lib/api";
@@ -73,6 +74,9 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
   const leaveEdit = useBack("/profile");
   const { tab: tabParam } = useParams();
   const { user, isAuthenticated, isLoading: authLoading, refetchUser, signOut } = useAuthContext();
+  const { networks } = useNetworksState();
+  // The steward email setting only matters to someone who runs a network with a steward.
+  const runsSteward = networks.some((n) => n.permissions?.steward?.enabled === true && n.user?.id === user?.id);
   const authService = useAuth();
   const { success, error } = useNotifications();
 
@@ -100,6 +104,7 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
     accepted?: boolean;
     messages?: boolean;
     morningBrief?: boolean;
+    steward?: boolean;
     introductions?: boolean;
     introducerReports?: "note" | "status" | "none";
   }>({});
@@ -252,12 +257,13 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
   }
 
 
-  const NOTIFY: Array<{ key: "opportunity" | "accepted" | "messages" | "morningBrief" | "introductions"; title: string; body: string }> = [
+  const NOTIFY: Array<{ key: "opportunity" | "accepted" | "messages" | "morningBrief" | "introductions" | "steward"; title: string; body: string }> = [
     { key: "opportunity", title: "an opportunity surfaces", body: "your agent found someone who meets your intents and wants you to review." },
     { key: "accepted", title: "an intro is accepted", body: "both of you said yes, and the chat opens on both sides." },
     { key: "messages", title: "a message arrives", body: "a connection wrote to you; emailed if unread after a minute." },
     { key: "introductions", title: "an introduction you made moves", body: "two people you introduced agreed, met, or went quiet, or one of them sent a note back." },
     { key: "morningBrief", title: "daily brief", body: "your agent looks again at 08:00, and emails you only when it needs you." },
+    { key: "steward", title: "a steward decides", body: "in a network you run, the steward let someone in, waitlisted them, or kept them out. reply to the email to undo." },
   ];
 
   const REPORTS: Array<{ value: "status" | "note" | "none"; title: string; body: string }> = [
@@ -385,7 +391,7 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
             <h2 className="st-h">tell me when</h2>
             <p className="st-note">index works in the background. choose what&apos;s worth interrupting you for.</p>
             <ul className="st-rows">
-              {NOTIFY.map(({ key, title, body: text }) => (
+              {NOTIFY.filter(({ key }) => key !== "steward" || runsSteward || notificationPreferences.steward === false).map(({ key, title, body: text }) => (
                 <li key={key}>
                   <label className="st-row">
                     <span className="st-row-text">

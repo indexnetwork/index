@@ -96,6 +96,8 @@ export interface NotificationPreferences {
   messages?: boolean;
   /** Absent means the morning wake, and its email, are on. */
   morningBrief?: boolean;
+  /** Absent means a network owner gets emails when the network's steward decides on someone. */
+  steward?: boolean;
   /** Absent means a toast when an introduction you made moves or hears back. */
   introductions?: boolean;
   /**

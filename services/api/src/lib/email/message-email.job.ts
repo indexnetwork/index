@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from 'drizzle-orm/sql';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm/sql';
 
 import { getRedisClient } from '../../adapters/cache.adapter';
 import db from '../drizzle/drizzle';
@@ -7,6 +7,9 @@ import * as schema from '../../schemas/database.schema';
 
 import { dmReplyAddress } from './reply-address';
 import { newMessageTemplate } from './templates/new-message.template';
+import { networkStewardChatTemplate, type StewardChatItem } from './templates/network-steward-chat.template';
+import { describeStewardMessages } from '../steward/steward-chat-about';
+import { stewardDatabaseAdapter } from '../../adapters/steward.database.adapter';
 import { executeSendEmail } from './transport.helper';
 
 const logger = log.job.from('MessageEmail');
@@ -27,12 +30,15 @@ interface UnreadMessage {
   text: string | null;
   senderName: string | null;
   senderId: string | null;
+  role: string | null;
+  metadata: Record<string, unknown> | null;
 }
 
 interface DueMessage {
   email: string;
   name: string;
   off: boolean;
+  stewardOff: boolean;
   messages: UnreadMessage[] | string | null;
 }
 
@@ -63,13 +69,19 @@ async function dueMessage(recipientId: string, conversationId: string): Promise<
         SELECT 1 FROM ${schema.userNotificationSettings} s
         WHERE s.user_id = u.id AND s.preferences->>'messages' = 'false'
       ) AS off,
+      EXISTS (
+        SELECT 1 FROM ${schema.userNotificationSettings} s
+        WHERE s.user_id = u.id AND s.preferences->>'steward' = 'false'
+      ) AS "stewardOff",
       unread.messages
     FROM ${schema.users} u
     LEFT JOIN LATERAL (
       SELECT json_agg(json_build_object(
         'text', m.parts->0->>'text',
         'senderName', sender.name,
-        'senderId', m.sender_id
+        'senderId', m.sender_id,
+        'role', m.role,
+        'metadata', m.metadata
       ) ORDER BY m.created_at) AS messages
       FROM ${schema.messages} m
       INNER JOIN ${schema.conversationParticipants} p
@@ -107,7 +119,13 @@ async function sendDue(member: string): Promise<void> {
   const conversationId = member.slice(split + 1);
   const due = await dueMessage(recipientId, conversationId);
   const messages = unreadMessages(due?.messages ?? null).filter((message) => message.text?.trim() && message.senderId);
-  if (!due || due.off === true || !due.email || !messages.length) return;
+  if (!due || !due.email || !messages.length) return;
+  const steward = await stewardNetworkOf(conversationId);
+  if (steward) {
+    if (due.stewardOff !== true) await sendSteward(recipientId, conversationId, due, messages, steward);
+    return;
+  }
+  if (due.off === true) return;
   const latest = messages[messages.length - 1];
   const senderName = latest.senderName?.trim() || 'Someone';
   const replyTo = dmReplyAddress(recipientId, conversationId) ?? undefined;
@@ -119,6 +137,50 @@ async function sendDue(member: string): Promise<void> {
     replyable: replyTo !== undefined,
   });
   await executeSendEmail({ to: due.email, from: fromHeader(senderName), kind: 'message', userId: recipientId, replyTo, ...email });
+}
+
+/** The network whose steward chat this is, or null for any other conversation. */
+async function stewardNetworkOf(conversationId: string): Promise<{ id: string; title: string; key: string | null } | null> {
+  const [row] = await db
+    .select({ id: schema.networks.id, title: schema.networks.title, key: schema.networks.key })
+    .from(schema.networks)
+    .where(and(
+      isNull(schema.networks.deletedAt),
+      sql`${schema.networks.permissions}->'steward'->>'conversationId' = ${conversationId}`,
+    ))
+    .limit(1);
+  return row ?? null;
+}
+
+/** What is new in a steward chat, to an owner: the steward's decisions, and what was said. */
+async function sendSteward(
+  recipientId: string,
+  conversationId: string,
+  due: DueMessage,
+  messages: UnreadMessage[],
+  network: { id: string; title: string; key: string | null },
+): Promise<void> {
+  const described = await describeStewardMessages(messages, stewardDatabaseAdapter);
+  const items: StewardChatItem[] = described.flatMap((message): StewardChatItem[] => {
+    if (message.about) return [{ kind: 'decision', about: message.about }];
+    // A decision line whose person is gone says nothing worth an email.
+    if (message.metadata?.kind === 'decision') return [];
+    const senderName = message.role === 'agent' ? 'steward' : message.senderName?.trim() || 'another owner';
+    return [{ kind: 'words', senderName, text: message.text ?? '' }];
+  });
+  if (!items.length) return;
+  const replyTo = dmReplyAddress(recipientId, conversationId) ?? undefined;
+  const email = networkStewardChatTemplate({
+    recipientName: due.name,
+    recipientId,
+    networkTitle: network.title,
+    items,
+    url: `${APP_URL}/${network.key ? encodeURIComponent(network.key) : `networks/${encodeURIComponent(network.id)}`}/steward`,
+    appUrl: APP_URL,
+    settingsUrl: `${APP_URL}/settings/notifications`,
+    replyable: replyTo !== undefined,
+  });
+  await executeSendEmail({ to: due.email, from: fromHeader(`${network.title} steward`), kind: 'steward', userId: recipientId, replyTo, ...email });
 }
 
 let started = false;

@@ -113,9 +113,12 @@ export class EmailReplyService {
       if (await this.conversations.isAgentDm(conversationId)) {
         return this.toTeam(email, 'conversation is not a direct message');
       }
-      await this.conversations.sendMessage(conversationId, userId, 'user', [{ kind: 'text', text }], {
+      const message = await this.conversations.sendMessage(conversationId, userId, 'user', [{ kind: 'text', text }], {
         metadata: { via: 'email' },
       });
+      // A reply to a steward email is an owner talking to the steward, as in the steward tab.
+      const messageId = (message as { id: string }).id;
+      void import('../steward/steward-events').then(({ publishStewardMessage }) => publishStewardMessage(conversationId, messageId)).catch(() => undefined);
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('Forbidden')) {
         return this.toTeam(email, 'not a participant in the conversation');
