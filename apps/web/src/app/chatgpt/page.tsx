@@ -285,11 +285,11 @@ function ChatGPTPage() {
             <img
               className="gpt-log-img"
               src="/site/chatgpt-crop-log.webp"
-              width={676}
-              height={1420}
+              width={800}
+              height={1920}
               loading="lazy"
               decoding="async"
-              alt="The agent log for a match with June: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
+              alt="The Index panel in ChatGPT on June's profile, with the agent log for your match: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
             />
           </Backdrop>
         </div>
