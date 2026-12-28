@@ -10,7 +10,7 @@ import { docsUrl } from "@/app/site/links";
 import MembersSee from "@/app/for-networks/MembersSee";
 import FeedsFlow from "./FeedsFlow";
 import HeroAccess from "./HeroAccess";
-import { HermesMock, MacMock } from "./ProductMocks";
+import { HermesMock } from "./ProductMocks";
 import Trace from "./Trace";
 import "./home.css";
 // The discover, negotiate, connect walkthrough is drawn with the for-networks page's styles.
@@ -63,11 +63,10 @@ export default function LandingPage() {
             others who share your flavor of weird, no searching or posting needed.
           </p>
           <p>
-            You&rsquo;re already telling your agent what you&rsquo;re interested in, and what
-            you&rsquo;re secretly tinkering on. We give personal agents the coordination protocol to
-            socialize their humans&apos; intents. They structure mutual intents into opportunities,
-            negotiate on fit, learn from each turn, and surface connections between people who
-            otherwise might&apos;ve just missed each other.
+            You already tell your agent what you&rsquo;re looking for and what you&rsquo;re quietly
+            working on. On Index, your negotiator checks privately with other people&rsquo;s
+            negotiators for someone who fits. When both of you say yes, you each hear about it and
+            can start talking.
           </p>
         </div>
         <HeroAccess />
@@ -75,11 +74,6 @@ export default function LandingPage() {
 
       <section className="site-section site-section--wide">
         <MembersSee />
-      </section>
-
-      <section className="site-section">
-        <FeedsFlow />
-        <Link className="site-arrow-link" to="/about" target="_blank" rel="noreferrer">About us →</Link>
       </section>
 
       <section className="site-section site-section--wide">
@@ -112,10 +106,18 @@ export default function LandingPage() {
             </div>
             <div className="home-run-shots">
               <div className="home-run-shot">
-                <a className="home-run-scene" href={docsUrl("/use/mac")} target="_blank" rel="noreferrer" aria-label="Mac app" style={{ "--scene": "url(/site/runs-cactus.jpg)" } as CSSProperties}>
-                  <MacMock />
-                </a>
-                <a className="home-run-caption" href={docsUrl("/use/mac")} target="_blank" rel="noreferrer">Mac app →</a>
+                <Link className="home-run-scene" to="/chatgpt" aria-label="ChatGPT app" style={{ "--scene": "url(/site/runs-cactus.jpg)" } as CSSProperties}>
+                  <img
+                    className="pm-frame home-run-img"
+                    src="/site/chatgpt-runs.webp"
+                    width={1920}
+                    height={1200}
+                    alt="Index open beside a ChatGPT conversation: the agents agreed on Lena, with accept and pass"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </Link>
+                <Link className="home-run-caption" to="/chatgpt">ChatGPT app →</Link>
               </div>
               <div className="home-run-shot">
                 <Link className="home-run-scene" to="/hermes" aria-label="Hermes plugin" style={{ "--scene": "url(/site/runs-tableau.jpg)" } as CSSProperties}>
@@ -161,6 +163,11 @@ export default function LandingPage() {
             </div>
           </div>
         </div>
+      </section>
+
+      <section className="site-section">
+        <FeedsFlow />
+        <Link className="site-arrow-link" to="/about" target="_blank" rel="noreferrer">About us →</Link>
       </section>
 
       <section className="site-section site-section--wide">

@@ -2,10 +2,9 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import UserAvatar from "@/components/UserAvatar";
 import "./product-mocks.css";
 
-/* The Mac app and the Hermes plugin, rebuilt as live markup instead of screenshots so the
-   text stays real (selectable, copyable, crisp at any density). Each view is laid out at
-   one fixed design size and scaled to whatever width its card gives it, so both always
-   come out the same height. */
+/* The Hermes plugin, rebuilt as live markup instead of a screenshot so the text stays real
+   (selectable, copyable, crisp at any density). The view is laid out at one fixed design
+   size and scaled to whatever width its card gives it. */
 
 const W = 1040;
 const H = 640;
@@ -37,46 +36,6 @@ function Scaled({ label, children }: { label: string; children: ReactNode }) {
 
 const icon = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "square" as const };
 
-function Diamond() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" {...icon}>
-      <path d="M6 3h12l4 6-10 12L2 9z" />
-      <path d="M2 9h20M9 3l3 18 3-18" />
-    </svg>
-  );
-}
-
-function Chat() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" {...icon}>
-      <path d="M3 4h18v12H9l-6 5z" />
-    </svg>
-  );
-}
-
-function List() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-      <rect x="2" y="5" width="3" height="3" />
-      <rect x="8" y="5" width="14" height="3" />
-      <rect x="2" y="15" width="3" height="3" />
-      <rect x="8" y="15" width="14" height="3" />
-    </svg>
-  );
-}
-
-function Bot() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" {...icon}>
-      <rect x="4" y="8" width="16" height="12" />
-      <path d="M12 3v5M1 13h3M20 13h3" />
-      <rect x="8.5" y="12" width="2" height="2" fill="currentColor" />
-      <rect x="13.5" y="12" width="2" height="2" fill="currentColor" />
-      <path d="M9 17h6" />
-    </svg>
-  );
-}
-
 function Pause() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" {...icon} strokeWidth={1.8}>
@@ -100,69 +59,6 @@ function Eye() {
       <path d="M2 7c4-5 22-5 26 0-4 5-22 5-26 0z" />
       <circle cx="15" cy="7" r="3" fill="currentColor" />
     </svg>
-  );
-}
-
-/* ---------- Mac app: home ---------- */
-
-const MAC_INTENTS: Array<{ title: string; count?: number }> = [
-  { title: "i am building a software/saas application and..." },
-  { title: "traveling soon to sf and looking to meet cool...", count: 6 },
-  { title: "i just launched a new consumer app and..." },
-  { title: "i just launched a new developer tool..." },
-  { title: "traveling to sf soon and looking to grab...", count: 8 },
-];
-
-export function MacMock() {
-  return (
-    <Scaled label="The Index Mac app: your live intents, each one negotiated by your agent">
-      <div className="pm-mac">
-        <div className="pm-mac-bar">
-          <span className="pm-mac-close"><span /></span>
-          <span className="pm-mac-grip" />
-          <span className="pm-mac-name">index</span>
-          <span className="pm-mac-stripes" />
-        </div>
-        <div className="pm-mac-body">
-          <div className="pm-mac-left">
-            <div className="pm-mac-hero">
-              <h4 className="pm-mac-h">find your others</h4>
-              <p className="pm-mac-p">
-                start an intent by talking to your agent. it negotiates it with the other agents and
-                makes an intro when both sides are interested.
-              </p>
-              <span className="pm-mac-invite"><Diamond />invite friends</span>
-            </div>
-            <div className="pm-mac-nav">
-              <div className="pm-mac-nav-row"><Chat /><span>conversations</span></div>
-              <div className="pm-mac-nav-row"><List /><span>networks</span><b>2</b></div>
-              <div className="pm-mac-nav-row"><Bot /><span>agents</span><b>1</b></div>
-              <div className="pm-mac-me">
-                <UserAvatar id="seren" name="Seren Sandikci" size={40} />
-                <span>Seren Sandikci</span>
-                <i>▲</i>
-              </div>
-            </div>
-          </div>
-          <div className="pm-mac-right">
-            <div className="pm-mac-label">YOUR INTENTS<span /></div>
-            <div className="pm-mac-list">
-              {MAC_INTENTS.map((s) => (
-                <div key={s.title} className="pm-mac-intent">
-                  <div>
-                    <div className="pm-mac-intent-t">{s.title}</div>
-                    <div className="pm-mac-live"><span />live</div>
-                  </div>
-                  {s.count ? <b className="pm-mac-count">{s.count}</b> : null}
-                </div>
-              ))}
-              <span className="pm-mac-scroll" />
-            </div>
-            <div className="pm-mac-new"><span>+</span>new intent</div>
-          </div>
-        </div>
-      </div>
-    </Scaled>
   );
 }
 
