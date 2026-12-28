@@ -13,6 +13,7 @@ import { log } from '@/lib/logger';
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useCompact } from "@/hooks/useCompact";
 import { Placeholder } from "@/components/ui/Placeholder";
+import StewardTab from '@/components/settings/StewardTab';
 
 const logger = log.ui.from('AccessTab');
 const MEMBERS_PAGE_SIZE = 10;
@@ -333,6 +334,15 @@ export default function AccessTab({
           {stewardError && <div role="alert" style={{ marginTop: 6, fontFamily: "var(--mac-sans)", fontSize: 12, color: "var(--ink-warn)" }}>{stewardError}</div>}
         </div>
       </div>
+
+      {stewardOn && (
+        <div>
+          <RuleLabel>Steward</RuleLabel>
+          <div style={{ marginTop: 12 }}>
+            <StewardTab networkId={networkId} networkService={networkService} error={error} />
+          </div>
+        </div>
+      )}
 
       <div>
         <RuleLabel>Invitation link</RuleLabel>

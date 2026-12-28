@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { callTool, tellModel } from '../bridge';
 import { PageCol, SecHead } from '../ui';
-import { DecisionNotes, FaceStrip, PersonCard, awaiting, type Decisions, type Opportunity } from './opportunities';
+import { DecisionNotes, FaceStrip, PersonCard, awaiting, talkingPeople, type Decisions, type Moves, type Opportunity } from './opportunities';
 
 export type Intent = {
   id: string;
@@ -43,20 +43,27 @@ export function IntentList({ items, onOpen }: { items: Intent[]; onOpen: (i: Int
  * One intent's page (web /i/:id): "◂ intents", its words, then the same
  * sections home has, for this intent only. Picking a person opens the pane.
  */
-export function IntentPage({ intent, onBack, onPick, picked, d }: {
-  intent: Intent; onBack: () => void; onPick: (o: Opportunity) => void; picked?: string; d: Decisions;
+export function IntentPage({ intent, tick = 0, moves = {}, onBack, onPick, picked, d }: {
+  intent: Intent; tick?: number; moves?: Moves; onBack: () => void; onPick: (o: Opportunity) => void; picked?: string; d: Decisions;
 }) {
   const [matches, setMatches] = useState<Opportunity[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
+    setMatches(null);
+    setError('');
     void tellModel(`The owner opened their intent "${intentLabel(intent)}" (intent ${intent.id}).`);
-    callTool('list_opportunities', { intentId: intent.id })
-      .then((done) => setMatches((done.opportunities as Opportunity[]) ?? []))
-      .catch((failure: Error) => setError(failure.message));
   }, [intent.id]);
+  // Loads on open, then again each time the app reloads (tick), so new matches appear on their own.
+  useEffect(() => {
+    let live = true;
+    callTool('list_opportunities', { intentId: intent.id })
+      .then((done) => { if (live) { setMatches((done.opportunities as Opportunity[]) ?? []); setError(''); } })
+      .catch((failure: Error) => { if (live && tick === 0) setError(failure.message); });
+    return () => { live = false; };
+  }, [intent.id, tick]);
 
   const yours = (matches ?? []).filter(awaiting);
-  const talking = (matches ?? []).filter((o) => o.status === 'negotiating');
+  const talking = talkingPeople((matches ?? []).filter((o) => o.status === 'negotiating'), moves);
   const off = paused(intent);
   return (
     <PageCol back={{ label: 'intents', onClick: onBack }} title={intentLabel(intent)}
@@ -75,7 +82,7 @@ export function IntentPage({ intent, onBack, onPick, picked, d }: {
         <>
           <SecHead>in progress</SecHead>
           <FaceStrip people={talking.map((o) => o.peer)} text={`your agent is talking with ${talking.length} ${talking.length === 1 ? 'person' : 'people'}`} />
-          {talking.map((o) => <PersonCard key={o.id} o={o} d={d} on={picked === o.id} onOpen={onPick} />)}
+          {talking.map((o) => <PersonCard key={o.id} o={o} d={d} move={moves[o.id]} on={picked === o.id} onOpen={onPick} />)}
         </>
       )}
     </PageCol>

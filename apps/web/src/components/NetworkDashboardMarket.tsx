@@ -6,8 +6,8 @@ import { Card, Trend, useTip } from "./NetworkDashboardKit";
 /**
  * The network read as a market for opportunities: each theme is a market with
  * people looking on one side and people the agents reached agreement with on
- * the other. Negotiations are the volume; opportunities (both people said
- * yes) are what clears.
+ * the other. Stages keep one name across the page: negotiations started,
+ * agents agreed, at least one yes, both said yes.
  */
 
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }).toLowerCase();
@@ -38,7 +38,7 @@ export function OpportunityIndex({ activity, bucket }: { activity: NetworkDashbo
       <div className="nd-index-head">
         <div>
           <div className="nd-k">opportunity index</div>
-          <div className="nd-card-note">opportunities in the 30 days before each point, per 100 open intents</div>
+          <div className="nd-card-note">opportunities where both said yes in the 30 days before each point, per 100 open intents</div>
           <div className="nd-index-n">{now.toFixed(1)}</div>
           <div className="nd-hero-sub">{now >= then ? "↑" : "↓"} {Math.abs(now - then).toFixed(1)} since {bucketLabel(series[0].at, bucket, true)}</div>
         </div>
@@ -68,11 +68,11 @@ type SortKey = "people" | "supply" | "negotiations" | "opportunities" | "rate" |
 const COLUMNS: Array<{ key: SortKey; label: string; title: string }> = [
   { key: "people", label: "demand", title: "different people looking here, right now" },
   { key: "supply", label: "supply", title: "different people the agents reached agreement with in the period" },
-  { key: "negotiations", label: "volume", title: "negotiations started in the period" },
-  { key: "opportunities", label: "cleared", title: "opportunities in the period: both people said yes" },
-  { key: "rate", label: "clear rate", title: "opportunities per negotiation in the period" },
-  { key: "fee", label: "fee / opp", title: "discovery fees per opportunity in the period" },
-  { key: "clear", label: "first match", title: "median time from writing an intent (in the period) to its agents' first agreement" },
+  { key: "negotiations", label: "negotiations", title: "negotiations started in the period" },
+  { key: "opportunities", label: "both said yes", title: "opportunities where both people said yes in the period" },
+  { key: "rate", label: "yes rate", title: "share of negotiations started in the period that both people said yes to" },
+  { key: "fee", label: "fee / both yes", title: "discovery fees per opportunity where both people said yes, in the period" },
+  { key: "clear", label: "first agreement", title: "median time from writing an intent (in the period) to its agents' first agreement" },
   { key: "momentum", label: "trend", title: "new intents across the period in eight slices; arrow is the last slice vs the one before" },
 ];
 
@@ -173,10 +173,10 @@ function OrderBook({ theme: t, index, themes, flows, maxSide, phrase, slices }: 
       <div>
         <div className="nd-k nd-book-k">fills</div>
         <dl className="nd-book-dl">
-          <div><dt>intents matched at least once</dt><dd>{fmtCount(matched)} of {fmtCount(t.intents)}</dd></div>
+          <div><dt>intents with an agreement</dt><dd>{fmtCount(matched)} of {fmtCount(t.intents)}</dd></div>
           <div><dt>still waiting for a first agreement</dt><dd>{fmtCount(t.waiting)}</dd></div>
           <div><dt>longest wait</dt><dd>{t.oldestWaitDays == null ? "—" : `${t.oldestWaitDays} d`}</dd></div>
-          <div><dt>opportunities, all time</dt><dd>{fmtCount(t.opportunitiesAll)}</dd></div>
+          <div><dt>both said yes, all time</dt><dd>{fmtCount(t.opportunitiesAll)}</dd></div>
           <div><dt>discovery fees · {phrase}</dt><dd>{fmtMoney(t.feesCents)}</dd></div>
         </dl>
       </div>
@@ -190,7 +190,7 @@ function OrderBook({ theme: t, index, themes, flows, maxSide, phrase, slices }: 
           </ul>
         )}
         <p className="nd-card-note">agreements · {phrase}.</p>
-        <div className="nd-k nd-book-k">opportunities across the period</div>
+        <div className="nd-k nd-book-k">both said yes, across the period</div>
         <SliceBars values={t.sliceOpportunities} slices={slices} />
       </div>
     </div>
@@ -200,7 +200,7 @@ function OrderBook({ theme: t, index, themes, flows, maxSide, phrase, slices }: 
 function SliceBars({ values, slices }: { values: number[]; slices: string[] }) {
   const max = Math.max(1, ...values);
   return (
-    <div className="nd-weekbars" role="img" aria-label={`opportunities in eight slices of the period, oldest first: ${values.join(", ")}`}>
+    <div className="nd-weekbars" role="img" aria-label={`opportunities where both said yes, in eight slices of the period, oldest first: ${values.join(", ")}`}>
       {values.map((v, i) => <span key={i} title={`${v}${slices[i] ? ` · from ${shortDay(slices[i])}` : ""}`} style={{ height: `${Math.max(v > 0 ? 8 : 2, (v / max) * 100)}%` }} />)}
     </div>
   );
@@ -231,7 +231,7 @@ export function TradeFlows({ themes, flows, phrase }: { themes: NetworkDashboard
                     const v = f?.agreed ?? 0;
                     return (
                       <td key={j}
-                        onMouseMove={(e) => tip.show(e, <>{row.label} ↔ {col.label}<br /><b>{fmtCount(v)}</b> agreements · {fmtCount(f?.opportunities ?? 0)} opportunities</>)}
+                        onMouseMove={(e) => tip.show(e, <>{row.label} ↔ {col.label}<br /><b>{fmtCount(v)}</b> agreements · {fmtCount(f?.opportunities ?? 0)} both said yes</>)}
                         onMouseLeave={tip.hide}>
                         <span style={{ background: v ? `rgba(20,20,20,${0.08 + 0.87 * Math.sqrt(v / max)})` : undefined }} />
                       </td>
@@ -251,7 +251,7 @@ export function TradeFlows({ themes, flows, phrase }: { themes: NetworkDashboard
               <li key={`${f.a}:${f.b}`}>
                 <span className="nd-cross-l">{themes[f.a].label} <span aria-hidden>↔</span> {themes[f.b].label}</span>
                 <span className="nd-bars-track"><span className="nd-bar" style={{ width: `${(f.agreed / top[0].agreed) * 100}%` }} /></span>
-                <span className="nd-cross-n">{fmtCount(f.agreed)}{f.opportunities > 0 && <small> · {f.opportunities} opp.</small>}</span>
+                <span className="nd-cross-n">{fmtCount(f.agreed)}{f.opportunities > 0 && <small> · {f.opportunities} both yes</small>}</span>
               </li>
             ))}
           </ul>

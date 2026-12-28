@@ -15,3 +15,15 @@ export function opportunityExpiration(status: SQLWrapper, expiresAt: SQLWrapper)
   return sql<string | null>`case when ${status} in ('negotiating', 'pending')
     then ${expiresAt} else null end`;
 }
+
+/** People always get at least this long to answer once the agents agree. */
+export const INTRODUCTION_MIN_HOURS = 72;
+
+/**
+ * Deadline once the agents agree: the saved deadline, or {@link INTRODUCTION_MIN_HOURS}
+ * from now if that is later. Never shortens an agent's deadline; negotiation time
+ * no longer eats the people's window.
+ */
+export function introductionDeadline(expiresAt: SQLWrapper) {
+  return sql<Date>`greatest(${expiresAt}, now() + make_interval(hours => ${INTRODUCTION_MIN_HOURS}))`;
+}

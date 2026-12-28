@@ -42,6 +42,8 @@ export interface NetworkDashboardBucket {
   intents: number;
   negotiations: number;
   agreed: number;
+  /** Opportunities that got their first yes from a person. Missing from older APIs. */
+  firstYes?: number;
   opportunities: number;
   feesCents: number;
 }
@@ -50,7 +52,7 @@ export interface NetworkDashboardActivity {
   at: string;
   series: NetworkDashboardBucket[];
   totals: {
-    intents: number; negotiations: number; agreed: number; opportunities: number; feesCents: number;
+    intents: number; negotiations: number; agreed: number; firstYes?: number; opportunities: number; feesCents: number;
     membersJoined: number; agentsActive: number;
   };
   timing: { medianAgreeSeconds: number | null; medianTurns: number | null; medianIntentToAgreedSeconds: number | null };

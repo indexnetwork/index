@@ -54,7 +54,7 @@ function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-export default function NegotiationWire() {
+export default function NegotiationWire({ label = "Example agent log from the Index plugin for Hermes" }: { label?: string } = {}) {
   const [shown, setShown] = useState(() => (prefersReducedMotion() ? SCRIPT.length : 1));
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export default function NegotiationWire() {
   const open = sessions - won - lost;
 
   return (
-    <div className="wire-card" aria-label="Example agent log from the Index plugin for Hermes">
+    <div className="wire-card" aria-label={label}>
       <div className="wire-head">
         <span className="wire-title">Agent log</span>
         <span className="wire-counts">

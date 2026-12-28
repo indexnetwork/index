@@ -1,0 +1,147 @@
+/* chatgpt — Index for ChatGPT and ChatGPT Dots. Shared pieces live in
+   site.css; the backdrop and agent log come from hermes.css. */
+
+.site-section:target { scroll-margin-top: 24px; }
+
+/* ---------- install ---------- */
+.gpt-install { gap: 16px; }
+.gpt-way-body { margin: 0; font-size: 14px; line-height: 1.6; font-weight: 300; color: var(--body); text-wrap: pretty; }
+
+.gpt-prompt {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 10px 14px;
+  background: var(--tag-bg);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.gpt-prompt code { flex: 1; min-width: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.site .gpt-prompt-copy {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 2px 0 0;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.site .gpt-prompt-copy:hover { color: var(--blue); }
+
+/* Dots: a separate block at the bottom, set off by a rule */
+.gpt-dots { margin-top: 24px; padding-top: 56px; border-top: 1px solid var(--divider); padding-bottom: 40px; }
+.gpt-dot-setup { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
+
+/* ---------- hero stage: a real screen of Index in ChatGPT, on the landscape ---------- */
+.gpt-stage {
+  --shot-w: min(1440px, calc(100vw - 48px));
+  width: var(--shot-w);
+  margin: 20px 0 0 calc(50% - var(--shot-w) / 2);
+}
+.gpt-backdrop--hero .hermes-backdrop-inner { padding: clamp(16px, 5.5vw, 88px); }
+
+.gpt-window {
+  width: 100%;
+  max-width: 1200px;
+  background: #FFFFFF;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(4, 23, 41, .08), 0 30px 70px rgba(4, 23, 41, .32);
+}
+.gpt-window-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  background: #F2F2F2;
+  border-bottom: 1px solid #E3E3E3;
+}
+.gpt-light { width: 12px; height: 12px; border-radius: 50%; }
+.gpt-light--r { background: #FF5F57; }
+.gpt-light--y { background: #FEBC2E; }
+.gpt-light--g { background: #28C840; }
+.gpt-window-url {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: min(320px, 40%);
+  padding: 3px 14px;
+  text-align: center;
+  font-family: ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  color: #6B6B6B;
+  background: #FFFFFF;
+  border-radius: 6px;
+}
+.gpt-window-img { display: block; width: 100%; height: auto; }
+@media (max-width: 520px) { .gpt-window-bar { height: 26px; } .gpt-light { width: 9px; height: 9px; } .gpt-window-url { display: none; } }
+
+/* ---------- how it works ---------- */
+.gpt-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px 32px;
+}
+.gpt-step { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--divider); }
+.gpt-step-num { font-family: var(--mono); font-size: 12px; color: #FF8A00; letter-spacing: .06em; }
+@media (max-width: 760px) { .gpt-steps { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- inside the chat: real pieces of the app ---------- */
+.gpt-features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "questions person" "agreed person";
+  align-items: start;
+  gap: 40px 32px;
+  margin-top: 12px;
+}
+.gpt-feature { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.gpt-feature:nth-child(1) { grid-area: questions; }
+.gpt-feature:nth-child(2) { grid-area: person; }
+.gpt-feature:nth-child(3) { grid-area: agreed; }
+.gpt-feature .site-p { font-size: 14px; line-height: 1.6; }
+.gpt-shot { margin: 0 0 8px; }
+.gpt-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #FFFFFF;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px rgba(4, 23, 41, .1), 0 12px 30px rgba(4, 23, 41, .1);
+}
+@media (max-width: 760px) {
+  .gpt-features { grid-template-columns: minmax(0, 1fr); grid-template-areas: "questions" "person" "agreed"; }
+}
+
+/* ---------- dots: what the Dot does, beside a real agent log ---------- */
+.gpt-dot-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 32px;
+  align-items: stretch;
+  margin-top: 8px;
+}
+.gpt-dot-list { display: flex; flex-direction: column; justify-content: center; gap: 28px; }
+.gpt-dot-list > div { display: flex; flex-direction: column; gap: 8px; }
+.gpt-dot-list .site-p { font-size: 14px; line-height: 1.6; }
+.gpt-backdrop--log::before { background-image: url("/site/hermes-backdrop-2.jpg"); background-position: center 55%; }
+.gpt-backdrop--log .hermes-backdrop-inner { padding: clamp(20px, 4vw, 40px); }
+.gpt-log-img {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+  background: #FFFFFF;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px rgba(4, 23, 41, .08), 0 20px 50px rgba(4, 23, 41, .3);
+}
+@media (max-width: 760px) { .gpt-dot-row { grid-template-columns: minmax(0, 1fr); } }
+.gpt-fine { font-size: 13px; color: var(--muted); }

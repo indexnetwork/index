@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { callTool, say, targetOf, useHost, type IndexTarget } from '../bridge';
 import { PageCol, SecHead, Workspace, firstName } from '../ui';
 import { IntentList, IntentPage, type Intent } from './intents';
-import { DecisionNotes, FaceStrip, PersonCard, awaiting, stateOf, useDecisions, type Opportunity } from './opportunities';
+import { DecisionNotes, FaceStrip, PersonCard, awaiting, stateOf, talkingPeople, useDecisions, type Moves, type Opportunity } from './opportunities';
 import { PersonPane } from './person';
 import { ProfileCard, type Profile } from './profile';
 import { QuestionList, waitingQuestions } from './questions';
@@ -28,13 +28,14 @@ type Page = { name: 'home' } | { name: 'intents' } | { name: 'intent'; intent: I
  * the person you pick in a pane on the right; on a narrow panel the pane
  * takes the whole width and "◂ back" returns.
  */
-export function HomeView({ data }: { data: Record<string, unknown> }) {
+export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; tick?: number }) {
   const { displayMode, link } = useHost();
   const opportunities = (data.opportunities as Opportunity[] | undefined) ?? [];
   const intents = (data.intents as Intent[] | undefined) ?? [];
   const questions = waitingQuestions(data);
   const profile = data.profile as Profile | undefined;
   const missing = (data.missing as string[] | undefined) ?? [];
+  const moves = (data.moves as Moves | undefined) ?? {};
   // Where to open: a deep link (an Index web path) or what open_index was asked for.
   const open = targetOf(link) ?? (data.open as IndexTarget | undefined) ?? null;
   const [focus, setFocus] = useState<Opportunity | null>((data.focus as Opportunity | null | undefined) ?? null);
@@ -71,7 +72,7 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
   const d = useDecisions();
 
   const yours = opportunities.filter((o) => awaiting(o) && d.decided[o.id] !== 'rejected');
-  const talking = opportunities.filter((o) => o.status === 'negotiating');
+  const talking = talkingPeople(opportunities.filter((o) => o.status === 'negotiating'), moves);
   const chats = opportunities.filter((o) => !awaiting(o) && o.status !== 'negotiating' && stateOf(o).tone === 'live');
   const needsYou = questions.length + yours.filter((o) => !d.decided[o.id]).length;
   const go = (next: Page) => { setPage(next); setPerson(null); };
@@ -114,7 +115,7 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
           <SecHead right={<button type="button" class="ix-open" onClick={() => setShowTalking(!showTalking)}>{showTalking ? 'hide ▴' : 'show ▾'}</button>}>in progress</SecHead>
           <FaceStrip people={talking.map((o) => o.peer)} onClick={() => setShowTalking(!showTalking)}
             text={`your agent is talking with ${talking.length} ${talking.length === 1 ? 'person' : 'people'}`} />
-          {showTalking && talking.map((o) => <PersonCard key={o.id} o={o} d={d} on={person?.id === o.id} onOpen={setPerson} />)}
+          {showTalking && talking.map((o) => <PersonCard key={o.id} o={o} d={d} move={moves[o.id]} on={person?.id === o.id} onOpen={setPerson} />)}
         </>
       )}
       {!questions.length && !yours.length && !chats.length && !talking.length && (
@@ -130,7 +131,7 @@ export function HomeView({ data }: { data: Record<string, unknown> }) {
       </PageCol>
     )
     : page.name === 'intent' ? (
-      <IntentPage intent={page.intent} d={d} picked={person?.id} onPick={setPerson} onBack={() => go({ name: 'intents' })} />
+      <IntentPage intent={intents.find((i) => i.id === page.intent.id) ?? page.intent} tick={tick} moves={moves} d={d} picked={person?.id} onPick={setPerson} onBack={() => go({ name: 'intents' })} />
     )
     : (
       <PageCol title="profile" sub="what other people's agents read before suggesting a meeting.">

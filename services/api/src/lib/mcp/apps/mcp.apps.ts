@@ -30,7 +30,8 @@ export const widgetUri = (view: WidgetView) => `ui://index/${view}.html`;
 export const TOOL_WIDGETS: Readonly<Record<string, WidgetView>> = Object.fromEntries([
   'list_opportunities', 'get_opportunity', 'accept_opportunity', 'reject_opportunity',
   'list_negotiations', 'get_negotiation', 'get_intent_conversation',
-  'list_intents', 'get_intent', 'get_my_profile', 'update_my_profile', 'get_chat', 'send_chat_message', 'open_index',
+  'list_intents', 'get_intent', 'create_intent', 'update_intent', 'pause_intent', 'resume_intent',
+  'get_my_profile', 'update_my_profile', 'get_chat', 'send_chat_message', 'open_index',
 ].map((tool) => [tool, 'home' as WidgetView]));
 
 /**

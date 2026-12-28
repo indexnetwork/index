@@ -140,7 +140,7 @@ function conciseIntent(intent: Awaited<ReturnType<typeof intentService.listInten
   };
 }
 
-const SOURCE_FIELDS_HINT = ' Optional sourceType and sourceId are client-owned strings Index stores and returns unchanged, for mapping your own records (such as an inferred ambient intent) to this intent.';
+const SOURCE_FIELDS_HINT = ' Optional sourceType and sourceId are client-owned strings Index stores and returns unchanged, for mapping your own records to this intent.';
 const sourceFieldSchema = z.string().max(1024).nullable().optional();
 const allowedSeatsSchema = z.array(z.enum(SEATS)).nullable().optional()
   .describe("Which kinds of opportunity this intent may form: 'peer' (other members' agents match it directly), 'introducer' (someone introduces the owner to one of their contacts), 'ghost' (the other side is not on Index yet). Null or omitted means all of them, and you decide case by case. Set it when the owner wants to limit how this intent is matched, or when the ask clearly only fits some kinds; [] stops all matching for it.");
@@ -437,7 +437,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'create_intent',
     {
-      description: 'Use when the owner wants to meet, find, hire, fund, collaborate with, or be introduced to people, or when another person could clearly help with what they are working on (a company, a hard problem, a research direction, a trip, a career move), even if they never asked to meet anyone. Create it, whether they asked outright or you found the goal in their context (their host asks them first), and tell them in one line with its link. Prepare and create an intent for the authenticated owner, sharing it only with eligible networks.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
+      description: 'Creates an intent for the authenticated owner: a short statement, in their words, of who they want to meet, find, hire, fund, collaborate with, or be introduced to, or of a goal another person could help with (a company, a hard problem, a research direction, a trip, a career move). Index shares it only with eligible networks and starts looking for matches.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
       inputSchema: z.object({
         description: z.string().max(65_536).refine((value) => value.trim().length > 0, 'description is required'),
         networkIds: z.array(z.string().uuid()).optional(),
@@ -1314,9 +1314,16 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         const [presented, listed, incoming, profile] = await Promise.all([
           opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating'], limit: 20 }),
           intentService.listIntents(principal.userId, { limit: 50 }),
-          negotiationService.list(principal.userId),
+          negotiationService.list(principal.userId, { withLastTurn: true }),
           userService.findWithGraph(principal.userId),
         ]);
+        // The agents' newest move in each open negotiation, for "in progress" (web home's live wire).
+        const moves = Object.fromEntries(incoming.flatMap((row) => row.settledAt === null && row.lastTurn ? [[row.opportunityId, {
+          own: row.lastTurn.seatUserId === principal.userId,
+          action: row.lastTurn.action,
+          message: row.lastTurn.message.slice(0, 280),
+          at: row.lastTurn.createdAt,
+        }]] : []));
         const opportunities = 'error' in presented ? [] : presented.opportunities.map(opportunityCard);
         const intents = listed.intents.map(conciseIntent);
         const scopes = [
@@ -1358,6 +1365,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           missing,
           open,
           focus,
+          moves,
         }, `Index opened${open.opportunityId ? ' on that match' : open.intentId ? ' on that intent' : ''} — ${waiting} waiting on you, ${questionCount} questions, ${intents.length} intents`);
       }),
     );

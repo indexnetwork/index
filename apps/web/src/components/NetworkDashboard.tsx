@@ -112,11 +112,11 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
       </div>
 
       <section className="nd-stats" aria-label="the network">
-        <Stat n={totals?.opportunities ?? null} label="opportunities" note={`${phrase} · both people said yes`}
+        <Stat n={totals?.opportunities ?? null} label="both said yes" note={phrase}
           sub={totals ? `${fmtCount(totals.agreed)} agreed by agents` : undefined} />
         <Stat n={live.members} label="members" sub={totals ? `+${fmtCount(totals.membersJoined)} joined · ${phrase}` : undefined} />
         <Stat n={live.liveIntents} label="live intents" sub={totals ? `+${fmtCount(totals.intents)} written · ${phrase}` : undefined} />
-        <Stat n={live.negotiatingNow} label="negotiating now" pulse={live.negotiatingNow > 0} sub={totals ? `+${fmtCount(totals.negotiations)} started · ${phrase}` : undefined} />
+        <Stat n={live.negotiatingNow} label="open negotiations" pulse={live.negotiatingNow > 0} sub={totals ? `+${fmtCount(totals.negotiations)} started · ${phrase}` : undefined} />
         <Stat n={live.agentsActiveHour} label="agents active" note="last hour" sub={totals ? `${fmtCount(totals.agentsActive)} · ${phrase}` : undefined} />
         <Stat n={live.outsideAgentsHour} label="outside agents" note="chatgpt, claude, grok… · last hour" sub={since(live.outsideAgentsDay, "in 24 hours", "")} />
       </section>
@@ -225,7 +225,7 @@ const FEED_TEXT: Record<DashboardFeedKind, [string, string]> = {
   intent: ["someone wrote a new intent", "new intents written"],
   opened: ["two agents started negotiating", "negotiations started"],
   agreed: ["agents agreed on an opportunity", "opportunities agreed by agents"],
-  accepted: ["both people said yes to an opportunity", "opportunities with both yeses"],
+  accepted: ["both people said yes to an opportunity", "opportunities where both people said yes"],
 };
 
 function Feed({ feed, now }: { feed: NetworkDashboardData["live"]["feed"]; now: number }) {
@@ -309,7 +309,7 @@ function ThemeMap({ themes }: { themes: NetworkDashboardTheme[] }) {
         {placed.map(({ t, size, w, h, x, y }) => {
           const dark = t.people >= darkCut;
           return (
-            <g key={t.label} className="nd-pill" onMouseMove={(e) => tip.show(e, <><b>{t.label}</b><br />{t.people} people · {t.intents} intents<br />{fmtCount(t.supply)} agreed with · {fmtCount(t.opportunities)} cleared</>)} onMouseLeave={tip.hide}>
+            <g key={t.label} className="nd-pill" onMouseMove={(e) => tip.show(e, <><b>{t.label}</b><br />{t.people} people · {t.intents} intents<br />{fmtCount(t.supply)} agreed with · {fmtCount(t.opportunities)} both said yes</>)} onMouseLeave={tip.hide}>
               <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={h / 2} className={dark ? "nd-pill-bg nd-pill-bg--dark" : "nd-pill-bg"} />
               <text x={x} y={y + size * 0.36} textAnchor="middle" fontSize={size} className={dark ? "nd-pill-t nd-pill-t--dark" : "nd-pill-t"}>{t.label}</text>
             </g>
@@ -331,10 +331,11 @@ function ThemeMap({ themes }: { themes: NetworkDashboardTheme[] }) {
 // ─── market + time ──────────────────────────────────────────────────────────
 
 const SERIES: Array<{ key: keyof Omit<NetworkDashboardBucket, "at" | "feesCents">; label: string }> = [
-  { key: "intents", label: "intents" },
-  { key: "negotiations", label: "negotiations" },
+  { key: "intents", label: "intents written" },
+  { key: "negotiations", label: "negotiations started" },
   { key: "agreed", label: "agents agreed" },
-  { key: "opportunities", label: "opportunities" },
+  { key: "firstYes", label: "at least one yes" },
+  { key: "opportunities", label: "both said yes" },
 ];
 
 function Activity({ activity, phrase, bucket }: { activity: NetworkDashboardActivity; phrase: string; bucket: DashboardBucket }) {
@@ -349,13 +350,13 @@ function Activity({ activity, phrase, bucket }: { activity: NetworkDashboardActi
           <Spark values={activity.series.map((b) => ({ at: b.at, v: b.feesCents }))} bucket={bucket} format={(v) => fmtMoney(v)} />
           <div className="nd-card-note">{BUCKET_WORD[bucket]}</div>
         </Card>
-        <Card title="fees per opportunity" note={`discovery fees ÷ opportunities · ${phrase}`}>
+        <Card title="fees per both yes" note={`discovery fees ÷ opportunities where both said yes · ${phrase}`}>
           <div className="nd-big">{perOpp == null ? "—" : fmtMoney(perOpp)}</div>
-          <div className="nd-card-note">{totals.opportunities === 0 ? "no opportunities in this period." : `${fmtMoney(totals.feesCents)} over ${fmtCount(totals.opportunities)} opportunities`}</div>
+          <div className="nd-card-note">{totals.opportunities === 0 ? "no opportunity had both people say yes in this period." : `${fmtMoney(totals.feesCents)} over ${fmtCount(totals.opportunities)} opportunities where both said yes`}</div>
         </Card>
         <Card title="how negotiations end" note={phrase}>
           {settled === 0 ? <p className="nd-empty">none finished in this period.</p> : <>
-            <div className="nd-stack" role="img" aria-label={`agreed ${outcomes.agreed}, declined ${outcomes.declined}, closed without agreement ${outcomes.closed}`}>
+            <div className="nd-stack" role="img" aria-label={`agreed ${outcomes.agreed}, declined ${outcomes.declined}, ended without agreement ${outcomes.closed}`}>
               <span style={{ flexGrow: outcomes.agreed }} className="nd-stack-a" />
               <span style={{ flexGrow: outcomes.declined }} className="nd-stack-d" />
               <span style={{ flexGrow: outcomes.closed }} className="nd-stack-c" />
@@ -363,18 +364,19 @@ function Activity({ activity, phrase, bucket }: { activity: NetworkDashboardActi
             <ul className="nd-keys">
               <li><span className="nd-swatch" /> agreed <b>{pct(outcomes.agreed, settled)}%</b></li>
               <li><span className="nd-swatch nd-swatch--mid" /> declined <b>{pct(outcomes.declined, settled)}%</b></li>
-              <li><span className="nd-swatch nd-swatch--ghost" /> closed, no deal <b>{pct(outcomes.closed, settled)}%</b></li>
+              <li><span className="nd-swatch nd-swatch--ghost" /> ended without agreement <b>{pct(outcomes.closed, settled)}%</b></li>
             </ul>
           </>}
         </Card>
       </div>
 
-      <Card title="path to an opportunity" note={phrase} full>
+      <Card title="from intent to both saying yes" note={phrase} full>
         <Path steps={[
           { label: "intents written", n: totals.intents },
-          { label: "negotiations", n: totals.negotiations },
+          { label: "negotiations started", n: totals.negotiations },
           { label: "agents agreed", n: totals.agreed },
-          { label: "opportunities", n: totals.opportunities },
+          ...(totals.firstYes == null ? [] : [{ label: "at least one yes", n: totals.firstYes }]),
+          { label: "both said yes", n: totals.opportunities },
         ]} />
       </Card>
 
@@ -443,7 +445,8 @@ function Path({ steps }: { steps: Array<{ label: string; n: number }> }) {
 function Daily({ series, bucket }: { series: NetworkDashboardBucket[]; bucket: DashboardBucket }) {
   return (
     <div className="nd-dailies">
-      {SERIES.map((s) => <DailySeries key={s.key} series={series} bucket={bucket} field={s.key} label={s.label} />)}
+      {/* An older API leaves a count out; its chart waits rather than reading zero. */}
+      {SERIES.filter((s) => series.every((b) => b[s.key] != null)).map((s) => <DailySeries key={s.key} series={series} bucket={bucket} field={s.key} label={s.label} />)}
     </div>
   );
 }
@@ -451,7 +454,7 @@ function Daily({ series, bucket }: { series: NetworkDashboardBucket[]; bucket: D
 /** One series on its own scale, so the small ones (opportunities) don't flatten next to the big ones (negotiations). */
 function DailySeries({ series, bucket, field, label }: { series: NetworkDashboardBucket[]; bucket: DashboardBucket; field: (typeof SERIES)[number]["key"]; label: string }) {
   const tip = useTip();
-  const values = series.map((b) => ({ at: b.at, v: b[field] }));
+  const values = series.map((b) => ({ at: b.at, v: b[field] ?? 0 }));
   const W = 280, H = 96, B = 16;
   const max = Math.max(1, ...values.map((d) => d.v));
   const step = W / Math.max(1, values.length);
