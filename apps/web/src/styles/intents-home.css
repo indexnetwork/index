@@ -1387,27 +1387,6 @@ button.ih-titlebar-close:active::after {
 .ih .cs-link { color: #000; text-decoration: underline; text-underline-offset: 3px; }
 .ih .cs-toggle:focus-visible,
 .ih .cs-link:focus-visible { outline: 2px solid #ff8a00; outline-offset: 2px; }
-.cs-logos {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.cs-logos li {
-  width: 38px;
-  height: 38px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #e1ded6;
-  border-radius: 8px;
-  background: #fff;
-  color: #000;
-}
-.cs-logos img { display: block; width: 22px; height: 22px; object-fit: contain; }
 .cs-step .ca-prompt-text { margin-top: 4px; }
 .cs-foot {
   display: flex;

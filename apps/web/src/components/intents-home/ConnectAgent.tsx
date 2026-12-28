@@ -7,15 +7,6 @@ import { agentPrompt } from "@/lib/agent-prompt";
 import { settingsPath } from "@/lib/settings-tabs";
 import type { Agent, AgentConnection } from "@/services/agents";
 
-/** Agents the prompt works in, shown under step two. */
-const AGENT_LOGOS: { name: string; src: string }[] = [
-  { name: "ChatGPT", src: "/connect/ai/chatgpt.svg" },
-  { name: "Claude", src: "/connect/ai/claude.svg" },
-  { name: "Grok", src: "/connect/ai/grok.svg" },
-  { name: "Cursor", src: "/connect/ai/cursor.svg" },
-  { name: "Hermes", src: "/site/hermes-logo.png" },
-];
-
 /** Reads everything that can act for you: registered agents plus live mcp connections. */
 function useLoadAgents() {
   const agents = useAgents();
@@ -150,11 +141,6 @@ function ConnectDialog({ onClose, load }: {
             <div className="cs-body">
               <h3>Paste it into your agent</h3>
               <p className="cs-text">Open ChatGPT, Claude, or whichever agent you use, paste the prompt and send it. Then follow what it tells you.</p>
-              <ul className="cs-logos" aria-label="works with">
-                {AGENT_LOGOS.map((logo) => (
-                  <li key={logo.name} title={logo.name}><img src={logo.src} alt={logo.name} width={22} height={22} /></li>
-                ))}
-              </ul>
             </div>
           </li>
 
