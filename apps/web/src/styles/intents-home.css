@@ -1218,139 +1218,6 @@ button.ih-titlebar-close:active::after {
   font: 400 13px/1.45 "IBM Plex Sans", sans-serif;
   color: #5a5548;
 }
-.ca-choices {
-  list-style: none;
-  margin: 0;
-  padding: 0 24px 8px;
-}
-.ih .ca-choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: calc(100% + 16px);
-  margin: 4px -8px;
-  padding: 12px 8px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-.ca-choices > li {
-  border-top: 1px solid #e6e3dd;
-}
-.ca-choice[aria-expanded="false"] .ca-choice-name {
-  color: #666157;
-  font-weight: 400;
-}
-.ca-choice[aria-expanded="true"] .ca-choice-go {
-  color: #000;
-  font-weight: 600;
-}
-@media (hover: hover) {
-  .ih .ca-choice:hover {
-    background: #f4f3f0;
-  }
-  .ih .ca-choice:hover .ca-choice-name,
-  .ih .ca-choice:hover .ca-choice-go {
-    color: #000;
-  }
-}
-.ih .ca-choice[aria-expanded]:active {
-  background: #eae8e3;
-}
-.ih .ca-choice:focus-visible {
-  outline: 2px solid #000;
-  outline-offset: 1px;
-}
-.ca-choice-text {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-.ca-choice-name {
-  font: 600 14px "IBM Plex Sans", sans-serif;
-  color: #000;
-}
-.ca-choice-blurb {
-  font: 400 12px/1.45 "IBM Plex Sans", sans-serif;
-  color: #777267;
-}
-.ca-choice-go {
-  font-size: 16px;
-  color: #8a8578;
-}
-.ca-instructions {
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-  padding: 0 0 20px;
-}
-.ca-copy-block {
-  display: grid;
-  gap: 14px;
-  justify-items: start;
-  width: 100%;
-  min-width: 0;
-}
-.ca-copy-block [role="status"]:empty {
-  display: none;
-}
-.ca-note,
-.ca-or {
-  margin: 0;
-  font: 400 12px/1.45 "IBM Plex Sans", sans-serif;
-  color: #8a8578;
-}
-.ca-copy {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-.ca-copy code {
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  padding: 7px 9px;
-  background: #f7f7f5;
-  border-radius: 2px;
-  font: 400 11px/1.5 "JetBrains Mono", ui-monospace, monospace;
-  color: #000;
-  white-space: nowrap;
-}
-.ca-copy .wb-btn {
-  flex: none;
-}
-.ca-done {
-  padding: 22px 16px 18px;
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-.ca-done p {
-  margin: 0;
-  font: 400 13px/1.45 "IBM Plex Sans", sans-serif;
-  color: #000;
-}
-.ca-done-mark {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #1f9d55;
-  color: #fff;
-  font: 700 16px/1 "IBM Plex Sans", sans-serif;
-}
-.ca-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
 /* New network: the connect dialog's shell around the settings form's fields */
 /* Mounted inside a plain page, so undo its section-head h2 and paragraph margins. */
 .pl .ca-head h2 { display: block; margin: 0; font: 600 22px "IBM Plex Sans", sans-serif; letter-spacing: normal; text-transform: none; color: #000; }
@@ -1418,4 +1285,128 @@ button.ih-titlebar-close:active::after {
   color: #3a3730;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The connect dialog's three steps: copy the prompt, paste it, check the connection. */
+.cs-panel { max-width: 540px; }
+.cs-steps {
+  list-style: none;
+  margin: 0;
+  padding: 20px 24px 4px;
+  display: grid;
+  gap: 26px;
+}
+.cs-step {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+.cs-mark {
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid #d9d5cc;
+  background: #fff;
+  font: 600 13px/1 "IBM Plex Sans", sans-serif;
+  color: #8a8578;
+}
+.cs-mark.active { border-color: #000; background: #000; color: #fff; }
+.cs-mark.done { border-color: #1f9d55; background: #1f9d55; color: #fff; }
+.cs-mark.waiting { border-color: #e6e3dd; background: #f4f3f0; }
+.cs-spin {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid #d9d5cc;
+  border-top-color: #000;
+  border-radius: 50%;
+  animation: cs-spin 0.9s linear infinite;
+}
+@keyframes cs-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cs-spin { animation-duration: 2.4s; } }
+.cs-body {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding-top: 5px;
+}
+.ih .cs-body h3 {
+  margin: 0;
+  font: 600 15px/1.35 "IBM Plex Sans", sans-serif;
+  color: #000;
+}
+.cs-step.todo h3 { color: #777267; }
+.cs-text {
+  margin: 0;
+  font: 400 13px/1.5 "IBM Plex Sans", sans-serif;
+  color: #5a5548;
+}
+.cs-text b { font-weight: 600; color: #000; }
+.cs-check {
+  margin: 2px 0 0;
+  font: 500 13px/1.5 "IBM Plex Sans", sans-serif;
+  color: #000;
+}
+.cs-step.todo .cs-check { color: #5a5548; }
+.cs-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 4px;
+}
+.ih .cs-toggle,
+.ih .cs-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 13px "IBM Plex Sans", sans-serif;
+  color: #5a5548;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ih .cs-toggle:hover,
+.ih .cs-link:hover { color: #000; }
+.ih .cs-link { color: #000; text-decoration: underline; text-underline-offset: 3px; }
+.ih .cs-toggle:focus-visible,
+.ih .cs-link:focus-visible { outline: 2px solid #ff8a00; outline-offset: 2px; }
+.cs-logos {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cs-logos li {
+  width: 38px;
+  height: 38px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e1ded6;
+  border-radius: 8px;
+  background: #fff;
+  color: #000;
+}
+.cs-logos img { display: block; width: 22px; height: 22px; object-fit: contain; }
+.cs-step .ca-prompt-text { margin-top: 4px; }
+.cs-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 18px 24px 22px 70px;
+}
+.cs-foot p {
+  margin: 0;
+  font: 400 13px "IBM Plex Sans", sans-serif;
+  color: #777267;
 }

@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { HERMES_INSTALL_COMMAND, HERMES_INSTALL_URL } from "@/app/site/links";
+import { docsUrl } from "@/app/site/links";
 import { useAgents } from "@/contexts/APIContext";
 import { agentPrompt } from "@/lib/agent-prompt";
 import { settingsPath } from "@/lib/settings-tabs";
 import type { Agent, AgentConnection } from "@/services/agents";
 
-type Choice = "hermes" | "other";
+/** The read-only message that proves the agent can see the owner's Index. */
+const CHECK_PROMPT = "List my Index intents. Make no changes.";
 
-const CHOICES: { key: Choice; name: string; blurb: string }[] = [
-  { key: "other", name: "MCP", blurb: "Connect with a prompt" },
-  { key: "hermes", name: "Hermes plugin", blurb: "Install directly into Hermes" },
+/** Agents the prompt works in, shown under step two. */
+const AGENT_LOGOS: { name: string; src: string }[] = [
+  { name: "ChatGPT", src: "/connect/ai/chatgpt.svg" },
+  { name: "Claude", src: "/connect/ai/claude.svg" },
+  { name: "Grok", src: "/connect/ai/grok.svg" },
+  { name: "Cursor", src: "/connect/ai/cursor.svg" },
+  { name: "Hermes", src: "/site/hermes-logo.png" },
 ];
 
 /** Reads everything that can act for you: registered agents plus live mcp connections. */
@@ -30,71 +35,54 @@ function idsOf(list: { agents: Agent[]; connections: AgentConnection[] }) {
   return new Set([...list.agents.map((a) => `a:${a.id}`), ...list.connections.map((c) => `c:${c.clientId}`)]);
 }
 
-/** One copyable prompt or install command, with its action underneath. */
-function CopyLine({ text, label }: { text: string; label: string }) {
+/** Copies text; `copied` stays on once it worked, `flash` for a moment after each copy. */
+function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
+  const [flash, setFlash] = useState(false);
   const [failed, setFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const button = (
-    <button
-      type="button"
-      className="wb-btn primary small"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          setFailed(true);
-          return;
-        }
-        setFailed(false);
-        setCopied(true);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), 1500);
-      }}
-    >{copied ? "copied" : label}</button>
-  );
-  return (
-    <div className="ca-copy-block">
-      <p className="ca-prompt-text">{text}</p>
-      {button}
-      <span className="ca-note" role="status">{failed ? "Couldn't copy. Select the text above to copy it." : copied ? "Copied to clipboard." : ""}</span>
-    </div>
-  );
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      setFailed(true);
+      return;
+    }
+    setFailed(false);
+    setCopied(true);
+    setFlash(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setFlash(false), 1500);
+  };
+  return { copied, flash, failed, copy };
 }
 
-/** How to plug in each kind of agent. */
-function Instructions({ choice }: { choice: Choice }) {
-  const prompt = agentPrompt();
-  switch (choice) {
-    case "hermes":
-      return (
-        <div className="ca-instructions">
-          <p className="ca-note">Connect Hermes with the Index plugin.</p>
-          <a className="wb-btn small" href={HERMES_INSTALL_URL}>open in hermes</a>
-          <p className="ca-note">or install from your terminal</p>
-          <CopyLine text={HERMES_INSTALL_COMMAND} label="copy install command" />
-          <p className="ca-note">Sign in when Hermes asks.</p>
-        </div>
-      );
-    case "other":
-      return (
-        <div className="ca-instructions">
-          <p className="ca-note">For Claude, ChatGPT, Grok Bot, Cursor, and any MCP-compatible agent.</p>
-          <CopyLine text={prompt} label="copy prompt" />
-          <p className="ca-note">Paste into your agent. Sign in when asked.</p>
-        </div>
-      );
+type StepState = "todo" | "active" | "waiting" | "done";
+
+/** The round marker beside each step: its number, a spinner while waiting, a tick once done. */
+function StepMark({ n, state }: { n: number; state: StepState }) {
+  if (state === "done") {
+    return (
+      <span className="cs-mark done" aria-label="done">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
+    );
   }
+  if (state === "waiting") return <span className="cs-mark waiting" aria-label="waiting"><span className="cs-spin" aria-hidden /></span>;
+  return <span className={`cs-mark ${state}`} aria-hidden>{n}</span>;
 }
 
-/** The dialog: pick your agent, follow its steps, and it notices when the agent arrives. */
+/** The dialog: copy the prompt, paste it into your agent, check it can see your Index. */
 function ConnectDialog({ onClose, load }: {
   onClose: () => void;
   load: () => Promise<{ agents: Agent[]; connections: AgentConnection[] }>;
 }) {
   const navigate = useNavigate();
-  const [choice, setChoice] = useState<Choice>("other");
+  const prompt = agentPrompt();
+  const promptCopy = useCopy(prompt);
+  const checkCopy = useCopy(CHECK_PROMPT);
+  const [reading, setReading] = useState(false);
   const [arrived, setArrived] = useState<string | null>(null);
   const before = useRef<Set<string> | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -104,7 +92,7 @@ function ConnectDialog({ onClose, load }: {
     void load().then((list) => { before.current = idsOf(list); });
   }, [load]);
 
-  // While the steps are open, look for the new agent every few seconds.
+  // While the dialog is open, look for the new agent every few seconds.
   useEffect(() => {
     if (arrived) return;
     const timer = setInterval(() => {
@@ -117,7 +105,7 @@ function ConnectDialog({ onClose, load }: {
       });
     }, 3000);
     return () => clearInterval(timer);
-  }, [choice, arrived, load]);
+  }, [arrived, load]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -128,52 +116,79 @@ function ConnectDialog({ onClose, load }: {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // An agent can arrive without the copy button (the prompt copied by hand), so arrival ticks step one too.
+  const one: StepState = promptCopy.copied || arrived ? "done" : "active";
+  const two: StepState = arrived ? "done" : promptCopy.copied ? "waiting" : "todo";
+  const three: StepState = arrived ? "active" : "todo";
+
   return (
     <div className="ca-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="ca-panel" role="dialog" aria-modal="true" aria-labelledby="ca-title" tabIndex={-1} ref={panel}>
+      <div className="ca-panel cs-panel" role="dialog" aria-modal="true" aria-labelledby="ca-title" tabIndex={-1} ref={panel}>
         <header className="ca-head">
-          <h2 id="ca-title">{arrived ? "connected" : "connect your agent"}</h2>
+          <h2 id="ca-title">{arrived ? "agent connected" : "connect your agent"}</h2>
           <button type="button" className="ca-x" aria-label="close" onClick={onClose}>×</button>
         </header>
 
-        {arrived ? (
-          <div className="ca-done">
-            <div className="ca-done-mark" aria-hidden>✓</div>
-            <p><b>{arrived}</b> can now act for you on index.</p>
-            <p className="ca-note">choose whether it negotiates for you, and what it hears about, in settings.</p>
-            <div className="ca-actions">
-              <button type="button" className="wb-btn primary" onClick={() => { onClose(); navigate(settingsPath("agents")); }}>agent settings</button>
-              <button type="button" className="wb-btn" onClick={onClose}>done</button>
+        <ol className="cs-steps">
+          <li className={`cs-step ${one}`}>
+            <StepMark n={1} state={one} />
+            <div className="cs-body">
+              <h3>Copy our prompt for your agent</h3>
+              {promptCopy.copied && <p className="cs-text">You copied the prompt.</p>}
+              <div className="cs-row">
+                <button type="button" className={`wb-btn small${promptCopy.copied ? "" : " primary"}`} onClick={() => void promptCopy.copy()}>
+                  {promptCopy.flash ? "copied" : promptCopy.copied ? "copy again" : "copy prompt"}
+                </button>
+                <button type="button" className="cs-toggle" aria-expanded={reading} aria-controls="cs-prompt" onClick={() => setReading((r) => !r)}>
+                  read prompt <span aria-hidden>{reading ? "▴" : "▾"}</span>
+                </button>
+              </div>
+              {promptCopy.failed && <p className="cs-text" role="status">Couldn't copy. Open the prompt and select it to copy it.</p>}
+              {reading && <p id="cs-prompt" className="ca-prompt-text">{prompt}</p>}
             </div>
-          </div>
-        ) : (
-          <>
-            <p className="ca-lede">Bring the agent you already use to Index.</p>
-            <ul className="ca-choices">
-              {CHOICES.map((c) => (
-                <li key={c.key}>
-                  <button
-                    type="button"
-                    className="ca-choice"
-                    id={`ca-choice-${c.key}`}
-                    aria-expanded={choice === c.key}
-                    aria-controls={`ca-content-${c.key}`}
-                    onClick={() => setChoice(c.key)}
-                  >
-                    <span className="ca-choice-text">
-                      <span className="ca-choice-name">{c.name}</span>
-                      {choice !== c.key && <span className="ca-choice-blurb">{c.blurb}</span>}
-                    </span>
-                    <span className="ca-choice-go" aria-hidden>{choice === c.key ? "−" : "+"}</span>
-                  </button>
-                  <div id={`ca-content-${c.key}`} role="region" aria-labelledby={`ca-choice-${c.key}`} hidden={choice !== c.key}>
-                    {choice === c.key && <Instructions choice={c.key} />}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+          </li>
+
+          <li className={`cs-step ${two}`}>
+            <StepMark n={2} state={two} />
+            <div className="cs-body">
+              <h3>Paste it into your agent</h3>
+              <p className="cs-text">
+                {arrived
+                  ? <><b>{arrived}</b> signed in and can now act for you on Index.</>
+                  : "Open ChatGPT, Claude, or whichever agent you use, paste the prompt and send it. Then follow what it tells you."}
+              </p>
+              <ul className="cs-logos" aria-label="works with">
+                {AGENT_LOGOS.map((logo) => (
+                  <li key={logo.name} title={logo.name}><img src={logo.src} alt={logo.name} width={22} height={22} /></li>
+                ))}
+              </ul>
+            </div>
+          </li>
+
+          <li className={`cs-step ${three}`}>
+            <StepMark n={3} state={three} />
+            <div className="cs-body">
+              <h3>Check the connection</h3>
+              <p className="cs-text">After you sign in, send this to your agent and check it lists your intents.</p>
+              <p className="cs-check">{CHECK_PROMPT}</p>
+              <div className="cs-row">
+                <button type="button" className={`wb-btn small${arrived ? " primary" : ""}`} onClick={() => void checkCopy.copy()}>
+                  {checkCopy.flash ? "copied" : "copy check"}
+                </button>
+              </div>
+              {checkCopy.failed && <p className="cs-text" role="status">Couldn't copy. Select the text above to copy it.</p>}
+            </div>
+          </li>
+        </ol>
+
+        <footer className="cs-foot">
+          {arrived ? (
+            <button type="button" className="cs-link" onClick={() => { onClose(); navigate(settingsPath("agents")); }}>agent settings ›</button>
+          ) : (
+            <p>prefer to set it up yourself? <a className="cs-link" href={docsUrl("/use/mcp")} target="_blank" rel="noreferrer">follow the steps ›</a></p>
+          )}
+          {arrived && <button type="button" className="wb-btn primary" onClick={onClose}>done</button>}
+        </footer>
       </div>
     </div>
   );
