@@ -67,7 +67,6 @@ function ConnectDialog({ onClose, load }: {
   onClose: () => void;
   load: () => Promise<Loaded>;
 }) {
-  const navigate = useNavigate();
   const prompt = agentPrompt();
   const promptCopy = useCopy(prompt);
   const [reading, setReading] = useState(false);
@@ -166,7 +165,6 @@ function ConnectDialog({ onClose, load }: {
 
         {arrived && (
           <footer className="cs-foot">
-            <button type="button" className="cs-link" onClick={() => { onClose(); navigate(settingsPath("agents")); }}>agent settings ›</button>
             <button type="button" className="wb-btn primary" onClick={onClose}>done</button>
           </footer>
         )}

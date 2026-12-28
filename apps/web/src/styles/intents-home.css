@@ -1392,7 +1392,7 @@ button.ih-titlebar-close:active::after {
 .cs-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   min-height: 34px;
   padding: 18px 24px 22px 70px;
