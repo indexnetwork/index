@@ -8,7 +8,7 @@
  *   ?theme=light|dark
  *   ?scene=chat|link|sidebar|demo
  *
- * demo is the sidebar app alone, driven step by step from window.indexDemo
+ * demo is a conversation driven step by step from window.indexDemo
  * (preview/record-demo.mjs films it): an intent typed into the composer, the agent
  * finding a match, accepting it, then the chat.
  */
@@ -71,6 +71,7 @@ function demoTool(name: string, args: Json) {
   switch (name) {
     case 'list_opportunities': return indexResult({ opportunities: args.intentId === 'in-cofounder' ? demoMatches() : [], pagination: { limit: 50, offset: 0, count: 0 } }, 'Opportunities');
     case 'get_intent_conversation': return indexResult({ conversations: [] }, 'Questions');
+    case 'create_intent': return indexResult({ intentId: 'in-cofounder', intent: fx.intents[0] }, 'Intent created');
     case 'list_intents': return indexResult({ intents, pagination: { page: 1, limit: 20, total: intents.length } }, 'Intents');
     case 'accept_opportunity': demo.accepted = true; return undefined;
     case 'get_chat': return indexResult({ messages: args.peerUserId === 'u-lena' ? demo.chat : [] }, 'Chat');
@@ -340,29 +341,30 @@ function boot() {
 }
 
 /**
- * The demo's controls, for the recorder: type into ChatGPT's composer, send
- * it (ChatGPT makes the intent and the app opens on it), move the story on.
+ * The demo's controls, for the recorder: type into ChatGPT's composer and
+ * send it; ChatGPT makes the intent in the conversation and the Index app
+ * opens beside the chat on it. stage() moves the agent's work on.
  */
 function startDemo() {
-  document.body.classList.add('app-open');
-  $('#nav-index').classList.add('on');
   $('.sb-chat.on')?.classList.remove('on');
-  const host = $('#app-surface');
-  const shell = el('div', 'widget app-widget');
-  const inner = el('div', 'widget-slot');
-  shell.append(inner);
-  host.append(shell);
-  mountWidget(inner, { view: 'home', tool: 'open_index', mode: 'fullscreen', available: ['fullscreen'], docked: true });
+  const thread = $('#thread');
+  const hello = el('div', 'demo-hello', 'What are you working on?');
+  thread.append(hello);
   const box = $('.composer .grow');
   (window as unknown as { indexDemo: Json }).indexDemo = {
     type: (text: string) => { box.textContent = text; box.classList.toggle('typed', !!text); },
     send: () => {
+      const text = box.textContent ?? '';
       box.textContent = 'Ask anything';
       box.classList.remove('typed');
+      hello.remove();
+      const title = el('div', 'sb-chat on', 'Technical cofounder search');
+      $('.sb-chat')?.before(title);
+      addUserMessage(text);
       demo.intentMade = true;
-      const created = { intentId: 'in-cofounder', intent: fx.intents[0] };
-      void sidebarBridge?.sendToolInput({ arguments: { description: fx.intents[0]!.description } });
-      void sidebarBridge?.sendToolResult(indexResult(created, 'Intent created') as never);
+      setTimeout(() => addAssistant(
+        "I made this an intent on Index: a technical cofounder for your climate data startup who has built data pipelines for grid companies. Your agent is looking now. It talks with other people's agents for you, and anyone they agree on shows up beside the chat.",
+        { view: 'home', tool: 'create_intent', args: { description: text }, mode: 'fullscreen', available: ['fullscreen'] }, 'your intent'), 1400);
     },
     stage: (n: number) => { demo.stage = n; },
   };

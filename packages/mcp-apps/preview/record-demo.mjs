@@ -30,8 +30,8 @@ await context.addInitScript(() => {
 });
 const page = await context.newPage();
 await page.goto('http://localhost:4319/?scene=demo&shot');
-const app = page.frameLocator('#app-surface iframe');
-await app.locator('.ix-topnav').waitFor();
+const app = page.frameLocator('#thread .widget iframe');
+await page.locator('.demo-hello').waitFor();
 await page.waitForTimeout(800);
 
 // A cursor drawn in the page (headless screencasts have none).
@@ -81,10 +81,10 @@ await page.evaluate((t) => window.indexDemo.type(t), ask);
 await page.waitForTimeout(700);
 await clickOn(page.locator('.composer .send'));
 await page.evaluate(() => window.indexDemo.send());
-// 2. The intent opens; the agent starts looking.
+// 2. ChatGPT makes the intent; Index opens beside the chat on it.
 await app.locator('.ix-empty', { hasText: 'nothing for this intent yet' }).waitFor();
-await moveTo(W * 0.72, H * 0.55);
-await page.waitForTimeout(1800);
+await moveTo(W * 0.4, H * 0.62);
+await page.waitForTimeout(2600);
 await page.evaluate(() => window.indexDemo.stage(1));
 await app.getByText('your agent is talking with 2 people').waitFor();
 await page.waitForTimeout(2600);

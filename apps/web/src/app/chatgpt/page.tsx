@@ -141,7 +141,7 @@ function ChatScreen() {
         muted
         loop
         playsInline
-        aria-label="Index opened from ChatGPT's sidebar: you type what you're looking for, Index makes it an intent, your agent talks with two people, Lena's agent agrees, you accept, and the chat with Lena opens"
+        aria-label="A ChatGPT conversation: you say you're looking for a technical cofounder, ChatGPT makes it an intent on Index, and Index opens beside the chat. Your agent talks with two people, Lena's agent agrees, you accept, and the chat with Lena opens"
       />
     </div>
   );
