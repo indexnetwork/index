@@ -1348,12 +1348,24 @@ button.ih-titlebar-close:active::after {
   color: #5a5548;
 }
 .cs-text b { font-weight: 600; color: #000; }
-.cs-check {
+.cs-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin: 2px 0 0;
-  font: 500 13px/1.5 "IBM Plex Sans", sans-serif;
-  color: #000;
+  padding: 5px 11px 5px 9px;
+  border: 1px solid #e1ded6;
+  border-radius: 999px;
+  font: 500 12.5px/1.2 "IBM Plex Sans", sans-serif;
+  color: #5a5548;
 }
-.cs-step.todo .cs-check { color: #5a5548; }
+.cs-dot { width: 8px; height: 8px; border-radius: 50%; background: #c9c4b8; }
+.cs-status.pending { border-color: #ffd9a8; background: #fff6e8; color: #000; }
+.cs-status.pending .cs-dot { background: #ff8a00; animation: cs-pulse 1.4s ease-in-out infinite; }
+.cs-status.on { border-color: #bfe5cd; background: #ecf8f0; color: #1f7a45; }
+.cs-status.on .cs-dot { background: #1f9d55; }
+@keyframes cs-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .cs-status.pending .cs-dot { animation: none; } }
 .cs-row {
   display: flex;
   align-items: center;

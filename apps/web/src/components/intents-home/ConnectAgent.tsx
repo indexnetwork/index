@@ -7,9 +7,6 @@ import { agentPrompt } from "@/lib/agent-prompt";
 import { settingsPath } from "@/lib/settings-tabs";
 import type { Agent, AgentConnection } from "@/services/agents";
 
-/** The read-only message that proves the agent can see the owner's Index. */
-const CHECK_PROMPT = "List my Index intents. Make no changes.";
-
 /** Agents the prompt works in, shown under step two. */
 const AGENT_LOGOS: { name: string; src: string }[] = [
   { name: "ChatGPT", src: "/connect/ai/chatgpt.svg" },
@@ -81,7 +78,6 @@ function ConnectDialog({ onClose, load }: {
   const navigate = useNavigate();
   const prompt = agentPrompt();
   const promptCopy = useCopy(prompt);
-  const checkCopy = useCopy(CHECK_PROMPT);
   const [reading, setReading] = useState(false);
   const [arrived, setArrived] = useState<string | null>(null);
   const before = useRef<Set<string> | null>(null);
@@ -118,8 +114,9 @@ function ConnectDialog({ onClose, load }: {
 
   // An agent can arrive without the copy button (the prompt copied by hand), so arrival ticks step one too.
   const one: StepState = promptCopy.copied || arrived ? "done" : "active";
-  const two: StepState = arrived ? "done" : promptCopy.copied ? "waiting" : "todo";
-  const three: StepState = arrived ? "active" : "todo";
+  // Pasting can't be seen, so two stays open until the agent signs in; three is where the waiting shows.
+  const two: StepState = arrived ? "done" : promptCopy.copied ? "active" : "todo";
+  const three: StepState = arrived ? "done" : promptCopy.copied ? "waiting" : "todo";
 
   return (
     <div className="ca-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -152,11 +149,7 @@ function ConnectDialog({ onClose, load }: {
             <StepMark n={2} state={two} />
             <div className="cs-body">
               <h3>Paste it into your agent</h3>
-              <p className="cs-text">
-                {arrived
-                  ? <><b>{arrived}</b> signed in and can now act for you on Index.</>
-                  : "Open ChatGPT, Claude, or whichever agent you use, paste the prompt and send it. Then follow what it tells you."}
-              </p>
+              <p className="cs-text">Open ChatGPT, Claude, or whichever agent you use, paste the prompt and send it. Then follow what it tells you.</p>
               <ul className="cs-logos" aria-label="works with">
                 {AGENT_LOGOS.map((logo) => (
                   <li key={logo.name} title={logo.name}><img src={logo.src} alt={logo.name} width={22} height={22} /></li>
@@ -169,14 +162,15 @@ function ConnectDialog({ onClose, load }: {
             <StepMark n={3} state={three} />
             <div className="cs-body">
               <h3>Check the connection</h3>
-              <p className="cs-text">After you sign in, send this to your agent and check it lists your intents.</p>
-              <p className="cs-check">{CHECK_PROMPT}</p>
-              <div className="cs-row">
-                <button type="button" className={`wb-btn small${arrived ? " primary" : ""}`} onClick={() => void checkCopy.copy()}>
-                  {checkCopy.flash ? "copied" : "copy check"}
-                </button>
-              </div>
-              {checkCopy.failed && <p className="cs-text" role="status">Couldn't copy. Select the text above to copy it.</p>}
+              <p className="cs-text">
+                {arrived
+                  ? <><b>{arrived}</b> signed in and can now act for you on Index.</>
+                  : "Index notices when your agent signs in. Nothing to do here."}
+              </p>
+              <p className={`cs-status ${arrived ? "on" : promptCopy.copied ? "pending" : "off"}`} role="status">
+                <span className="cs-dot" aria-hidden />
+                {arrived ? "connected" : promptCopy.copied ? "waiting for your agent" : "not connected yet"}
+              </p>
             </div>
           </li>
         </ol>
