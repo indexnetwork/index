@@ -53,7 +53,7 @@ describe("network home routing", () => {
     mount("/foresight/settings");
     await screen.findByText("owner settings");
     expect(screen.getByRole("tab", { name: "home" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "access" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "members" })).toBeInTheDocument();
   });
   it.each([true, false])("can cancel leaving directly from Home (plain=%s)", async (plain) => {
     state.plain = plain;
