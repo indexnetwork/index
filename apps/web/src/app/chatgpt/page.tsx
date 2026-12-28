@@ -133,8 +133,8 @@ function ChatScreen() {
       </div>
       <video
         className="gpt-window-img"
-        src="/site/chatgpt-demo.mp4"
-        poster="/site/chatgpt-demo-poster.webp"
+        src="/site/chatgpt-demo-2.mp4"
+        poster="/site/chatgpt-demo-2-poster.webp"
         width={1920}
         height={1200}
         autoPlay
@@ -284,9 +284,9 @@ function ChatGPTPage() {
           <Backdrop className="gpt-backdrop--log">
             <img
               className="gpt-log-img"
-              src="/site/chatgpt-crop-log.webp"
+              src="/site/chatgpt-dots-log.webp"
               width={800}
-              height={1920}
+              height={1880}
               loading="lazy"
               decoding="async"
               alt="The Index panel in ChatGPT on June's profile, with the agent log for your match: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"

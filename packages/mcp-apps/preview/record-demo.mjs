@@ -5,7 +5,7 @@
  *   bun run preview            # in another shell
  *   node preview/record-demo.mjs /tmp/demo
  *   ffmpeg -f concat -safe 0 -i /tmp/demo/list.txt -vf "fps=30,scale=1920:-2:flags=lanczos,format=yuv420p" \
- *     -c:v libx264 -crf 21 -preset slow -movflags +faststart -an apps/web/public/site/chatgpt-demo.mp4
+ *     -c:v libx264 -crf 21 -preset slow -movflags +faststart -an apps/web/public/site/chatgpt-demo-2.mp4
  *
  * Needs playwright-core (repo node_modules) and Chrome at CHROME or the macOS default.
  */
