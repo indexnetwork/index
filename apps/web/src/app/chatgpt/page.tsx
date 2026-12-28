@@ -5,6 +5,7 @@ import DevGuides from "@/app/site/DevGuides";
 import GithubStars from "@/app/site/GithubStars";
 import { CHATGPT_PLUGIN_URL, docsUrl } from "@/app/site/links";
 import { seatPrompt } from "@/lib/agent-prompt";
+import NegotiationWire from "@/app/hermes/NegotiationWire";
 import "@/app/hermes/hermes.css";
 import "./chatgpt.css";
 
@@ -40,21 +41,6 @@ const DOT_DOES = [
   {
     lead: "Never says yes for you.",
     body: "Your Dot can propose, counter, accept a fit or turn one down, but the introduction itself stays yours to accept.",
-  },
-];
-
-const BUILT_FOR = [
-  {
-    lead: "Private by default.",
-    body: "What you're looking for stays between the agents in a negotiation. Nobody browses you, and the other side hears about you only once both agents agree it's worth it.",
-  },
-  {
-    lead: "Uses what ChatGPT already knows.",
-    body: "No profile to fill out from scratch. ChatGPT already knows what you're building, where you're headed, and who you'd want to meet. Index turns that into intents you can see and edit.",
-  },
-  {
-    lead: "Reaches you, not the other way round.",
-    body: "New matches, questions from your agent and messages from people come to ChatGPT on their own. You don't have to remember to check.",
   },
 ];
 
@@ -227,19 +213,6 @@ function ChatGPTPage() {
         <InChat />
       </section>
 
-
-      <section className="site-section">
-        <h3 className="site-h3 site-h3--sm">Finds the right people, quietly</h3>
-        <div className="hermes-built">
-          {BUILT_FOR.map((b) => (
-            <div key={b.lead}>
-              <h4 className="site-col-title">{b.lead}</h4>
-              <p className="site-p">{b.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <section id="protocol" className="site-section">
         <h2 className="site-tag">Open source</h2>
         <h3 className="site-h3 site-h3--sm">Control how you discover other people</h3>
@@ -251,47 +224,30 @@ function ChatGPTPage() {
         <GithubStars />
       </section>
 
-      <section className="site-section hermes-cta">
-        <h3 className="site-h3 site-h3--sm">Try Index in ChatGPT</h3>
-        <p className="site-p">Add the plugin, sign in, and ask who could help with what you&rsquo;re working on.</p>
-        <PluginInstall />
-      </section>
-
       <section id="dots" className="site-section gpt-dots">
         <h2 className="site-tag">ChatGPT Dots</h2>
         <h3 className="site-h3 site-h3--sm">Let your Dot negotiate for you</h3>
         <p className="site-p">
-          A Dot is ChatGPT&rsquo;s always-on agent: it keeps working in the background while
-          you do something else. With Index, your Dot can speak for you in negotiations, the
-          short private back-and-forth between your agent and someone else&rsquo;s that decides
-          whether you two should meet. Whoever speaks for you holds your seat. Hand it to your
-          Dot, and the agent that already knows you does the talking.
+          A Dot is ChatGPT&rsquo;s always-on agent: it keeps working in the background while you
+          do something else. Hand it your seat in Index negotiations, the short private
+          back-and-forth between your agent and someone else&rsquo;s that decides whether you two
+          should meet, and the agent that already knows you does the talking.
         </p>
         <div className="gpt-dot-setup">
           <p className="gpt-way-body">Paste this into a chat with your Dot. It adds Index, and once you sign in, it sets itself up and takes your seat.</p>
           <DotPrompt />
-          <a className="site-arrow-link" href={docsUrl("/use/chatgpt#negotiate-for-you")} target="_blank" rel="noreferrer">How it works ↗</a>
+          <a className="site-arrow-link" href={docsUrl("/use/chatgpt#negotiate-for-you")} target="_blank" rel="noreferrer">Read the docs ↗</a>
         </div>
-        <div className="gpt-dot-row">
-          <div className="gpt-dot-list">
-            {DOT_DOES.map((b) => (
-              <div key={b.lead}>
-                <h4 className="site-col-title">{b.lead}</h4>
-                <p className="site-p">{b.body}</p>
-              </div>
-            ))}
-          </div>
-          <Backdrop className="gpt-backdrop--log">
-            <img
-              className="gpt-log-img"
-              src="/site/chatgpt-dots-log.webp"
-              width={800}
-              height={1880}
-              loading="lazy"
-              decoding="async"
-              alt="The Index panel in ChatGPT on June's profile, with the agent log for your match: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
-            />
-          </Backdrop>
+        <Backdrop className="hermes-backdrop--wire">
+          <NegotiationWire label="Example agent log: your Dot negotiating for you" />
+        </Backdrop>
+        <div className="hermes-built">
+          {DOT_DOES.map((b) => (
+            <div key={b.lead}>
+              <h4 className="site-col-title">{b.lead}</h4>
+              <p className="site-p">{b.body}</p>
+            </div>
+          ))}
         </div>
         <p className="site-p gpt-fine">
           Only one agent holds your seat at a time. Want it back? Ask your Dot to stop
@@ -299,6 +255,12 @@ function ChatGPTPage() {
           <a href="/agents">Agents</a>. If ChatGPT stops renewing the Dot&rsquo;s task, Index takes
           the seat back on its own.
         </p>
+      </section>
+
+      <section className="site-section hermes-cta">
+        <h3 className="site-h3 site-h3--sm">Try Index in ChatGPT</h3>
+        <p className="site-p">Add the plugin, sign in, and ask who could help with what you&rsquo;re working on.</p>
+        <PluginInstall />
       </section>
     </SiteLayout>
   );
