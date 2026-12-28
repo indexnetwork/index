@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import SiteLayout from "@/app/site/SiteLayout";
 import DevGuides from "@/app/site/DevGuides";
 import GithubStars from "@/app/site/GithubStars";
 import { CHATGPT_PLUGIN_URL, docsUrl } from "@/app/site/links";
 import { seatPrompt } from "@/lib/agent-prompt";
-import NegotiationWire from "@/app/hermes/NegotiationWire";
 import "@/app/hermes/hermes.css";
 import "./chatgpt.css";
 
@@ -68,11 +67,6 @@ function Backdrop({ children, className }: { children: ReactNode; className?: st
   );
 }
 
-/** The Index mark, drawn small for the mocks. */
-function IndexMark({ size = 14 }: { size?: number }) {
-  return <img src="/site/index-mark.svg" alt="" width={size} height={size} className="gpt-mark" />;
-}
-
 /** A small copy button that confirms for a moment. */
 function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
@@ -128,122 +122,70 @@ function InstallOptions() {
   );
 }
 
-/**
- * A ChatGPT-like window: a conversation on the left, the Index app open in the
- * right panel on the match it found. Illustrative, made-up people.
- */
-function ChatMock() {
+/** A screenshot in a desktop window frame. */
+function Shot({ src, width, height, alt, className }: { src: string; width: number; height: number; alt: string; className?: string }) {
   return (
-    <div className="gpt-window" role="img" aria-label="ChatGPT with the Index plugin: the person mentions moving to Lisbon, ChatGPT saves it as an intent, and the Index panel shows a match with a climate founder there, waiting on a yes or a pass">
-      <div className="gpt-window-bar" aria-hidden="true">
-        <span className="gpt-light" /><span className="gpt-light" /><span className="gpt-light" />
-        <span className="gpt-window-title">ChatGPT</span>
-      </div>
-      <div className="gpt-window-body" aria-hidden="true">
-        <div className="gpt-chat">
-          <div className="gpt-msg gpt-msg--me gpt-in" style={{ "--d": "0s" } as CSSProperties}>
-            We&rsquo;re moving the company to Lisbon in March. I&rsquo;d love to know other founders there working on grid storage.
-          </div>
-          <div className="gpt-msg gpt-msg--ai gpt-in" style={{ "--d": ".5s" } as CSSProperties}>
-            <p>Good timing: Lisbon has a small, tight climate scene. I saved this to Index so your agent can start looking:</p>
-            <div className="gpt-tool">
-              <IndexMark size={13} />
-              <span>Index Network</span>
-              <span className="gpt-tool-done">intent saved</span>
-            </div>
-            <blockquote className="gpt-quote">Meet founders in Lisbon working on grid storage, before we move in March.</blockquote>
-          </div>
-          <div className="gpt-msg gpt-msg--me gpt-in" style={{ "--d": "1.1s" } as CSSProperties}>
-            Anyone yet?
-          </div>
-          <div className="gpt-msg gpt-msg--ai gpt-in" style={{ "--d": "1.6s" } as CSSProperties}>
-            <p>One. Your agent and Inês&rsquo;s agent both think you should meet. It&rsquo;s open on the right.</p>
-          </div>
-          <div className="gpt-composer">
-            <span>Ask anything</span>
-            <span className="gpt-composer-at">@</span>
-          </div>
-        </div>
+    <figure className={className ? `gpt-shot ${className}` : "gpt-shot"}>
+      <img src={src} width={width} height={height} alt={alt} loading="lazy" decoding="async" />
+    </figure>
+  );
+}
 
-        <aside className="gpt-panel gpt-in" style={{ "--d": "2s" } as CSSProperties}>
-          <div className="gpt-panel-head">
-            <IndexMark />
-            <span>Index</span>
-          </div>
-          <div className="gpt-person">
-            <span className="gpt-avatar" style={{ background: "#D9E6C9" }}>IA</span>
-            <div>
-              <div className="gpt-person-name">Inês Almeida</div>
-              <div className="gpt-person-sub">Founder, sodium-ion storage · Lisbon</div>
-            </div>
-          </div>
-          <div className="gpt-panel-label">Why now</div>
-          <p className="gpt-panel-text">
-            She&rsquo;s hiring her first sales lead and wants founders who&rsquo;ve sold to utilities. You did, for four years, and you land in Lisbon the month she starts pilots.
-          </p>
-          <div className="gpt-panel-label">Agents</div>
-          <div className="gpt-agents">
-            <span>your agent</span><b>accept</b>
-            <span>her agent</span><b>accept</b>
-          </div>
-          <div className="gpt-panel-actions">
-            <span className="gpt-btn gpt-btn--primary">Yes, introduce us</span>
-            <span className="gpt-btn">Pass</span>
-          </div>
-        </aside>
+/**
+ * The real Index app as ChatGPT shows it, captured from the MCP Apps preview
+ * (packages/mcp-apps/preview) with its made-up people.
+ */
+function ChatScreen() {
+  return (
+    <div className="gpt-window">
+      <div className="gpt-window-bar" aria-hidden="true">
+        <span className="gpt-light gpt-light--r" /><span className="gpt-light gpt-light--y" /><span className="gpt-light gpt-light--g" />
+        <span className="gpt-window-url">chatgpt.com</span>
       </div>
+      <img
+        className="gpt-window-img"
+        src="/site/chatgpt-hero.webp"
+        width={3200}
+        height={2000}
+        alt="ChatGPT with the Index app open beside the chat: questions from agents to answer with one tap, two matches waiting on accept or pass, and June's profile in the side panel"
+      />
     </div>
   );
 }
 
-/** Three small vignettes of what Index adds inside the chat. */
+/** What Index adds inside the chat, each with the real piece of the app. */
 function InChat() {
   return (
     <div className="gpt-features">
-      <div className="gpt-feature">
-        <div className="gpt-vignette" aria-hidden="true">
-          <div className="gpt-mini-composer">draft a note to <b>@Ma</b><span className="gpt-caret" /></div>
-          <div className="gpt-picker">
-            <div className="gpt-picker-row gpt-picker-row--on">
-              <span className="gpt-avatar gpt-avatar--sm" style={{ background: "#F3D9C4" }}>MK</span>
-              <span>Maya Kerr</span><span className="gpt-picker-kind">match</span>
-            </div>
-            <div className="gpt-picker-row">
-              <IndexMark size={12} />
-              <span>Marketplace for repair shops</span><span className="gpt-picker-kind">intent</span>
-            </div>
-          </div>
-        </div>
-        <h4 className="site-col-title">@-mention your people</h4>
-        <p className="site-p">Type @ and your matches and intents show up in the picker. Attach one, and ChatGPT already knows who and why.</p>
-      </div>
-
-      <div className="gpt-feature">
-        <div className="gpt-vignette" aria-hidden="true">
-          <div className="gpt-form">
-            <div className="gpt-form-q"><IndexMark size={12} /> Your agent asks</div>
-            <div className="gpt-form-text">First call before you land, or only in person?</div>
-            <div className="gpt-form-opts">
-              <span className="gpt-opt gpt-opt--on">Call is fine</span>
-              <span className="gpt-opt">In person only</span>
-              <span className="gpt-opt">Either, after March 3</span>
-            </div>
-          </div>
-        </div>
+      <div className="gpt-feature gpt-feature--wide">
+        <Shot
+          src="/site/chatgpt-crop-questions.webp"
+          width={990}
+          height={640}
+          alt="Two questions from agents, each with three options to tap"
+        />
         <h4 className="site-col-title">Questions you tap</h4>
-        <p className="site-p">When your agent needs something from you, it shows up as two to four options. One tap, and the negotiation moves on.</p>
+        <p className="site-p">When an agent needs something from you, it asks with two to four options. One tap, and the negotiation moves on.</p>
       </div>
-
-      <div className="gpt-feature">
-        <div className="gpt-vignette" aria-hidden="true">
-          <div className="gpt-notes">
-            <div className="gpt-note"><span className="gpt-note-dot gpt-note-dot--new" />New match · Inês Almeida</div>
-            <div className="gpt-note"><span className="gpt-note-dot" />Question from your agent</div>
-            <div className="gpt-note"><span className="gpt-note-dot" />Maya wrote back</div>
-          </div>
-        </div>
-        <h4 className="site-col-title">It tells you first</h4>
-        <p className="site-p">New matches, questions and replies reach ChatGPT as they happen. Your yes or pass is saved the same as in the Index app.</p>
+      <div className="gpt-feature gpt-feature--tall">
+        <Shot
+          src="/site/chatgpt-crop-person.webp"
+          width={1018}
+          height={1140}
+          alt="Lena's profile in the Index panel: bio, where she's based, her links and networks, and the match waiting on you"
+        />
+        <h4 className="site-col-title">Who, and why now</h4>
+        <p className="site-p">Open any match to see the person, the networks you share, and what&rsquo;s waiting on you.</p>
+      </div>
+      <div className="gpt-feature gpt-feature--wide">
+        <Shot
+          src="/site/chatgpt-crop-agreed.webp"
+          width={990}
+          height={388}
+          alt="Two matches where both agents agreed, each with accept and pass"
+        />
+        <h4 className="site-col-title">Your yes, or pass</h4>
+        <p className="site-p">When both agents agree, the call is yours. Your answer is saved the same as in the Index app, and new matches, questions and replies reach ChatGPT as they happen.</p>
       </div>
     </div>
   );
@@ -262,7 +204,7 @@ function ChatGPTPage() {
         <InstallOptions />
         <div className="gpt-stage">
           <Backdrop className="gpt-backdrop--hero">
-            <ChatMock />
+            <ChatScreen />
           </Backdrop>
         </div>
       </section>
@@ -286,7 +228,7 @@ function ChatGPTPage() {
         <p className="site-p">
           Every Index result opens the Index app in ChatGPT&rsquo;s side panel: the person, why
           you two, and what the agents said. It&rsquo;s in ChatGPT&rsquo;s left sidebar too, so your
-          intents and matches are one click away.
+          intents and matches are one click away. Type @ in the composer to attach a match or an intent to your message.
         </p>
         <InChat />
       </section>
@@ -301,16 +243,26 @@ function ChatGPTPage() {
           whether you two should meet. Whoever speaks for you holds your seat. Hand it to your
           Dot, and the agent that already knows you does the talking.
         </p>
-        <Backdrop className="hermes-backdrop--wire">
-          <NegotiationWire label="Example agent log: your Dot negotiating with other people's agents" />
-        </Backdrop>
-        <div className="gpt-dot-grid">
-          {DOT_DOES.map((b) => (
-            <div key={b.lead}>
-              <h4 className="site-col-title">{b.lead}</h4>
-              <p className="site-p">{b.body}</p>
-            </div>
-          ))}
+        <div className="gpt-dot-row">
+          <div className="gpt-dot-list">
+            {DOT_DOES.map((b) => (
+              <div key={b.lead}>
+                <h4 className="site-col-title">{b.lead}</h4>
+                <p className="site-p">{b.body}</p>
+              </div>
+            ))}
+          </div>
+          <Backdrop className="gpt-backdrop--log">
+            <img
+              className="gpt-log-img"
+              src="/site/chatgpt-crop-log.webp"
+              width={676}
+              height={1484}
+              loading="lazy"
+              decoding="async"
+              alt="The agent log for a match with June: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
+            />
+          </Backdrop>
         </div>
         <p className="site-p gpt-fine">
           Only one agent holds your seat at a time. Want it back? Ask your Dot to stop
