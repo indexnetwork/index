@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -45,12 +46,12 @@ function DecisionLine({ about, viewerId, color = 'var(--ink-2)' }: { about: NonN
   }, new Map<string, typeof about.matches>())];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <span><strong style={{ fontWeight: 600 }}>{about.name}</strong>{decided && <span style={{ color }}> · {decided}</span>}</span>
+      <span><strong style={{ fontWeight: 600 }}><ProfileLink userId={about.userId}>{about.name}</ProfileLink></strong>{decided && <span style={{ color }}> · {decided}</span>}</span>
       {groups.length > 0 ? groups.map(([wants, matches]) => (
         <div key={wants} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <span><span style={muted}>wants </span>{clip(wants)}</span>
           {matches.map((match, index) => (
-            <span key={index}><span style={muted}>matches {match.with.userId === viewerId ? 'you' : match.with.name}: </span>{clip(match.theirs)}</span>
+            <span key={index}><span style={muted}>matches {match.with.userId === viewerId ? 'you' : <ProfileLink userId={match.with.userId}>{match.with.name}</ProfileLink>}: </span>{clip(match.theirs)}</span>
           ))}
         </div>
       )) : about.reason && <span style={muted}>{about.reason.charAt(0).toLowerCase() + about.reason.slice(1)}</span>}
@@ -167,7 +168,7 @@ export default function StewardTab({ networkId, networkService, error }: Steward
               {newDay && <DayDivider label={day} />}
               {message.about
                 ? <DecisionRow about={message.about} at={message.createdAt} viewerId={user?.id} />
-                : <ChatLine message={message} isOwn={message.role === 'user' && message.senderId === user?.id} label={message.role === 'agent' ? 'steward' : (names.get(message.senderId) ?? 'another owner')} />}
+                : <ChatLine message={message} isOwn={message.role === 'user' && message.senderId === user?.id} label={message.role === 'agent' ? 'steward' : <ProfileLink userId={message.senderId}>{names.get(message.senderId) ?? 'another owner'}</ProfileLink>} />}
             </div>
           );
         })}
@@ -192,6 +193,15 @@ export default function StewardTab({ networkId, networkService, error }: Steward
         </button>
       </form>
     </div>
+  );
+}
+
+/** A person's name that opens their profile. */
+function ProfileLink({ userId, children }: { userId: string; children: ReactNode }) {
+  return (
+    <Link to={`/u/${userId}`} title="view profile" style={{ color: 'inherit', textDecoration: 'underline', textDecorationColor: 'var(--ink-3)', textUnderlineOffset: 2 }}>
+      {children}
+    </Link>
   );
 }
 
@@ -238,7 +248,7 @@ function DecisionRow({ about, at, viewerId }: { about: NonNullable<StewardChatMe
 }
 
 /** Owners' and the steward's own words, as chat. */
-function ChatLine({ message, isOwn, label }: { message: StewardChatMessage; isOwn: boolean; label: string }) {
+function ChatLine({ message, isOwn, label }: { message: StewardChatMessage; isOwn: boolean; label: ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: isOwn ? 'flex-end' : 'flex-start', gap: 3, margin: '10px 0' }}>
       <span style={{ display: 'flex', gap: 8, fontFamily: 'var(--mac-sans)', fontSize: 11, color: 'var(--ink-2)' }}>
