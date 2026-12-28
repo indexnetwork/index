@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { creationDeadline, opportunityExpiration } from './opportunity-expiration';
+import { creationDeadline, introductionDeadline, opportunityExpiration } from './opportunity-expiration';
 import { expirationInput } from '../lib/opportunity/expiration-input';
 
 const pg = new PGlite();
@@ -42,4 +42,21 @@ test('settled opportunities have no upcoming expiration', async () => {
   for (const status of ['accepted', 'rejected', 'expired']) {
     expect(await deadline(status, '2026-12-20Z')).toBeNull();
   }
+});
+
+async function introduced(saved: string | null) {
+  const query = new PgDialect().sqlToQuery(sql`select ${introductionDeadline(sql`${saved}::timestamptz`)} as d, now() as now`);
+  const { rows } = await pg.query<{ d: Date | null; now: Date }>(query.sql, query.params);
+  return { hours: rows[0].d ? (rows[0].d.getTime() - rows[0].now.getTime()) / 3_600_000 : null };
+}
+test('agreement leaves people at least 72 hours when the saved deadline is sooner', async () => {
+  const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  expect((await introduced(soon)).hours).toBeCloseTo(72, 1);
+});
+test('agreement never shortens a later agent deadline', async () => {
+  const later = new Date(Date.now() + 20 * 86_400_000).toISOString();
+  expect((await introduced(later)).hours).toBeCloseTo(480, 1);
+});
+test('agreement on a legacy row without a deadline gets 72 hours', async () => {
+  expect((await introduced(null)).hours).toBeCloseTo(72, 1);
 });

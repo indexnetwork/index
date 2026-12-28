@@ -5,6 +5,7 @@ import { admitOpportunityEvent, type OpportunityLogEvent } from '@indexnetwork/p
 import db from '../drizzle/drizzle';
 import { opportunities, opportunityEvents, type OpportunityActor } from '../../schemas/database.schema';
 import { kickIntroducer } from '../introducer-kicks';
+import { introductionDeadline } from '../../adapters/opportunity-expiration';
 
 import { LIFECYCLE_EVENT_TYPES, type ClientEvent } from './opportunity-event.policy';
 
@@ -62,9 +63,12 @@ export async function applyOpportunityEvent(
     type: event.type,
     actorUserId: event.actorUserId,
   });
+  const introduced = event.type === 'agreed' && admission.projection.status === 'pending';
   await tx.update(opportunities).set({
     status: admission.projection.status,
     updatedAt: new Date(),
+    // Negotiation time must not eat into the people's window to answer.
+    ...(introduced ? { expiresAt: introductionDeadline(opportunities.expiresAt) } : {}),
   }).where(eq(opportunities.id, opportunityId));
   // The introducer's emails follow a yes. Kicked a moment later: the caller's transaction commits first.
   kickIntroducer('emails', 2_000);
