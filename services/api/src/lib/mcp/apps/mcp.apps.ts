@@ -95,16 +95,23 @@ export function attachWidgetsToTools(server: McpServer): void {
 /** The Index app only opens fullscreen: in ChatGPT's right panel beside the chat, or its left sidebar. */
 const DISPLAY_MODES = { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' };
 
-/** List one ui:// resource per widget view. */
+/**
+ * List one ui:// resource per widget view.
+ *
+ * No standard `ui.domain`: each host expects its own value there and rejects
+ * another's (Claude wants `<sha256(connector url)[:32]>.claudemcpcontent.com`
+ * and blocks the app on anything else), and without it every host uses its
+ * default sandbox. ChatGPT gets its app domain through its own alias,
+ * `openai/widgetDomain`, which no other host reads.
+ */
 export function registerWidgetResources(server: McpServer): void {
   const ui = {
     prefersBorder: false,
-    domain: WEB_APP_URL,
     csp: { connectDomains: [], resourceDomains: resourceDomains() },
   };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
-    const _meta = { ui, 'openai/ui': DISPLAY_MODES };
+    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': DISPLAY_MODES };
     server.registerResource(
       `index-${view}`,
       uri,
