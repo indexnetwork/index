@@ -47,6 +47,14 @@ function useCopy(text: string) {
   return { copied, flash, failed, copy };
 }
 
+/** Where the prompt goes: each agent's link that opens a new chat with the given text already in it. */
+const AGENTS: { name: string; logo: string; open: (text: string) => string }[] = [
+  { name: "ChatGPT", logo: "/connect/ai/chatgpt.svg", open: (text) => `https://chatgpt.com/?q=${encodeURIComponent(text)}` },
+  { name: "Claude", logo: "/connect/ai/claude.svg", open: (text) => `https://claude.ai/new?q=${encodeURIComponent(text)}` },
+  { name: "Grok", logo: "/connect/ai/grok.svg", open: (text) => `https://grok.com/?q=${encodeURIComponent(text)}` },
+  { name: "Cursor", logo: "/connect/ai/cursor.svg", open: (text) => `https://cursor.com/link/prompt?text=${encodeURIComponent(text)}` },
+];
+
 type StepState = "todo" | "active" | "waiting" | "done";
 
 /** The round marker beside each step: its number, a spinner while waiting, a tick once done. */
@@ -141,8 +149,19 @@ function ConnectDialog({ onClose, load }: {
           <li className={`cs-step ${two}`}>
             <StepMark n={2} state={two} />
             <div className="cs-body">
-              <h3>Paste it into your agent</h3>
-              <p className="cs-text">Open ChatGPT, Claude, or whichever agent you use, paste the prompt and send it. Then follow what it tells you.</p>
+              <h3>Send it to your agent</h3>
+              <p className="cs-text">Open the one you use and the prompt is already in the chat. Send it, then follow what it tells you. With any other agent, paste the prompt yourself.</p>
+              <ul className="cs-agents">
+                {AGENTS.map((agent) => (
+                  <li key={agent.name}>
+                    {/* The copy is the fallback, should the agent open without the prompt in it. */}
+                    <a className="cs-agent" href={agent.open(prompt)} target="_blank" rel="noreferrer" onClick={() => void promptCopy.copy()}>
+                      <img src={agent.logo} alt="" width={26} height={26} />
+                      {agent.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </div>
           </li>
 
