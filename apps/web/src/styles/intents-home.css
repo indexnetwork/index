@@ -1296,6 +1296,7 @@ button.ih-titlebar-close:active::after {
   display: grid;
   gap: 26px;
 }
+.cs-steps:last-child { padding-bottom: 26px; }
 .cs-step {
   display: grid;
   grid-template-columns: 32px 1fr;
