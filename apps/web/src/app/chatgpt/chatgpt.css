@@ -122,26 +122,4 @@
 }
 
 /* ---------- dots: what the Dot does, beside a real agent log ---------- */
-.gpt-dot-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 48px;
-  align-items: start;
-  margin-top: 16px;
-}
-.gpt-dot-list { display: flex; flex-direction: column; gap: 28px; padding-top: clamp(20px, 4vw, 40px); }
-.gpt-dot-list > div { display: flex; flex-direction: column; gap: 8px; }
-.gpt-dot-list .site-p { font-size: 14px; line-height: 1.6; }
-.gpt-backdrop--log::before { background-image: url("/site/hermes-backdrop-2.jpg"); background-position: center 55%; }
-.gpt-backdrop--log .hermes-backdrop-inner { padding: clamp(20px, 4vw, 40px); }
-.gpt-log-img {
-  display: block;
-  width: 100%;
-  max-width: 340px;
-  height: auto;
-  background: #FFFFFF;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px rgba(4, 23, 41, .08), 0 20px 50px rgba(4, 23, 41, .3);
-}
-@media (max-width: 760px) { .gpt-dot-row { grid-template-columns: minmax(0, 1fr); } }
 .gpt-fine { font-size: 13px; color: var(--muted); }

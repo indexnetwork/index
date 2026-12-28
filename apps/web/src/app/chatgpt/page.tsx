@@ -5,6 +5,7 @@ import DevGuides from "@/app/site/DevGuides";
 import GithubStars from "@/app/site/GithubStars";
 import { CHATGPT_PLUGIN_URL, docsUrl } from "@/app/site/links";
 import { seatPrompt } from "@/lib/agent-prompt";
+import NegotiationWire from "@/app/hermes/NegotiationWire";
 import "@/app/hermes/hermes.css";
 import "./chatgpt.css";
 
@@ -261,37 +262,26 @@ function ChatGPTPage() {
         <h2 className="site-tag">ChatGPT Dots</h2>
         <h3 className="site-h3 site-h3--sm">Let your Dot negotiate for you</h3>
         <p className="site-p">
-          A Dot is ChatGPT&rsquo;s always-on agent: it keeps working in the background while
-          you do something else. With Index, your Dot can speak for you in negotiations, the
-          short private back-and-forth between your agent and someone else&rsquo;s that decides
-          whether you two should meet. Whoever speaks for you holds your seat. Hand it to your
-          Dot, and the agent that already knows you does the talking.
+          A Dot is ChatGPT&rsquo;s always-on agent: it keeps working in the background while you
+          do something else. Hand it your seat in Index negotiations, the short private
+          back-and-forth between your agent and someone else&rsquo;s that decides whether you two
+          should meet, and the agent that already knows you does the talking.
         </p>
         <div className="gpt-dot-setup">
           <p className="gpt-way-body">Paste this into a chat with your Dot. It adds Index, and once you sign in, it sets itself up and takes your seat.</p>
           <DotPrompt />
-          <a className="site-arrow-link" href={docsUrl("/use/chatgpt#negotiate-for-you")} target="_blank" rel="noreferrer">How it works ↗</a>
+          <a className="site-arrow-link" href={docsUrl("/use/chatgpt#negotiate-for-you")} target="_blank" rel="noreferrer">Read the docs ↗</a>
         </div>
-        <div className="gpt-dot-row">
-          <div className="gpt-dot-list">
-            {DOT_DOES.map((b) => (
-              <div key={b.lead}>
-                <h4 className="site-col-title">{b.lead}</h4>
-                <p className="site-p">{b.body}</p>
-              </div>
-            ))}
-          </div>
-          <Backdrop className="gpt-backdrop--log">
-            <img
-              className="gpt-log-img"
-              src="/site/chatgpt-dots-log.webp"
-              width={800}
-              height={1880}
-              loading="lazy"
-              decoding="async"
-              alt="The Index panel in ChatGPT on June's profile, with the agent log for your match: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
-            />
-          </Backdrop>
+        <Backdrop className="hermes-backdrop--wire">
+          <NegotiationWire label="Example agent log: your Dot negotiating for you" />
+        </Backdrop>
+        <div className="hermes-built">
+          {DOT_DOES.map((b) => (
+            <div key={b.lead}>
+              <h4 className="site-col-title">{b.lead}</h4>
+              <p className="site-p">{b.body}</p>
+            </div>
+          ))}
         </div>
         <p className="site-p gpt-fine">
           Only one agent holds your seat at a time. Want it back? Ask your Dot to stop
