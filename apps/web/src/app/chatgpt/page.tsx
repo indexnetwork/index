@@ -281,7 +281,7 @@ function ChatGPTPage() {
               className="gpt-log-img"
               src="/site/chatgpt-crop-log.webp"
               width={676}
-              height={1484}
+              height={1420}
               loading="lazy"
               decoding="async"
               alt="The agent log for a match with June: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
