@@ -227,7 +227,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
 
   if (plain) {
     const ready = !loading && !notFound && !loadFailed && network;
-    const tabs: TabValue[] = isOwner ? ['home', 'overview', 'dashboard', 'access', 'settings', ...(hasSteward ? ['steward' as const] : [])] : ['home', 'overview', 'dashboard'];
+    const tabs: TabValue[] = isOwner ? ['home', 'overview', 'dashboard', 'access', ...(hasSteward ? ['steward' as const] : []), 'settings'] : ['home', 'overview', 'dashboard'];
     return <>
       {leaveDialog}
       <Tabs.Root value={activeTab} onValueChange={handleTabChange} style={{ height: '100%' }}>
@@ -300,7 +300,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
               )}
             </div>
               <Tabs.List style={{ display: "flex", gap: 2 }}>
-                {(isOwner ? ['home', 'overview', 'dashboard', 'access', 'settings', ...(hasSteward ? ['steward'] : [])] as TabValue[] : ['home', 'overview', 'dashboard'] as TabValue[]).map((tab) => (
+                {(isOwner ? ['home', 'overview', 'dashboard', 'access', ...(hasSteward ? ['steward'] : []), 'settings'] as TabValue[] : ['home', 'overview', 'dashboard'] as TabValue[]).map((tab) => (
                   <Tabs.Trigger key={tab} value={tab} style={{ padding: "8px 14px", border: "none", borderBottom: activeTab === tab ? "1px solid var(--ink)" : "1px solid transparent", marginBottom: -1, background: "transparent", fontSize: 13, fontWeight: activeTab === tab ? 500 : 400, color: activeTab === tab ? "var(--ink)" : "var(--ink-2)", textTransform: "capitalize", cursor: "pointer" }}>{tabLabel(tab)}</Tabs.Trigger>
                 ))}
               </Tabs.List>
