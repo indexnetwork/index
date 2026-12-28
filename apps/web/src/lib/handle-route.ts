@@ -5,7 +5,7 @@
  */
 const ROUTED_SEGMENTS = new Set([
   "connect", "intents", "q", "9db20a5fbe", "about", "agents", "blog", "chat", "cli-auth", "communities", "device", "download", "for-networks",
-  "found-in-translation", "hermes", "i", "l", "login", "mcp", "negotiations", "networks", "o", "onboarding", "opportunities",
+  "found-in-translation", "chatgpt", "hermes", "i", "l", "login", "mcp", "negotiations", "networks", "o", "onboarding", "opportunities",
   "pages", "peers", "profile", "protocol", "s", "settings", "setup", "u", "waitlist",
 ]);
 

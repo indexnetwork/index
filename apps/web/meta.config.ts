@@ -26,6 +26,13 @@ const MARKETING: Record<string, PageMeta> = {
     image: DEFAULT_IMAGE,
     type: "website",
   },
+  "/chatgpt": {
+    title: "Index for ChatGPT | Index Network",
+    description:
+      "ChatGPT knows what you're working on. Index finds who can help, and your Dot can negotiate for you. Nothing happens until both people say yes.",
+    image: DEFAULT_IMAGE,
+    type: "website",
+  },
   "/for-networks": {
     title: "Index for Networks | Index Network",
     description:

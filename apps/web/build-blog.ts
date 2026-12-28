@@ -352,6 +352,7 @@ ${latest.map((entry) => `    <li><a href="${entry.href}">${escapeHtml(entry.titl
   </ul>
   <p>
     <a href="/hermes">Hermes</a> &middot;
+    <a href="/chatgpt">ChatGPT</a> &middot;
     <a href="/blog">All posts</a> &middot;
     <a href="/about">About</a> &middot;
     <a href="https://github.com/indexnetwork/index">GitHub</a> &middot;

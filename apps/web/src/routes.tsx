@@ -70,6 +70,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/hermes", () => import("@/app/hermes/page")),
       },
       {
+        path: "/chatgpt",
+        lazy: lazyRoute("/chatgpt", () => import("@/app/chatgpt/page")),
+      },
+      {
         path: "/waitlist",
         element: <Navigate to="/login" replace />,
       },
