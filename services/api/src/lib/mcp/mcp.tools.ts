@@ -389,7 +389,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'list_intents',
     {
-      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination. Read-only. In a context check, call it when no match fits a goal, to see whether an intent already covers it before proposing a new one.' + LINK_HINT,
+      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination. Read-only. Shows whether an intent already covers a goal from their context.' + LINK_HINT,
       inputSchema: z.object({
         archived: z.boolean().optional(),
         query: z.string().optional(),
@@ -737,7 +737,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'list_opportunities',
     {
-      description: 'Use when the owner asks who they should meet or what matches are waiting, and in every context check: whenever their conversation, mail, calendar, or meeting notes show a goal another person could help with. Read-only. Pass accepted or expired in statuses to find older matches the new context makes relevant again. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those. Every opportunity is its own card, even several with the same person for different goals. Order is stable: pending ones waiting on the owner first, then pending ones waiting on the other side, negotiating, accepted, expired, rejected; newest first within each, then by id. offset and limit page over that whole ordered set; keep reading while pagination.hasMore is true, from pagination.nextOffset. A card with presentationPending has no summary yet; read it with get_opportunity.' + LINK_HINT,
+      description: 'Lists the owner\'s matches: who they could meet and what is waiting, including matches that serve a goal from their context. Read-only. Pass accepted or expired in statuses to find older matches the new context makes relevant again. List compact opportunity cards across the owner\'s Index or within one owned intent. Defaults to active, actionable statuses and never includes negotiation turns; use list_negotiations for those. Every opportunity is its own card, even several with the same person for different goals. Order is stable: pending ones waiting on the owner first, then pending ones waiting on the other side, negotiating, accepted, expired, rejected; newest first within each, then by id. offset and limit page over that whole ordered set; keep reading while pagination.hasMore is true, from pagination.nextOffset. A card with presentationPending has no summary yet; read it with get_opportunity.' + LINK_HINT,
       inputSchema: z.object({
         intentId: z.string().trim().min(1).optional(),
         statuses: z.array(z.enum(['pending', 'negotiating', 'accepted', 'rejected', 'expired'])).min(1).optional(),

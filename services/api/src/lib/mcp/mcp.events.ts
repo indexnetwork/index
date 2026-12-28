@@ -127,7 +127,7 @@ export const MCP_EVENT_CATALOG: Record<string, EventDefinition> = {
     }),
   },
   'question.pending': {
-    description: 'The owner\'s Index agent needs an answer before it can continue. Read the full question and options with get_intent_conversation (pass intentId). If what you know about the owner clearly answers it, answer it yourself and tell them; otherwise show it as a choice prompt. Save the answer with principal_send_message and that questionId.',
+    description: 'The owner\'s Index agent needs an answer before it can continue. Read the full question and options with get_intent_conversation (pass intentId). It goes to the owner as a choice prompt; a plain fact they already stated can be saved directly, with a one-line note showing what was saved. Save the answer with principal_send_message and that questionId.',
     args: z.object({ intentId: intentFilter }).strict(),
     payload: z.object({
       questionId: z.string(),
