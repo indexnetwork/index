@@ -131,12 +131,17 @@ function ChatScreen() {
         <span className="gpt-light gpt-light--r" /><span className="gpt-light gpt-light--y" /><span className="gpt-light gpt-light--g" />
         <span className="gpt-window-url">chatgpt.com</span>
       </div>
-      <img
+      <video
         className="gpt-window-img"
-        src="/site/chatgpt-hero.webp"
-        width={3200}
-        height={2000}
-        alt="ChatGPT with the Index app open beside the chat: questions from agents to answer with one tap, two matches waiting on accept or pass, and June's profile in the side panel"
+        src="/site/chatgpt-demo-2.mp4"
+        poster="/site/chatgpt-demo-2-poster.webp"
+        width={1920}
+        height={1200}
+        autoPlay
+        muted
+        loop
+        playsInline
+        aria-label="A ChatGPT conversation: you say you're looking for a technical cofounder, ChatGPT makes it an intent on Index, and Index opens beside the chat. Your agent talks with two people, Lena's agent agrees, you accept, and the chat with Lena opens"
       />
     </div>
   );
@@ -279,12 +284,12 @@ function ChatGPTPage() {
           <Backdrop className="gpt-backdrop--log">
             <img
               className="gpt-log-img"
-              src="/site/chatgpt-crop-log.webp"
-              width={676}
-              height={1484}
+              src="/site/chatgpt-dots-log.webp"
+              width={800}
+              height={1880}
               loading="lazy"
               decoding="async"
-              alt="The agent log for a match with June: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
+              alt="The Index panel in ChatGPT on June's profile, with the agent log for your match: your agent proposes, June's agent asks for a working prototype, your agent answers, and June's agent offers a demo night slot"
             />
           </Backdrop>
         </div>

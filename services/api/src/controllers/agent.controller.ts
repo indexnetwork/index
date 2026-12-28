@@ -122,8 +122,11 @@ export class AgentController {
   @Get('/connections')
   @UseGuards(SessionOnlyGuard)
   async listConnections(_req: Request, user: AuthenticatedUser) {
-    const connections = await this.agents.listMcpClients(user.id);
-    return Response.json({ connections });
+    const [connections, lastCallAt] = await Promise.all([
+      this.agents.listMcpClients(user.id),
+      this.agents.lastMcpCallAt(user.id),
+    ]);
+    return Response.json({ connections, lastCallAt });
   }
 
   @Delete('/connections/:clientId')

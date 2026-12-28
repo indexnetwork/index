@@ -10,6 +10,7 @@ import { executeSendEmail } from '../lib/email/transport.helper';
 import { inviteRequestApprovedTemplate, networkStewardAdmittedTemplate } from '../lib/email/templates';
 import { takesInviteRequests } from '../lib/index-early';
 import { log } from '../lib/log';
+import { describeStewardMessages } from '../lib/steward/steward-chat-about';
 import { publishStewardEvent, publishStewardMessage } from '../lib/steward/steward-events';
 import { createStewardKey, revokeStewardKey, revokeStewardKeysForNetwork } from '../lib/steward/steward-key';
 import { callStewardService, unregisterSteward } from '../lib/steward/steward-service-client';
@@ -736,48 +737,7 @@ export class StewardService {
   async getChat(actor: StewardActor, after?: string) {
     const conversationId = this.chatId(actor);
     const messages = await this.conversations.getMessages(conversationId, after ? { after, limit: 100 } : { limit: CHAT_PAGE });
-    // A decision line names its person, and who they matched, when read, not
-    // when written: a deleted account or intent drops out of the chat with it.
-    type Meta = { kind?: unknown; userId?: unknown; decision?: unknown; reason?: unknown; matches?: unknown };
-    const decisionOf = (message: (typeof messages)[number]) => {
-      const meta = message.metadata as Meta | null;
-      if (meta?.kind !== 'decision' || typeof meta.userId !== 'string') return null;
-      const matches = Array.isArray(meta.matches)
-        ? (meta.matches as Array<Record<string, unknown>>).filter((m) =>
-          typeof m?.intentId === 'string' && typeof m.counterpartUserId === 'string' && typeof m.counterpartIntentId === 'string') as Array<{ intentId: string; counterpartUserId: string; counterpartIntentId: string }>
-        : [];
-      return {
-        userId: meta.userId,
-        decision: typeof meta.decision === 'string' ? meta.decision : null,
-        reason: typeof meta.reason === 'string' ? meta.reason : null,
-        matches,
-      };
-    };
-    const decisions = messages.map(decisionOf);
-    const userIds = new Set<string>();
-    const intentIds = new Set<string>();
-    for (const d of decisions) {
-      if (!d) continue;
-      userIds.add(d.userId);
-      for (const m of d.matches) {
-        userIds.add(m.counterpartUserId);
-        intentIds.add(m.intentId);
-        intentIds.add(m.counterpartIntentId);
-      }
-    }
-    const [names, statements] = await Promise.all([this.db.namesOf([...userIds]), this.db.statementsOf([...intentIds])]);
-    return messages.map((message, index) => {
-      const d = decisions[index];
-      const name = d ? names.get(d.userId) : undefined;
-      if (!d || !name) return message;
-      const matches = d.matches.flatMap((m) => {
-        const withName = names.get(m.counterpartUserId);
-        const wants = statements.get(m.intentId);
-        const theirs = statements.get(m.counterpartIntentId);
-        return withName && wants && theirs ? [{ wants, with: { userId: m.counterpartUserId, name: withName }, theirs }] : [];
-      });
-      return { ...message, about: { userId: d.userId, name, decision: d.decision, reason: d.reason, matches } };
-    });
+    return describeStewardMessages(messages, this.db);
   }
 
   /**
@@ -798,6 +758,8 @@ export class StewardService {
         throw new StewardError('The steward is not in its chat', 409);
       }
       const message = await this.conversations.createMessage({ conversationId, senderId: agentId, role: 'agent', parts, metadata });
+      // The owners hear about decisions by email too, batched like any chat, and can reply to undo.
+      background('message-email', () => queueMessageEmails(conversationId, agentId));
       return { messageId: message.id };
     }
     // Owners and admins belong in the steward chat; seat one who is missing

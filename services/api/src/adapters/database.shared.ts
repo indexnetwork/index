@@ -405,6 +405,7 @@ export interface UserWithGraph {
     accepted?: boolean;
     messages?: boolean;
     morningBrief?: boolean;
+    steward?: boolean;
     introductions?: boolean;
     introducerReports?: 'note' | 'status' | 'none';
   };
@@ -422,6 +423,7 @@ export interface NewsletterUserData {
     accepted?: boolean;
     messages?: boolean;
     morningBrief?: boolean;
+    steward?: boolean;
     introductions?: boolean;
     introducerReports?: 'note' | 'status' | 'none';
   } | null;

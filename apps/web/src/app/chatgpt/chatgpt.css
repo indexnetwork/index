@@ -125,11 +125,11 @@
 .gpt-dot-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 32px;
-  align-items: stretch;
-  margin-top: 8px;
+  gap: 48px;
+  align-items: start;
+  margin-top: 16px;
 }
-.gpt-dot-list { display: flex; flex-direction: column; justify-content: center; gap: 28px; }
+.gpt-dot-list { display: flex; flex-direction: column; gap: 28px; padding-top: clamp(20px, 4vw, 40px); }
 .gpt-dot-list > div { display: flex; flex-direction: column; gap: 8px; }
 .gpt-dot-list .site-p { font-size: 14px; line-height: 1.6; }
 .gpt-backdrop--log::before { background-image: url("/site/hermes-backdrop-2.jpg"); background-position: center 55%; }
@@ -137,7 +137,7 @@
 .gpt-log-img {
   display: block;
   width: 100%;
-  max-width: 300px;
+  max-width: 340px;
   height: auto;
   background: #FFFFFF;
   border-radius: 10px;
