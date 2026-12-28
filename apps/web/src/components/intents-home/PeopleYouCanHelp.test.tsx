@@ -179,6 +179,26 @@ describe("you can help", () => {
     expect(helpContacts).toHaveBeenCalledWith("nora", "a");
   });
 
+  it("tells apart people found under the same name, and leaves a name of its own alone", async () => {
+    const helpContacts = vi.fn().mockResolvedValue([
+      { kind: "member", id: "u-1", name: "Nora Vale", avatar: null, line: "Partner at a seed fund" },
+      { kind: "member", id: "u-2", name: "Nora Vale", avatar: null, line: null },
+      { kind: "contact", id: "c-1", name: "nora vale", avatar: null, line: "Investor", email: "nora@work.example" },
+      { kind: "contact", id: "c-2", name: "Nora Vale", avatar: null, line: "Investor", email: "nora@home.example" },
+      { kind: "contact", id: "c-3", name: "Nora Quist", avatar: null, line: "Designer", email: "quist@home.example" },
+    ]);
+    const suggest = vi.fn().mockResolvedValue({ ok: true });
+    render(<Section service={{ helpContacts, suggest, help: vi.fn().mockResolvedValue(ROWS) }} />);
+    fireEvent.click(screen.getByText("Seren Sandikci"));
+    fireEvent.change(screen.getByLabelText("suggest someone for Seren"), { target: { value: "nora" } });
+    expect(await screen.findByText("Partner at a seed fund")).toBeTruthy();
+    expect(screen.getByText("no intro yet")).toBeTruthy();
+    expect(screen.getByText("nora@work.example")).toBeTruthy();
+    expect(screen.queryByText("quist@home.example")).toBeNull();
+    fireEvent.click(screen.getByText("nora@home.example"));
+    await waitFor(() => expect(suggest).toHaveBeenCalledWith("a", "c-2"));
+  });
+
   it("skips a person from beside their name, once their row is open", async () => {
     const dismissHelp = vi.fn().mockResolvedValue({ ok: true });
     const setMemberExcluded = vi.fn().mockResolvedValue({ ok: true });

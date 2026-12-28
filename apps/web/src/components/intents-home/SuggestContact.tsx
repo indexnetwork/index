@@ -6,6 +6,13 @@ import UserAvatar from "@/components/UserAvatar";
 import type { MemberIntroOutcome, PickablePerson } from "@/services/introducer";
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
+const nameKey = (person: PickablePerson) => person.name.trim().toLowerCase();
+
+/** What tells this person from the others found under the same name: a contact's address, a member's line. Null when the name is enough. */
+const apart = (person: PickablePerson, found: PickablePerson[]) => {
+  if (found.filter((p) => nameKey(p) === nameKey(person)).length < 2) return null;
+  return person.kind === "contact" ? person.email ?? person.line : person.line ?? "no intro yet";
+};
 
 /**
  * "Someone else in mind": type a name and pick who you'd introduce to this
@@ -13,7 +20,8 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || name;
  * intro to write there. Someone already on Index opens here: you write the
  * intro and send it, and their line stays with what happened. It is the same
  * type-in chip a question's "type your answer…" uses, and the people found
- * are chips beside it; a contact not on Index carries the ghost.
+ * are chips beside it; a contact not on Index carries the ghost, and people
+ * who share a name each say what tells them apart.
  */
 export default function SuggestContact({ forName, search, onPick, onIntroduce }: {
   /** First name of the person being helped. */
@@ -161,6 +169,7 @@ export default function SuggestContact({ forName, search, onPick, onIntroduce }:
                 <UserAvatar id={person.id} name={person.name} avatar={person.avatar} size={18} />
                 {person.name}
                 {onIntroduce && person.kind === "contact" && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"><Ghost size={12} strokeWidth={2} aria-hidden /></span>}
+                {apart(person, found) && <span className="sv-hp-apart">{apart(person, found)}</span>}
               </button>
             )))}
         </div>

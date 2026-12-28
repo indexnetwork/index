@@ -91,6 +91,8 @@ export interface PickablePerson {
   avatar: string | null;
   /** A member's public intent, or what's known about a contact. */
   line: string | null;
+  /** Your contact's address, to tell apart contacts with the same name. Never set for a member. */
+  email?: string;
 }
 
 /** One of your imported contacts. Only you ever see these. */

@@ -811,7 +811,8 @@ span.sv-hp-who { flex: none; display: inline-flex; }
 .sv-hp.roomy .sv-hp-t .sv-hp-nm b { display: inline; margin: 0 6px 0 0; }
 /* "Someone else in mind": the type-in chip questions use, under the people who fit. */
 .sv-hp-add { margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--sv-line); }
-.sv .sv-chip.sv-hp-pick { display: inline-flex; align-items: center; gap: 6px; }
+.sv .sv-chip.sv-hp-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; white-space: nowrap; }
+.sv-hp-apart { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; color: var(--sv-ink2); }
 .sv-hp-add .sv-via { align-self: center; }
 .sv-hp-add .sv-hp-err { margin-top: 6px; font-size: 12px; color: #b00020; }
 /* The starter, for someone with no contacts on Index yet. */
