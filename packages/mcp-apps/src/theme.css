@@ -238,6 +238,13 @@ a { color: inherit; }
 /* Inline home: the app at its natural height, not the full viewport */
 .ix-app.ix-inline { height: auto; }
 .ix-full > .ix-sec:first-child { padding-top: 18px; }
+.ix-menu-wrap { position: relative; }
+.ix-caret { font-size: 9px; color: var(--ix-dim); margin-left: -2px; }
+.ix-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 190px; padding: 4px 0; background: var(--ix-paper); border: 1px solid var(--ix-edge); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); }
+.ix-menu-item { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; color: var(--ix-ink); font: 500 12.5px var(--ix-mono); padding: 7px 12px; text-align: left; cursor: pointer; }
+.ix-menu-item:hover { background: var(--ix-sel); }
+.ix-menu-out { margin-left: auto; color: var(--ix-dim); font-size: 11px; }
+.ix-menu-sep { border-top: 1px solid var(--ix-line); margin-top: 4px; padding: 8px 12px 2px; font: 500 10.5px var(--ix-mono); color: var(--ix-dim); letter-spacing: 0.06em; }
 .ix-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ix-orange); display: inline-block; margin-left: 2px; }
 .ix-page-head + .ix-irow { border-top: 1px solid var(--ix-line); margin-top: 14px; }
 
