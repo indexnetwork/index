@@ -13,9 +13,10 @@
   grid-template-columns: 40px 1fr;
   padding: 16px 0;
   border-bottom: 1px solid var(--divider);
-  font-family: var(--serif);
-  font-size: 20px;
-  line-height: 1.35;
+  font-family: var(--sans);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.6;
   color: var(--ink);
   text-wrap: pretty;
 }
@@ -34,7 +35,7 @@
   font-size: 11px;
   letter-spacing: .06em;
   color: var(--muted);
-  padding-top: 6px;
+  padding-top: 4px;
 }
 
 .careers-role {
