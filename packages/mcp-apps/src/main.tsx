@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { callTool, connected, inChatGpt, ready, requestMode, useHost, type IndexTarget } from './bridge';
+import { callTool, connected, inChatGpt, ready, requestMode, resultShape, useHost, type IndexTarget } from './bridge';
 import { HomeView } from './views/home';
 
 type Json = Record<string, unknown>;
@@ -75,7 +75,7 @@ function useLive(base: Json | null, resultKey: string) {
 function Root() {
   const { result, input, tool, displayMode, canDisplay } = useHost();
   const [app, setApp] = useState<Json | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | false>(false);
   // open_index already carries the whole app; any other result loads it, opened on its place.
   const whole = result && 'open' in result ? result : null;
   const resultKey = JSON.stringify(result ?? null);
@@ -88,7 +88,7 @@ function Root() {
       : target.opportunityId ? { opportunityId: target.opportunityId }
       : target.intentId ? { intentId: target.intentId }
       : target.page === 'home' ? {} : { page: target.page })
-      .then(setApp).catch(() => setFailed(true));
+      .then(setApp).catch((error: Error) => setFailed(error.message));
   }, [resultKey]);
   // A host that sends no tool result (or one we can't read) still gets Index: open home.
   const latest = useRef(result);
@@ -97,7 +97,7 @@ function Root() {
     if (!connected) return;
     const timer = window.setTimeout(() => {
       if (latest.current) return;
-      void callTool('open_index', {}).then(setApp).catch(() => setFailed(true));
+      void callTool('open_index', {}).then(setApp).catch((error: Error) => setFailed(error.message));
     }, NO_RESULT_MS);
     return () => window.clearTimeout(timer);
   }, []);
@@ -111,7 +111,7 @@ function Root() {
   const base = whole ?? app;
   const { data, tick } = useLive(base, resultKey);
   if (!connected) return <div class="ix-empty">couldn't connect to the chat app. reopen it to try again.</div>;
-  if (failed) return <div class="ix-empty">couldn't open index. try again in a moment.</div>;
+  if (failed) return <div class="ix-empty" title={`${failed} · tool result: ${resultShape}`}>couldn't open index. try again in a moment. <span class="ix-dim">({failed} · result: {resultShape})</span></div>;
   if (!data) return <div class="ix-empty">loading index…</div>;
   return <HomeView data={data} tick={tick} />;
 }

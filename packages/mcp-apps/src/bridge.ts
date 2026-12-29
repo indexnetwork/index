@@ -46,7 +46,14 @@ export function payloadOf(value: ToolResult | null | undefined): Json | null {
 
 app.onhostcontextchanged = (next) => applyContext(next);
 app.ontoolinput = (params) => { input = (params.arguments ?? null) as Json | null; emit(); };
-app.ontoolresult = (params) => { result = payloadOf(params as ToolResult); emit(); };
+/** What a host handed back, for the failure line: which parts came and how long the text was. */
+export function shapeOf(value: ToolResult | null | undefined): string {
+  if (!value) return 'nothing';
+  const text = value.content?.find((item) => item.type === 'text')?.text ?? '';
+  return `structured ${value.structuredContent ? 'yes' : 'no'}, text ${text.length}${value.isError ? ', error' : ''}`;
+}
+export let resultShape = 'none yet';
+app.ontoolresult = (params) => { resultShape = shapeOf(params as ToolResult); result = payloadOf(params as ToolResult); emit(); };
 app.onteardown = async () => ({});
 
 /*
@@ -113,7 +120,7 @@ export async function callTool(name: string, args: Json = {}): Promise<Json> {
   const response = await withTimeout(app.callServerTool({ name, arguments: args }), CALL_MS) as ToolResult;
   const payload = payloadOf(response);
   if (response.isError || !payload || payload.success === false) {
-    throw new Error(typeof payload?.error === 'string' ? payload.error : 'That did not go through.');
+    throw new Error(typeof payload?.error === 'string' ? payload.error : `That did not go through (${shapeOf(response)}).`);
   }
   return payload;
 }
