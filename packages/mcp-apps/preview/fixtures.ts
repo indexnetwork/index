@@ -84,7 +84,7 @@ export const intents: Json[] = [
   { id: 'in-cofounder', description: 'Find a technical cofounder for a climate data startup, ideally someone who has built data pipelines for energy or grid companies.', summary: 'Technical cofounder for a climate data startup', status: 'ACTIVE', waitingOpportunityCount: 2 },
   { id: 'in-designer', description: 'Hire a founding product designer who has worked at a seed-stage B2B company.', summary: 'Founding designer, seed-stage B2B', status: 'ACTIVE', waitingOpportunityCount: 1 },
   { id: 'in-lisbon', description: 'Meet people running founder communities in Lisbon.', summary: 'Founder communities in Lisbon', status: 'PAUSED', waitingOpportunityCount: 0 },
-].map((i) => ({ ...i, status: i.status === 'ACTIVE' ? 'active' : 'paused', url: `${WEB}/i/${i.id}`, private: false, archived: false, archivedAt: null, networks: [], sourceType: null, sourceId: null, allowedSeats: null }));
+].map((i) => ({ ...i, status: i.status === 'ACTIVE' ? 'active' : 'paused', url: `${WEB}/i/${i.id}`, private: false, archived: false, archivedAt: null, createdAt: '2026-12-27T15:00:00.000Z', networks: [], sourceType: null, sourceId: null, allowedSeats: null }));
 
 export const conversations: Json[] = [
   {

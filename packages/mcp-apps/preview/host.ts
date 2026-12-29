@@ -113,6 +113,9 @@ function callIndexTool(name: string, args: Json) {
     }
     case 'reject_opportunity': return indexResult({ opportunity: { ...findOpp(), status: 'rejected' }, chatUrl: null, message: 'Opportunity passed.' }, 'passed');
     case 'principal_send_message': return indexResult({ intentId: args.intentId, messages: [{ id: 'm-1', kind: 'answer', questionId: (args.messages as Json[])[0]?.questionId }] }, 'sent');
+    case 'pause_intent': return indexResult({ intentId: args.intentId, status: 'paused', changed: true }, 'paused');
+    case 'resume_intent': return indexResult({ intentId: args.intentId, status: 'active', changed: true }, 'resumed');
+    case 'archive_intent': return indexResult({ intentId: args.intentId, archived: true }, 'archived');
     case 'list_intents': return indexResult({ intents: fx.intents, totalWaitingOpportunities: 3, pagination: { page: 1, limit: 20, total: 3 } }, 'Intents');
     case 'get_chat': return indexResult({ messages: [
       { id: 'c-1', mine: false, text: 'Hi! Our agents said we should talk about the demo night.', at: new Date(Date.now() - 7200e3).toISOString() },

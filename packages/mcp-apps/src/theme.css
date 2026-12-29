@@ -291,6 +291,11 @@ a { color: inherit; }
 .ix-bar .ix-link { margin-left: auto; }
 .ix-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .ix-btn.sm { min-height: 24px; padding: 2px 10px; font-size: 11px; }
+.ix-btn.danger { color: var(--ix-danger); }
+/* The intent page's status dot: live (green) or not looking (grey), as on the web. */
+.ix-sdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ix-live); margin-right: 6px; vertical-align: 1px; }
+.ix-sdot.off { background: var(--ix-dim); }
+.ix-page-sub .ix-sdot { margin-right: -2px; }
 .ix-ulink { background: none; border: 0; padding: 0; font: 500 11px var(--ix-mono); color: var(--ix-ink2); text-decoration: underline; cursor: pointer; }
 .ix-ulink:hover { color: var(--ix-ink); }
 .ix-av.xs { width: 16px; height: 16px; font-size: 7px; }
