@@ -91,7 +91,8 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
   const go = (next: Page) => { setPage(next); setPerson(null); };
 
   const tab = (name: 'home' | 'intents', label: string, badge?: preact.ComponentChildren) => {
-    const on = page.name === name || (name === 'intents' && page.name === 'intent');
+    // On an intent's page "◂ intents" leads back, so the tab stays plain.
+    const on = page.name === name;
     return (
       <button type="button" class={`ix-topnav-tab${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go({ name })}>
         {label}{badge}
