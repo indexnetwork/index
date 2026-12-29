@@ -64,6 +64,7 @@ export function SiteNav({ logoOnly = false }: { logoOnly?: boolean } = {}) {
         <Link className="site-nav-link" to="/blog">blog</Link>
         <a className="site-nav-link" href={DOCS_URL} target="_blank" rel="noreferrer">docs</a>
         <Link className="site-nav-link" to="/about">about</Link>
+        <Link className="site-nav-link" to="/careers">careers</Link>
         <Link className="site-btn" to="/login" onClick={() => setOpen(false)}>Get Index</Link>
       </div>
       </>}
@@ -77,6 +78,7 @@ export function SiteFooter({ className = "site-footer" }: { className?: string }
       <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
       <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
       <a href={X_URL} target="_blank" rel="noreferrer">X</a>
+      <Link to="/careers">Careers</Link>
       <Link to="/pages/privacy-policy">Privacy</Link>
       <Link to="/pages/terms-of-use">Terms</Link>
     </footer>

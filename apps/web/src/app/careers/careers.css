@@ -1,0 +1,102 @@
+.careers-questions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: q;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--divider);
+}
+.careers-questions li {
+  counter-increment: q;
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--divider);
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.35;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.careers-questions li::before {
+  content: counter(q, decimal-leading-zero);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .06em;
+  color: var(--muted);
+  padding-top: 6px;
+}
+
+.careers-role {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+}
+.careers-role-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.careers-intent {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--ink);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.careers-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  list-style: none;
+}
+.careers-details summary::-webkit-details-marker { display: none; }
+.careers-details summary::after { content: " ›"; }
+.careers-details[open] summary::after { content: " ⌄"; }
+.careers-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px 32px;
+  padding-top: 12px;
+}
+.careers-h4 {
+  margin: 12px 0 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.careers-cols ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.65;
+  font-weight: 300;
+  color: var(--body);
+}
+
+.site .careers-mail { font-size: 13px; color: var(--muted); }
+
+.careers-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.7;
+  font-weight: 300;
+  color: var(--body);
+}
+.careers-steps strong { font-weight: 500; color: var(--ink); }
