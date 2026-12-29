@@ -12,7 +12,7 @@ import { knownMcpClientName } from '../betterauth/mcp-known-clients';
 import db from '../drizzle/drizzle';
 import { log } from '../log';
 
-import { attachWidgetsToTools, mcpAppsEnabled, registerWidgetResources } from './apps/mcp.apps';
+import { attachWidgetsToTools, mcpAppsEnabled, registerWidgetResources, stripStructuredContent } from './apps/mcp.apps';
 import { registerEventTools, registerMcpEvents } from './mcp.events';
 import { registerSeatTools, seatWakeEvent } from './mcp.seat';
 import { mcpInstructions } from './mcp.instructions';
@@ -137,15 +137,22 @@ async function firstConnection(messages: RpcMessage[], principal: McpPrincipal):
  */
 async function isChatGptClient(credential: McpCredential | undefined): Promise<boolean> {
   if (credential?.kind !== 'oauth') return false;
+  const known = chatGptClients.get(credential.id);
+  if (known !== undefined) return known;
   try {
     const [row] = await db.select({ urls: oauthApplications.redirectUrls }).from(oauthApplications)
       .where(eq(oauthApplications.clientId, credential.id)).limit(1);
-    return (row?.urls ?? '').split(/[\s,]+/).some((url) => knownMcpClientName(url) === 'ChatGPT');
+    const chatgpt = (row?.urls ?? '').split(/[\s,]+/).some((url) => knownMcpClientName(url) === 'ChatGPT');
+    chatGptClients.set(credential.id, chatgpt);
+    return chatgpt;
   } catch {
-    // ChatGPT still gets its domain through openai/widgetDomain.
+    // Not cached: the next request looks again.
     return false;
   }
 }
+
+/** OAuth client id → is ChatGPT's. Redirect URLs don't change once registered. */
+const chatGptClients = new Map<string, boolean>();
 
 /** Build a fresh owner-scoped MCP server for one stateless HTTP request. */
 function createIndexMcpServer(
@@ -167,15 +174,18 @@ function createIndexMcpServer(
     ]),
   }, { instructions: mcpInstructions(onboarding === 'instructions') });
   instrumentMcpServer(server, principal);
-  if (mcpAppsEnabled()) {
+  // The Index app is ChatGPT's alone (its sidebar); other hosts get text with links.
+  if (chatgpt) {
     attachWidgetsToTools(server);
-    registerWidgetResources(server, chatgpt);
+    registerWidgetResources(server);
+  } else {
+    stripStructuredContent(server);
   }
   registerMcpTools(server, {
     ...principal,
     ...(onboarding === 'result' && { onboarding: true }),
     ...(profileMissing && { profileMissing }),
-  });
+  }, chatgpt);
   registerMcpEvents(server, principal, seatWakeEvent(principal));
   registerEventTools(server, principal);
   registerSeatTools(server, principal);
@@ -195,9 +205,7 @@ export async function handleMcpRequest(request: Request, principal: McpPrincipal
   logMcpInitialize(messages, principal);
   const onboarding = await firstConnection(messages, principal);
   const profileMissing = await checkProfile(messages, principal, onboarding === 'result');
-  // Only resource reads carry the app's domain, so only they look up the client.
-  const readsResources = mcpAppsEnabled() && messages.some((m) => m.method?.startsWith('resources/'));
-  const chatgpt = readsResources && await isChatGptClient(principal.credential);
+  const chatgpt = mcpAppsEnabled() && await isChatGptClient(principal.credential);
   const handler = createMcpHandler(() => createIndexMcpServer(principal, onboarding, profileMissing, chatgpt));
   return handler.fetch(request);
 }

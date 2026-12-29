@@ -262,8 +262,14 @@ function inboxMessage(message: {
   };
 }
 
-/** Register the curated owner-only Index tool surface on a fresh MCP server. */
-export function registerMcpTools(server: McpServer, principal: McpPrincipal): void {
+/**
+ * Register the curated owner-only Index tool surface on a fresh MCP server.
+ *
+ * @param chatgpt - The request comes from ChatGPT's own client: only it gets
+ * the Index app's tools (open_index, the person tools the app calls, the @
+ * picker). Other hosts get plain text answers with index.network links.
+ */
+export function registerMcpTools(server: McpServer, principal: McpPrincipal, chatgpt = false): void {
   server.registerTool(
     'get_instructions',
     {
@@ -1289,7 +1295,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
     );
   }
 
-  if (mcpAppsEnabled()) {
+  if (chatgpt) {
     server.registerTool(
       'open_index',
       {
@@ -1408,6 +1414,9 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
         return { content: [], structuredContent: { items } };
       }),
     );
+  }
+
+  if (mcpAppsEnabled()) {
 
     const showQuestion = async (intentId: string, questionId: string, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
       const resolved = await resolveConversationScope(intentId, principal);
