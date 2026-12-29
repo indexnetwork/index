@@ -38,7 +38,7 @@ export interface PrincipalQuestion {
   multiple?: boolean;
   scope: 'intent' | 'match';
   /** `wants` completes "looking for …": the most distinctive part of their intent, once written. */
-  matches: { opportunityId: string; counterparty: { id: string; name: string | null; wants?: string } }[];
+  matches: { opportunityId: string; counterparty: { id: string; name: string | null; wants?: string; avatar?: string | null } }[];
 }
 
 export interface PersonalAgentState {
