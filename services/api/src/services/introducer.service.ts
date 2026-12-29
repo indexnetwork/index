@@ -8,7 +8,7 @@ import { introductionsOffLink } from '../lib/app-link';
 import { escapeHtml } from '../lib/escapeHtml';
 import { CALENDAR_SCOPE, addCounts, meetingFrequency } from '../lib/introducer/calendar-frequency';
 import { GMAIL_SCOPE, sentFrequency } from '../lib/introducer/gmail-frequency';
-import { judgePair } from '../lib/introducer/judge';
+import { draftIntro, judgePair } from '../lib/introducer/judge';
 import { contactInviteEmail, invitedRecently, rotate, wantedContacts } from '../lib/introducer/invite';
 import { introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
@@ -72,7 +72,7 @@ const SCORE_CONCURRENCY = 6;
 /** How many people the "ask someone" picker returns. */
 /** Pick a person: matches of each kind shown, contacts read per member intent, and pairs checked per run (each may be researched, a paid call). */
 const PICK_LIMIT = 6;
-const GENERATE_PER_INTENT = 3;
+const GENERATE_PER_INTENT = 6;
 const GENERATE_MAX = 8;
 const EMBED_BATCH = 64;
 const INTRODUCER_REASONING = 'Opened by a third party who knows the second person; that person is not on Index.';
@@ -152,6 +152,10 @@ export interface OpportunityProposalView {
   interpretation: ProposalRow['interpretation'];
   context: ProposalRow['context'];
   confidence: number;
+  /** Where the pair ranks: what the side that gains less gets, times how close the contact is, times how fresh the intent is. */
+  score: number;
+  /** What your agent said each side gets, one sentence each; null for a pair you added yourself. */
+  why: { member: string; contact: string } | null;
   opportunityId: string | null;
   networkTitle: string;
   member: { userId: string; name: string; avatar: string | null; line: string; intentId: string; intentText: string; intentFull: string };
@@ -217,8 +221,25 @@ export interface PickablePerson {
   avatar: string | null;
   /** A member's public intent, or what's known about a contact. */
   line: string | null;
+  /** A member's intent that line is from, so you can introduce someone to it yourself. */
+  intentId?: string;
   /** Your contact's address, to tell apart contacts with the same name. Never set for a member. */
   email?: string;
+}
+
+/**
+ * One person Index is checking, or checked, for someone you picked: the
+ * other side of the pair (your contact for a member you picked, the member
+ * for a contact you picked) and where the check stands. Ones that fit are
+ * pairs on the desk, never here.
+ */
+export interface LookRow {
+  id: string;
+  status: 'checking' | 'no_fit' | 'not_found';
+  name: string;
+  avatar: string | null;
+  /** Who they are, or for a member what they are looking for. */
+  line: string | null;
 }
 
 type EmailAccount = NonNullable<Awaited<ReturnType<IntroducerDatabaseAdapter['accountByEmail']>>>;
@@ -961,7 +982,7 @@ export class IntroducerService {
   async people(userId: string, q: string): Promise<PickablePerson[]> {
     const { contacts, members } = await this.adapter.pickablePeople(userId, q.trim(), PICK_LIMIT);
     return onePerName([
-      ...members.map((m): PickablePerson => ({ kind: 'member', id: m.userId, name: m.name, avatar: m.avatar, line: clip(m.intentText, 90) || null })),
+      ...members.map((m): PickablePerson => ({ kind: 'member', id: m.userId, name: m.name, avatar: m.avatar, line: clip(m.intentText, 90) || null, ...(m.intentId ? { intentId: m.intentId } : {}) })),
       ...contacts.map((c): PickablePerson => ({
         kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar,
         line: c.headline || [c.title, c.organization].filter(Boolean).join(', ') || null,
@@ -1022,6 +1043,18 @@ export class IntroducerService {
       this.regenerating.delete(userId);
       throw error;
     }
+  }
+
+  /** Where the check for a person you picked stands, row by row: still checking first, then the ones turned down in the past day. */
+  async looks(userId: string, person: { kind: 'contact' | 'member'; id: string }): Promise<LookRow[]> {
+    const rows = await this.adapter.lookRows(userId, person);
+    return rows.map((r): LookRow => ({
+      id: r.id,
+      status: r.status === 'checking' ? 'checking' : r.failure === FAILURES.not_found ? 'not_found' : 'no_fit',
+      ...(person.kind === 'member'
+        ? { name: r.contactName?.trim() || nameFromEmail(r.contactEmail), avatar: r.contactAvatar, line: r.contactLine ? clip(r.contactLine, 90) : null }
+        : { name: r.memberName, avatar: r.memberAvatar, line: clip(r.intentText, 90) || null }),
+    }));
   }
 
   private async researchEmails(items: [string, ContactCard][]): Promise<void> {
@@ -1264,6 +1297,20 @@ export class IntroducerService {
     });
     logger.info('Suggested a contact', { userId, intentId });
     return true;
+  }
+
+  /**
+   * A draft intro for one of your waiting pairs, written when you ask for
+   * it: why these two should talk, from the member's ask and what is known
+   * about your contact. Kept on the pair when it had none.
+   * @returns The draft, or null when there is no such pair or nothing could be written.
+   */
+  async draft(userId: string, id: string): Promise<string | null> {
+    const input = await this.adapter.draftInput(userId, id);
+    if (!input) return null;
+    const draft = await draftIntro(input);
+    if (draft && process.env.INTRODUCER_DRY_RUN !== 'true') await this.adapter.saveDraft(id, draft);
+    return draft;
   }
 
   private readonly toppedUpAt = new Map<string, number>();
@@ -1759,6 +1806,8 @@ function toProposalView(row: ProposalRow): OpportunityProposalView {
     interpretation: row.interpretation,
     context: row.context,
     confidence: row.confidence,
+    score: row.score,
+    why: row.why,
     opportunityId: row.opportunityId,
     networkTitle: row.networkTitle,
     member: { userId: row.member.userId, name: row.member.name, avatar: row.member.avatar, line: row.card.member, intentId: row.member.intentId, intentText: row.member.intentText, intentFull: row.member.intentFull },

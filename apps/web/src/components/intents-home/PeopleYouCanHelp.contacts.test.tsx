@@ -66,12 +66,14 @@ describe("you can help, by contact, on Home", () => {
     expect(container.querySelector(".sv-hp")).toBeNull();
   });
 
-  it("lists your contacts people are looking for, three at most, with a link to the rest", () => {
+  it("leads with one introduction, then your contacts people are looking for, three lines at most, with a link to the rest", () => {
     render(<Section />);
-    expect(screen.getByText(/you can help · 4/)).toBeTruthy();
+    expect(screen.getByText(/you can help · 5/)).toBeTruthy();
+    // One person you can introduce someone to, then two contacts to invite.
+    expect(screen.getByText("Ada Kaya")).toBeTruthy();
     expect(screen.getByText("Jonas Meyer")).toBeTruthy();
-    expect(screen.getByText("Lou Park")).toBeTruthy();
-    expect(screen.queryByText("Max Roy")).toBeNull();
+    expect(screen.getByText("Kim Lee")).toBeTruthy();
+    expect(screen.queryByText("Lou Park")).toBeNull();
     fireEvent.click(screen.getByText(/show all/));
     expect(screen.getByText("the introduce page")).toBeTruthy();
   });
@@ -117,7 +119,7 @@ describe("you can help, by contact, on Home", () => {
     expect(skip.mock.calls.map((call) => call[0])).toEqual(["jon-0", "jon-1"]);
     expect(screen.queryByText("Jonas Meyer")).toBeNull();
     // The next contact moves up, and the same pair leaves the people list too.
-    expect(screen.getByText("Max Roy")).toBeTruthy();
+    expect(screen.getByText("Lou Park")).toBeTruthy();
     expect(screen.getByTestId("rows").textContent).toBe("zed-0");
     fireEvent.click(document.body);
     toast.undo?.();

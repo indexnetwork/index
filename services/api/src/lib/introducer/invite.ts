@@ -55,6 +55,9 @@ export function invitedRecently(invitedAt: string | null, now = Date.now()): boo
 export function wantedContacts(rows: ProposalRow[], view: (row: ProposalRow) => OpportunityProposalView, now = Date.now()): WantedContactView[] {
   const groups = new Map<string, { rows: ProposalRow[]; members: Set<string>; score: number }>();
   for (const row of rows) {
+    // A pair the introducer made by hand is an introduction they have in mind, not someone looking for the contact:
+    // it never makes a contact "wanted", and the invite never names that person.
+    if (row.byIntroducer) continue;
     const key = row.contact.email.toLowerCase();
     const group = groups.get(key) ?? { rows: [], members: new Set<string>(), score: 0 };
     groups.set(key, group);

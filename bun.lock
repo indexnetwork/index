@@ -92,7 +92,7 @@
     },
     "packages/claude-plugin": {
       "name": "@indexnetwork/claude-plugin",
-      "version": "0.10.0",
+      "version": "0.11.1",
     },
     "packages/cli": {
       "name": "@indexnetwork/cli",
@@ -120,7 +120,7 @@
     },
     "packages/hermes-plugin": {
       "name": "@indexnetwork/hermes-plugin",
-      "version": "0.48.5",
+      "version": "0.48.6",
     },
     "packages/pi-durable-postgres": {
       "name": "@indexnetwork/pi-durable-postgres",

@@ -1311,27 +1311,22 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal, cha
       (args) => runTool('open_index', principal, async () => {
         // A desktop index.network link arrives whole: read the place from its path.
         const linked = /^\/(o|i|u|intents|profile)(?:\/([^/?#]+))?/.exec(args.url ? new URL(args.url).pathname : '');
-        // A person link opens your match with them (the open one first), which may sit past the first page.
-        const linkStatuses = ['pending', 'negotiating', 'accepted', 'rejected', 'expired'] as const;
-        const personLink = linked?.[1] === 'u' && linked[2] ? await opportunityService.presentOpportunitiesForViewer(principal.userId, {
-          peerUserId: linked[2], statuses: [...linkStatuses], presentation: 'skeleton',
-        }) : null;
-        const personOpportunityId = personLink && !('error' in personLink)
-          ? [...personLink.opportunities].sort((a, b) => linkStatuses.indexOf(a.status as typeof linkStatuses[number]) - linkStatuses.indexOf(b.status as typeof linkStatuses[number]))[0]?.opportunityId
-          : undefined;
+        const personId = linked?.[1] === 'u' ? linked[2] : undefined;
         const input = {
-          ...(personOpportunityId && { opportunityId: personOpportunityId }),
           ...args,
           ...(linked?.[1] === 'o' && linked[2] && { opportunityId: linked[2] }),
           ...(linked?.[1] === 'i' && linked[2] && { intentId: linked[2] }),
           ...((linked?.[1] === 'intents' || linked?.[1] === 'profile') && { page: linked[1] as 'intents' | 'profile' }),
         };
-        const [presented, listed, incoming, profile] = await Promise.all([
+        // A person link opens your match with them (open ones first), which may sit past the first page.
+        const [personOpportunityId, presented, listed, incoming, profile] = await Promise.all([
+          personId ? opportunityService.findOpportunityIdWithPeer(principal.userId, personId) : null,
           opportunityService.presentOpportunitiesForViewer(principal.userId, { statuses: ['pending', 'negotiating'], limit: 20 }),
           intentService.listIntents(principal.userId, { limit: 50 }),
           negotiationService.list(principal.userId, { withLastTurn: true }),
           userService.findWithGraph(principal.userId),
         ]);
+        if (personOpportunityId) input.opportunityId = personOpportunityId;
         const opportunities = 'error' in presented ? [] : presented.opportunities.map(opportunityCard);
         // The agents' newest move in each open negotiation the app shows, for "in progress" (web home's
         // live wire). Only the shown ones: every open negotiation came to ~180 KB, past what Grok lets an app take.

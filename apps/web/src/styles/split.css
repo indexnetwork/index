@@ -779,6 +779,8 @@ a.sv-soc:hover { background: var(--sv-sel); }
 .sv .sv-hp.roomy .sv-hp-line { align-items: flex-start; padding-top: 11px; padding-bottom: 11px; }
 .sv-hp.roomy .sv-hp-t { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; line-height: 1.45; }
 .sv-hp.roomy .sv-hp-t b { display: block; margin: 0 0 2px; }
+/* On Introduce a folded line is the name and one line of what they want; the rest shows once it's open. */
+.sv-intro-pairs .sv-hp.roomy:not(.on) .sv-hp-t { -webkit-line-clamp: 2; line-clamp: 2; }
 .sv-hp.roomy.on .sv-hp-t { display: block; -webkit-line-clamp: unset; line-clamp: unset; white-space: pre-line; }
 .sv-hp.roomy .sv-hp-n, .sv-hp.roomy .sv-hp-chev { margin-top: 3px; }
 .sv-hp.roomy .sv-hp-open { padding-top: 6px; }
@@ -794,6 +796,25 @@ span.sv-hp-who { flex: none; display: inline-flex; }
 /* Someone you added by name, before pairs for them arrive: a line that says what is happening. */
 .sv .sv-hp-added .sv-hp-line { cursor: default; gap: 12px; }
 .sv .sv-hp-added .sv-hp-line:hover { background: none; }
+/* A person you added: a small label over each part, one status sentence, then the people being checked. */
+.sv-look-h { font: 700 10.5px var(--sv-mono); letter-spacing: 2px; text-transform: uppercase; color: var(--sv-ink2); padding: 12px 0 4px; }
+.sv-look-status { display: flex; align-items: baseline; gap: 8px; padding: 2px 0 6px; color: var(--sv-ink2); }
+.sv-look-status.busy { color: inherit; }
+.sv-look-dot { flex: none; width: 8px; height: 8px; background: #ff8a00; align-self: center; animation: sv-look-pulse 1s steps(2) infinite; }
+@keyframes sv-look-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .sv-look-dot { animation: none; } }
+/* What "someone else…" found, as a list under the field, so it reads as search results. */
+.sv-hp-found { margin-top: 8px; border: 1px solid var(--sv-edge); background: var(--sv-paper); }
+.sv-hp-found-h { padding: 6px 10px; font: 400 11px var(--sv-mono); color: var(--sv-dim); border-bottom: 1px solid var(--sv-line); }
+.sv .sv-hp-found-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sv .sv-hp-found-row:hover, .sv .sv-hp-found-row:focus-visible { background: var(--sv-sel); }
+.sv-hp-found-row + .sv-hp-found-row { border-top: 1px solid var(--sv-line); }
+.sv-hp-found-t { flex: 1; min-width: 0; }
+.sv-hp-found-t b { font-weight: 600; }
+.sv-hp-found-t small { display: block; font-size: 12.5px; color: var(--sv-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-look-row > .pl-status { flex: none; align-self: center; }
+.sv-look-row.off { opacity: 0.6; }
+.sv-look-no > summary { cursor: pointer; padding: 6px 0; font: 400 11px var(--sv-mono); color: var(--sv-dim); }
 .sv-hp-added .sv-link { flex: none; margin-top: 3px; }
 /* "⋯" in a contact's actions: never suggest this person, or this contact, again. */
 .sv-never { position: relative; display: inline-flex; align-items: center; margin-left: 4px; }

@@ -23,7 +23,11 @@ const apart = (person: PickablePerson, found: PickablePerson[]) => {
  * are chips beside it; a contact not on Index carries the ghost, and people
  * who share a name each say what tells them apart.
  */
-export default function SuggestContact({ forName, search, onPick, onIntroduce }: {
+export default function SuggestContact({ forName, search, onPick, onIntroduce, onPickMember, results: shape = "chips" }: {
+  /** How the people found are shown: chips beside the field, or a list under it that reads as search results. */
+  results?: "chips" | "list";
+  /** Picking someone on Index adds them straight away (no intro to write here); rejects with why when it can't. */
+  onPickMember?: (member: PickablePerson) => Promise<void>;
   /** First name of the person being helped. */
   forName: string;
   search: (q: string) => Promise<PickablePerson[]>;
@@ -58,10 +62,18 @@ export default function SuggestContact({ forName, search, onPick, onIntroduce }:
     return () => clearTimeout(t);
   }, [term]);
 
-  const found = results?.filter((p) => p.kind === "contact" || (onIntroduce && !sent.some((s) => s.member.id === p.id))) ?? null;
+  const found = results?.filter((p) => p.kind === "contact" || onPickMember || (onIntroduce && !sent.some((s) => s.member.id === p.id))) ?? null;
 
   const pick = (person: PickablePerson) => {
     setError(null);
+    if (person.kind === "member" && onPickMember) {
+      setAdding(true);
+      onPickMember(person)
+        .then(() => { setQ(""); setResults(null); })
+        .catch((err: unknown) => setError(err instanceof Error ? err.message : `couldn't add ${person.name}.`))
+        .finally(() => setAdding(false));
+      return;
+    }
     if (person.kind === "member") {
       setWriting({ member: person, text: "" });
       setQ("");
@@ -163,7 +175,8 @@ export default function SuggestContact({ forName, search, onPick, onIntroduce }:
           </form>
           {term && (adding ? <span className="sv-via">adding…</span>
             : found === null ? <span className="sv-via">looking…</span>
-            : found.length === 0 ? <span className="sv-via">{onIntroduce ? "nobody you know has that name." : "none of your contacts has that name."}</span>
+            : found.length === 0 ? <span className="sv-via">{onIntroduce || onPickMember ? "nobody you know has that name." : "none of your contacts has that name."}</span>
+            : shape === "list" ? null
             : found.map((person) => (
               <button key={`${person.kind}:${person.id}`} type="button" className="sv-chip sv-hp-pick" title={person.line ?? undefined} onClick={() => pick(person)}>
                 <UserAvatar id={person.id} name={person.name} avatar={person.avatar} size={18} />
@@ -173,6 +186,21 @@ export default function SuggestContact({ forName, search, onPick, onIntroduce }:
               </button>
             )))}
         </div>
+        {shape === "list" && term && !adding && found && found.length > 0 && (
+          <div className="sv-hp-found" role="listbox" aria-label={`people matching ${term}`}>
+            <div className="sv-hp-found-h">matches for “{term}”. pick who to introduce to {forName}:</div>
+            {found.map((person) => (
+              <button key={`${person.kind}:${person.id}`} type="button" role="option" aria-selected="false" className="sv-hp-found-row" onClick={() => pick(person)}>
+                <UserAvatar id={person.id} name={person.name} avatar={person.avatar} size={22} />
+                <span className="sv-hp-found-t">
+                  <b>{person.name}{person.kind === "contact" && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"> <Ghost size={12} strokeWidth={2} aria-hidden /></span>}</b>
+                  {person.line && <small>{person.line}</small>}
+                </span>
+                <span className="sv-via">{person.kind === "member" ? "on Index" : "your contact"}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {error && <div className="sv-hp-err">{error}</div>}
       </div>
     </>

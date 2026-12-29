@@ -136,6 +136,15 @@ export class IntroducerController {
     return Response.json({ people: await introducerService.people(user.id, query.data.q) });
   }
 
+  /** GET /introducer/looks?kind=&id= — where the check for one person you picked stands: who is still being checked, and who was turned down. */
+  @Get('/looks')
+  @UseGuards(AuthGuard)
+  async looks(req: Request, user: AuthenticatedUser) {
+    const query = GENERATE_BODY.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+    if (!query.success) return Response.json({ error: 'Pick a contact or a member' }, { status: 400 });
+    return Response.json({ rows: await introducerService.looks(user.id, query.data) });
+  }
+
   /**
    * POST /introducer/generate — `{ kind, id }`: new pairs for one person you
    * picked, checked in the background. Shares regenerate's lock: 409 while
@@ -157,6 +166,15 @@ export class IntroducerController {
   @UseGuards(AuthGuard)
   async regenerating(_req: Request, user: AuthenticatedUser) {
     return Response.json({ running: introducerService.isRegenerating(user.id) });
+  }
+
+  /** POST /introducer/proposals/:id/draft — your agent writes the intro for this pair: `{ draft }`, null when it couldn't. */
+  @Post('/proposals/:id/draft')
+  @UseGuards(AuthGuard)
+  async draft(_req: Request, user: AuthenticatedUser, params?: RouteParams) {
+    const id = z.string().uuid().safeParse(params?.id);
+    if (!id.success) return Response.json({ error: 'Invalid id' }, { status: 400 });
+    return Response.json({ draft: await introducerService.draft(user.id, id.data) });
   }
 
   /** POST /introducer/proposals/:id/skip — take a proposal off the desk. */
