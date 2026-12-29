@@ -78,7 +78,6 @@ export function SiteFooter({ className = "site-footer" }: { className?: string }
       <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
       <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
       <a href={X_URL} target="_blank" rel="noreferrer">X</a>
-      <Link to="/careers">Careers</Link>
       <Link to="/pages/privacy-policy">Privacy</Link>
       <Link to="/pages/terms-of-use">Terms</Link>
     </footer>

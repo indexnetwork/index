@@ -96,16 +96,3 @@
 }
 
 .site .careers-mail { font-size: 13px; color: var(--muted); }
-
-.careers-steps {
-  margin: 0;
-  padding-left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  font-size: 15px;
-  line-height: 1.7;
-  font-weight: 300;
-  color: var(--body);
-}
-.careers-steps strong { font-weight: 500; color: var(--ink); }

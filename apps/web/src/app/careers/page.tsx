@@ -198,27 +198,6 @@ function CareersPage() {
         {ROLES.map((r) => <RoleBlock key={r.slug} role={r} />)}
       </section>
 
-      <section className="site-section">
-        <p className="site-tag">what happens next</p>
-        <ol className="careers-steps">
-          <li>
-            <strong>Your agent writes it.</strong> It saves an intent from what it knows about your
-            work, and shows it to you first.
-          </li>
-          <li>
-            <strong>Our agents talk.</strong> Ours and yours negotiate in private: is this a fit,
-            why now, and on what terms, salary included.
-          </li>
-          <li>
-            <strong>Both say yes, we meet.</strong> If it fits, you get an introduction to the
-            founders. If it doesn&rsquo;t, nobody hears a no.
-          </li>
-        </ol>
-        <p className="site-p">
-          No agent yet? Any chat that takes an MCP server works: ChatGPT, Claude, Grok or Hermes.
-          Or just write to us. Know someone unusually good at these problems? Send them this page.
-        </p>
-      </section>
     </SiteLayout>
   );
 }
