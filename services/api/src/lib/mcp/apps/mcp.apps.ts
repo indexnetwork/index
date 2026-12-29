@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { McpServer } from '@modelcontextprotocol/server';
+import { ResourceNotFoundError, ResourceTemplate, type McpServer } from '@modelcontextprotocol/server';
 
 import { WIDGET_VIEWS, widgetHtml, type WidgetView } from './widgets.generated';
 
@@ -119,9 +119,9 @@ export function registerWidgetResources(server: McpServer): void {
     domain: WEB_APP_URL,
     csp: { connectDomains: [], resourceDomains: resourceDomains() },
   };
+  const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': DISPLAY_MODES };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
-    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': DISPLAY_MODES };
     server.registerResource(
       `index-${view}`,
       uri,
@@ -129,6 +129,19 @@ export function registerWidgetResources(server: McpServer): void {
       async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta }] }),
     );
   }
+  // ChatGPT pins a published app's tool metadata, so its left sidebar keeps
+  // asking for the address it was published with (`home.html`, or an older
+  // build's hash). Any such address gets the current build, never "not found".
+  server.registerResource(
+    'index-app-earlier-address',
+    new ResourceTemplate('ui://index/{file}', { list: undefined }),
+    { title: 'Index', mimeType: MCP_APP_MIME_TYPE, _meta },
+    async (uri, { file }) => {
+      const view = WIDGET_VIEWS.find((v) => new RegExp(`^${v}(-[0-9a-f]+)?\\.html$`).test(String(file)));
+      if (!view) throw new ResourceNotFoundError(uri.href);
+      return { contents: [{ uri: uri.href, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta }] };
+    },
+  );
 }
 
 /**
