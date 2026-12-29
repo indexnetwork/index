@@ -804,6 +804,23 @@ export class OpportunityService {
   }
 
   /**
+   * The match a person link opens: the viewer's opportunity with that peer,
+   * open ones first. Ids only, no presentation.
+   *
+   * @param userId - The viewer
+   * @param peerUserId - The person the link names
+   * @returns The opportunity id, or null when they share none the viewer can see
+   */
+  async findOpportunityIdWithPeer(userId: string, peerUserId: string): Promise<string | null> {
+    const order = ['pending', 'negotiating', 'accepted', 'rejected', 'expired'] as const;
+    const rows = await this.db.findOpportunitiesByActors([userId, peerUserId], { includeIntroducers: true, statuses: [...order] });
+    const best = rows
+      .filter((opp) => canUserSeeOpportunity(opp.actors, opp.status, userId))
+      .sort((a, b) => order.indexOf(a.status as typeof order[number]) - order.indexOf(b.status as typeof order[number]))[0];
+    return best?.id ?? null;
+  }
+
+  /**
    * Get chat context for a conversation between two users.
    * Returns opportunities shared between them that opened the chat: accepted
    * ones, plus pending ones either side already committed to (startChat opens
