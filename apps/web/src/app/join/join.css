@@ -1,4 +1,4 @@
-.careers-questions {
+.join-questions {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -7,7 +7,7 @@
   flex-direction: column;
   border-top: 1px solid var(--divider);
 }
-.careers-questions li {
+.join-questions li {
   counter-increment: q;
   display: grid;
   grid-template-columns: 40px 1fr;
@@ -20,7 +20,7 @@
   color: var(--ink);
   text-wrap: pretty;
 }
-.careers-field {
+.join-field {
   display: block;
   margin-top: 6px;
   font-family: var(--mono);
@@ -29,7 +29,7 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.careers-questions li::before {
+.join-questions li::before {
   content: counter(q, decimal-leading-zero);
   font-family: var(--mono);
   font-size: 11px;
@@ -38,7 +38,7 @@
   padding-top: 4px;
 }
 
-.careers-role {
+.join-role {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -46,14 +46,14 @@
   border: 1px solid var(--card-border);
   border-radius: 10px;
 }
-.careers-role-head {
+.join-role-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 6px 16px;
 }
-.careers-intent {
+.join-intent {
   margin: 0;
   padding-left: 14px;
   border-left: 2px solid var(--ink);
@@ -63,22 +63,22 @@
   text-wrap: pretty;
 }
 
-.careers-details summary {
+.join-details summary {
   cursor: pointer;
   font-size: 13px;
   color: var(--muted);
   list-style: none;
 }
-.careers-details summary::-webkit-details-marker { display: none; }
-.careers-details summary::after { content: " ›"; }
-.careers-details[open] summary::after { content: " ⌄"; }
-.careers-cols {
+.join-details summary::-webkit-details-marker { display: none; }
+.join-details summary::after { content: " ›"; }
+.join-details[open] summary::after { content: " ⌄"; }
+.join-cols {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 8px 32px;
   padding-top: 12px;
 }
-.careers-h4 {
+.join-h4 {
   margin: 12px 0 6px;
   font-family: var(--mono);
   font-size: 11px;
@@ -87,7 +87,7 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.careers-cols ul {
+.join-cols ul {
   margin: 0;
   padding-left: 18px;
   font-size: 14px;
@@ -96,4 +96,4 @@
   color: var(--body);
 }
 
-.site .careers-mail { font-size: 13px; color: var(--muted); }
+.site .join-mail { font-size: 13px; color: var(--muted); }

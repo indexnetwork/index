@@ -19,7 +19,7 @@ import { IntentsDataProvider } from "@/contexts/IntentsDataContext";
 
 const appRoutes = ['/', '/i', '/intents', '/u', '/networks', '/chat', '/negotiations', '/peers', '/settings', '/profile', '/agents', '/onboarding', '/introduce'];
 // /l is the chrome-free web invite join; /op is a shared opportunity page.
-const bareRoutes = ['/', '/l', '/login', '/download', '/found-in-translation', '/protocol', '/blog', '/about', '/careers', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/device', '/mcp', '/op'];
+const bareRoutes = ['/', '/l', '/login', '/download', '/found-in-translation', '/protocol', '/blog', '/about', '/join', '/hermes', '/pages', '/waitlist', '/9db20a5fbe', '/communities', '/for-networks', '/cli-auth', '/device', '/mcp', '/op'];
 
 /**
  * The app's frame: the rail beside the page on a desktop, the tab bar on a

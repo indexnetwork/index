@@ -2,10 +2,10 @@ import SiteLayout from "@/app/site/SiteLayout";
 import CopyPromptButton from "@/app/site/CopyPromptButton";
 import { CONTACT_EMAIL } from "@/app/site/links";
 import { mcpServerUrl } from "@/lib/agent-prompt";
-import "./careers.css";
+import "./join.css";
 
 /*
- * Careers. Each role is written as an intent, the way it would sit on Index,
+ * Join us. Each role is written as an intent, the way it would sit on Index,
  * and the way in is the visitor's own agent: the same path every Index member
  * takes to find people.
  */
@@ -123,23 +123,23 @@ function rolePrompt(role: Role) {
 
 function RoleBlock({ role }: { role: Role }) {
   return (
-    <article className="careers-role" id={role.slug}>
-      <header className="careers-role-head">
+    <article className="join-role" id={role.slug}>
+      <header className="join-role-head">
         <h3 className="site-col-title">{role.title}</h3>
         <span className="site-meta">{role.terms}</span>
       </header>
-      <p className="careers-intent">{role.intent}</p>
-      <details className="careers-details">
+      <p className="join-intent">{role.intent}</p>
+      <details className="join-details">
         <summary>the whole role</summary>
-        <div className="careers-cols">
+        <div className="join-cols">
           <div>
-            <h4 className="careers-h4">What you'll work on</h4>
+            <h4 className="join-h4">What you'll work on</h4>
             <ul>{role.work.map((w) => <li key={w}>{w}</li>)}</ul>
           </div>
           <div>
-            <h4 className="careers-h4">You might be a fit if</h4>
+            <h4 className="join-h4">You might be a fit if</h4>
             <ul>{role.fit.map((w) => <li key={w}>{w}</li>)}</ul>
-            <h4 className="careers-h4">Bonus</h4>
+            <h4 className="join-h4">Bonus</h4>
             <ul>{role.bonus.map((w) => <li key={w}>{w}</li>)}</ul>
           </div>
         </div>
@@ -147,7 +147,7 @@ function RoleBlock({ role }: { role: Role }) {
       <div className="site-btn-row">
         <CopyPromptButton className="site-btn" label="Tell your agent" text={rolePrompt(role)} />
         <a
-          className="careers-mail"
+          className="join-mail"
           href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(role.title)}`}
         >
           or write to {CONTACT_EMAIL}
@@ -157,7 +157,7 @@ function RoleBlock({ role }: { role: Role }) {
   );
 }
 
-function CareersPage() {
+function JoinPage() {
   return (
     <SiteLayout>
       <section className="site-hero">
@@ -178,12 +178,12 @@ function CareersPage() {
       <section className="site-section">
         <p className="site-tag">the questions</p>
         <h2 className="site-h3 site-h3--sm">The open problems</h2>
-        <ol className="careers-questions">
+        <ol className="join-questions">
           {QUESTIONS.map(({ field, q }) => (
             <li key={q}>
               <span>
                 {q}
-                <span className="careers-field">{field}</span>
+                <span className="join-field">{field}</span>
               </span>
             </li>
           ))}
@@ -202,5 +202,5 @@ function CareersPage() {
   );
 }
 
-export default CareersPage;
-export const Component = CareersPage;
+export default JoinPage;
+export const Component = JoinPage;
