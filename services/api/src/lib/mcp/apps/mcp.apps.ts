@@ -92,8 +92,14 @@ export function attachWidgetsToTools(server: McpServer): void {
   }) as McpServer['registerTool'];
 }
 
-/** The Index app only opens fullscreen: in ChatGPT's right panel beside the chat, or its left sidebar. */
-const DISPLAY_MODES = { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' };
+/**
+ * In ChatGPT the Index app only opens fullscreen: in the right panel beside the
+ * chat, or its left sidebar. Other hosts keep it inline in the chat (Grok
+ * grants fullscreen to one app at a time and puts the rest back inline).
+ */
+const displayModes = (chatgpt: boolean) => chatgpt
+  ? { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' }
+  : { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'inline' };
 
 /**
  * List one ui:// resource per widget view.
@@ -113,7 +119,7 @@ export function registerWidgetResources(server: McpServer, chatgpt: boolean): vo
   };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
-    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': DISPLAY_MODES };
+    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': displayModes(chatgpt) };
     server.registerResource(
       `index-${view}`,
       uri,

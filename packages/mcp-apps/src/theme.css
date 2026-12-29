@@ -76,6 +76,8 @@ a { color: inherit; }
 
 /* ── Top nav (Hermes idx-topnav) ──────────────────────────────────────── */
 .ix-app { height: 100vh; display: flex; flex-direction: column; background: var(--ix-paper); }
+/* Inline the frame takes the app's height, so 100vh would be the frame's own (48px in Grok): give it a real one. */
+.ix-app.ix-inline { height: 560px; }
 .ix-topnav { flex: none; height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--ix-line); }
 .ix-topnav-tabs { display: flex; gap: 2px; min-width: 0; }
 .ix-topnav-tab {
