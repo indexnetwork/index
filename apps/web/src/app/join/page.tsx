@@ -113,8 +113,8 @@ function JoinPage() {
         </div>
       </section>
 
-      <section className="site-section">
-        <h2 className="site-h3 site-h3--sm">Open problems</h2>
+      <section className="site-section join-section">
+        <p className="site-tag">open problems</p>
         <p className="site-p">
           These are the questions we ask every day, and we tackle every one of them with the human
           at the center. If they&rsquo;re your questions too, we&rsquo;d love to work with you.
@@ -128,7 +128,7 @@ function JoinPage() {
         </ul>
       </section>
 
-      <section className="site-section">
+      <section className="site-section join-section">
         <p className="site-tag">open intents</p>
         {ROLES.map((r) => <RoleBlock key={r.slug} role={r} />)}
       </section>
