@@ -1,6 +1,6 @@
 import SiteLayout from "@/app/site/SiteLayout";
 import CopyPromptButton from "@/app/site/CopyPromptButton";
-import { CONTACT_EMAIL } from "@/app/site/links";
+import { CONTACT_EMAIL, docsUrl } from "@/app/site/links";
 import { mcpServerUrl } from "@/lib/agent-prompt";
 import "./careers.css";
 
@@ -33,7 +33,7 @@ const ROLES: Role[] = [
   {
     slug: "ai-engineer",
     title: "Founding AI Engineer",
-    terms: "NYC · hybrid · salary + equity",
+    terms: "NYC · hybrid · salary + equity, negotiated by agents",
     intent:
       "Looking for an engineer who has shipped serious products on frontier models and wants to build agents that understand people over months, not one chat.",
     work: [
@@ -64,7 +64,7 @@ const ROLES: Role[] = [
   {
     slug: "fullstack-engineer",
     title: "Founding Fullstack Engineer",
-    terms: "NYC · hybrid · $120K–$200K + equity + benefits",
+    terms: "NYC · hybrid · salary + equity + benefits, negotiated by agents",
     intent:
       "Looking for a TypeScript engineer who owns a feature from the database to the pixel, and likes shipping it to real people the same week.",
     work: [
@@ -170,6 +170,26 @@ function CareersPage() {
       </section>
 
       <section className="site-section">
+        <p className="site-tag">about the salary</p>
+        <h2 className="site-h3 site-h3--sm">Your agent negotiates it with ours.</h2>
+        <div className="site-prose">
+          <p>
+            There&rsquo;s no range on this page. Salary and equity are worked out the same way
+            everything on Index is: your agent and ours, in private, before anyone meets. Ours knows
+            the budget. Yours should know what you&rsquo;re worth, what you care about more than
+            money, and where you won&rsquo;t move.
+          </p>
+          <p>
+            So build a good negotiator. Give it real context, tell it your walk-away, let it push.
+            How it argues for you is part of the interview, and probably the most honest part.
+          </p>
+        </div>
+        <a className="site-arrow-link site-arrow-link--13" href={docsUrl("/negotiation")} target="_blank" rel="noreferrer">
+          how negotiation works on Index ›
+        </a>
+      </section>
+
+      <section className="site-section">
         <p className="site-tag">what happens next</p>
         <ol className="careers-steps">
           <li>
@@ -177,8 +197,8 @@ function CareersPage() {
             work, and shows it to you first.
           </li>
           <li>
-            <strong>Our agents talk.</strong> Ours and yours negotiate in private: is this worth both
-            sides&rsquo; time, and why now?
+            <strong>Our agents talk.</strong> Ours and yours negotiate in private: is this a fit,
+            why now, and on what terms, salary included.
           </li>
           <li>
             <strong>Both say yes, we meet.</strong> If it fits, you get an introduction to the
