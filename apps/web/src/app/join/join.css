@@ -1,41 +1,14 @@
 .join-questions {
   margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: q;
+  padding-left: 18px;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--divider);
-}
-.join-questions li {
-  counter-increment: q;
-  display: grid;
-  grid-template-columns: 40px 1fr;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--divider);
-  font-family: var(--sans);
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 1.6;
-  color: var(--ink);
-  text-wrap: pretty;
-}
-.join-field {
-  display: block;
-  margin-top: 6px;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.join-questions li::before {
-  content: counter(q, decimal-leading-zero);
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: .06em;
-  color: var(--muted);
-  padding-top: 4px;
+  gap: 10px;
+  max-width: 760px;
+  font-size: 15px;
+  line-height: 1.7;
+  font-weight: 300;
+  color: var(--body);
 }
 
 .join-role {
