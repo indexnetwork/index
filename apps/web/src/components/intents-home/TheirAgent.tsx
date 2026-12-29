@@ -1,13 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import SuggestContact from "@/components/intents-home/SuggestContact";
 import { useConversations } from "@/contexts/APIContext";
 import { AGENT_DM_ID } from "@/services/conversation";
 import type { NegotiationSummary } from "@/services/negotiations";
-import type { createIntroducerService } from "@/services/introducer";
+import { createIntroducerService } from "@/services/introducer";
+import { useAuthenticatedAPI } from "@/lib/api";
 
-type Introducer = ReturnType<typeof createIntroducerService>;
 type Mode = "context" | "offer" | "suggest";
 
 /** What you can put on the table, in the words the message to your agent uses. */
@@ -20,19 +20,20 @@ const OFFERS = [
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
- * Under a paused talk, what you can do with the other person's agent: hand it
+ * In the side pane, under a paused talk's agent log, the ways to reach the other person's agent: hand it
  * new context, make it an offer, or point it to someone else. Context and
  * offers go to your own agent for this pair, which carries them into the talk
  * and reopens it when they change things; their agent still decides what
  * reaches its owner. "Not me, but…" pairs one of your people with their intent.
  */
-export default function TheirAgent({ negotiation, name, introducer }: {
+export default function TheirAgent({ negotiation, name }: {
   negotiation: NegotiationSummary;
-  /** Their full name, as the row shows it. */
+  /** Their full name. */
   name: string;
-  introducer: Introducer;
 }) {
   const conversations = useConversations();
+  const api = useAuthenticatedAPI();
+  const introducer = useMemo(() => createIntroducerService(api), [api]);
   const [mode, setMode] = useState<Mode | null>(null);
   const [text, setText] = useState("");
   const [offer, setOffer] = useState<(typeof OFFERS)[number] | null>(null);
@@ -78,6 +79,7 @@ export default function TheirAgent({ negotiation, name, introducer }: {
 
   return (
     <div className="sv-ta">
+      <h4 className="sv-h4">talk to {them}&apos;s agent</h4>
       <div className="sv-chips one">
         <button type="button" className={`sv-chip ghost${mode === "context" ? " picked" : ""}`} onClick={() => pick("context")}>add context</button>
         <button type="button" className={`sv-chip ghost${mode === "offer" ? " picked" : ""}`} onClick={() => pick("offer")}>make an offer</button>

@@ -17,7 +17,6 @@ import { usePersonalQuestions } from "@/components/intents-home/usePersonalQuest
 import UserAvatar from "@/components/UserAvatar";
 import { IntroducedLine } from "@/components/intents-home/IntroducedLine";
 import { IntroEmailed } from "@/components/intents-home/IntroEmailed";
-import TheirAgent from "@/components/intents-home/TheirAgent";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { openReview, reviewAfterYes } from "@/services/onboarding";
 import { useOptionalConversation } from "@/contexts/ConversationContext";
@@ -328,8 +327,6 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
   }, [talking, lastMove]);
   // In progress starts folded to one line; it opens into one row per person.
   const [wireOpen, setWireOpen] = useState(false);
-  // The paused talk whose "talk to their agent" is open, by opportunity.
-  const [talkTo, setTalkTo] = useState<string | null>(null);
   // People whose intents you could help with; personal Home only.
   const help = useHelpRows(!embedded);
   usePublishHomeSections(embedded ? [] : [
@@ -362,7 +359,7 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
       className: `${className}${on ? " on" : ""}`,
       "data-sv-item": person.key,
       onClick: (event: React.MouseEvent) => {
-        if ((event.target as HTMLElement).closest("a, button, input, textarea, .sv-ta")) return;
+        if ((event.target as HTMLElement).closest("a, button, input")) return;
         if (on) setLog(null); else openMatch(person);
       },
     };
@@ -486,10 +483,6 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
             const entry = move?.entry ?? person.entries.find((e) => e.stage === "talks") ?? person.entries[0];
             const intent = intents.find((i) => i.id === entry.intentId);
             const logOn = openLog?.view === "log" && openLog.opportunityId === entry.item.opportunityId;
-            // A pass leaves the talk paused, not over: you can still reach their agent.
-            const paused = move?.turn.action === "decline" && move.negotiation.outcome === null;
-            const talkOn = !!move && talkTo === move.negotiation.opportunityId;
-            const theirFirst = (move?.negotiation.counterparty.name || person.name).split(" ")[0];
             let line: ReactNode;
             if (move) {
               const words = moveWords(move.turn.action, move.turn.seatUserId === user?.id);
@@ -507,19 +500,6 @@ export function HomeDashboardBody({ data, embedded = false, questionScope }: {
                     {move && <time className="sv-row-tm" dateTime={move.turn.createdAt}> · {ago(move.turn.createdAt, now)}</time>}
                   </div>
                   <div className="sv-row-pv sv-row-wrap">{line}</div>
-                  {paused && move && (
-                    <>
-                      <button
-                        type="button"
-                        className="sv-open sv-ta-go"
-                        aria-expanded={talkOn}
-                        onClick={() => setTalkTo(talkOn ? null : move.negotiation.opportunityId)}
-                      >
-                        talk to {theirFirst}&apos;s agent ›
-                      </button>
-                      {talkOn && <TheirAgent negotiation={move.negotiation} name={move.negotiation.counterparty.name || person.name} introducer={help.service} />}
-                    </>
-                  )}
                 </div>
                 <button
                   type="button"
