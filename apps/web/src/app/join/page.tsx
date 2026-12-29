@@ -155,7 +155,11 @@ function JoinPage() {
       </section>
 
       <section className="site-section">
-        <h2 className="site-h3 site-h3--sm">The open problems</h2>
+        <h2 className="site-h3 site-h3--sm">Open problems</h2>
+        <p className="site-p">
+          These are the questions we ask every day, and we tackle every one of them with the human
+          at the center. If they&rsquo;re your questions too, we&rsquo;d love to work with you.
+        </p>
         <ul className="join-questions">
           {QUESTIONS.map(({ field, q }) => (
             <li key={q}>
@@ -163,9 +167,6 @@ function JoinPage() {
             </li>
           ))}
         </ul>
-        <p className="site-p">
-          None of these has a known answer. If one of them keeps you up, that&rsquo;s the job.
-        </p>
       </section>
 
       <section className="site-section">
