@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { BUCKET_WORD, bucketLabel, DEFAULT_RANGE, DASHBOARD_PRESET_SET, fmtAgo, fmtCount, fmtDuration, fmtMoney, heatRows, pct, rangePhrase, rangeQuery, type DashboardBucket, type DashboardFeedKind, type DashboardRangeChoice, type NetworkDashboardActivity, type NetworkDashboardBucket, type NetworkDashboardData, type NetworkDashboardTheme } from "@/lib/network-dashboard";
+import { BUCKET_WORD, bucketLabel, DEFAULT_RANGE, DASHBOARD_PRESET_SET, fmtAgo, fmtCount, fmtDuration, fmtMoney, heatRows, pct, rangePhrase, rangeQuery, type DashboardBucket, type DashboardRangeChoice, type NetworkDashboardActivity, type NetworkDashboardBucket, type NetworkDashboardData, type NetworkDashboardTheme } from "@/lib/network-dashboard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { Card, useTip } from "./NetworkDashboardKit";
-import { MarketBoard, UnmetDemand } from "./NetworkDashboardMarket";
+import { UnmetDemand } from "./NetworkDashboardMarket";
 import { RangePicker } from "./NetworkDashboardRange";
 import "./NetworkDashboard.css";
 
@@ -117,23 +117,15 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
         <Daily series={activity.series} bucket={bucket} />
       </Card>}
 
-      <div className="nd-grid">
-        <Card title="what people are looking for" note={themes ? `themes from ${fmtCount(themes.items.reduce((s, t) => s + t.intents, 0))} live intents` : undefined} wide>
-          {themes ? <ThemeMap themes={themes.items} /> : <Placeholder.Window rows={3} label="grouping intents into themes" />}
-        </Card>
-        <Card title="just now">
-          <Feed feed={live.feed} now={now} />
-        </Card>
-      </div>
+      <Card title="what people are looking for" note={themes ? `themes from ${fmtCount(themes.items.reduce((s, t) => s + t.intents, 0))} live intents` : undefined} full>
+        {themes ? <ThemeBars themes={themes.items} /> : <Placeholder.Window rows={3} label="grouping intents into themes" />}
+      </Card>
 
-      {themes && themes.items.length > 0 && <>
-        <MarketBoard themes={themes.items} flows={themes.flows} phrase={phrase} slices={themes.slices ?? []} />
-        <UnmetDemand themes={themes.items} />
-      </>}
+      {themes && themes.items.length > 0 && <UnmetDemand themes={themes.items} />}
 
       {activity && <Activity activity={activity} phrase={phrase} bucket={bucket} />}
 
-      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. members, live intents and the feed are as of the last update; everything else covers the period picked. numbers update every hour.</p>
+      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. members and live intents are as of the last update; everything else covers the period picked. numbers update every hour.</p>
     </div>
   );
 }
@@ -206,111 +198,21 @@ function Stat({ n, label, note, sub, tone, pulse }: { n: number | null; label: s
   );
 }
 
-const FEED_TEXT: Record<DashboardFeedKind, [string, string]> = {
-  joined: ["someone joined", "people joined"],
-  intent: ["someone wrote a new intent", "new intents written"],
-  opened: ["two agents started negotiating", "negotiations started"],
-  agreed: ["agents agreed on an opportunity", "opportunities agreed by agents"],
-  accepted: ["both people said yes to an opportunity", "opportunities where both people said yes"],
-};
-
-function Feed({ feed, now }: { feed: NetworkDashboardData["live"]["feed"]; now: number }) {
-  // Runs of the same kind collapse into one line ("6 negotiations started").
-  const rows = useMemo(() => {
-    const out: Array<{ kind: DashboardFeedKind; at: string; n: number }> = [];
-    for (const e of feed) {
-      const last = out[out.length - 1];
-      if (last && last.kind === e.kind) last.n++;
-      else out.push({ ...e, n: 1 });
-    }
-    return out.slice(0, 10);
-  }, [feed]);
-  if (rows.length === 0) return <p className="nd-empty">quiet so far.</p>;
+/** Themes as bars, most people first: how many people are looking in each. */
+function ThemeBars({ themes }: { themes: NetworkDashboardTheme[] }) {
+  if (themes.length === 0) return <p className="nd-empty">not enough people writing intents yet to show themes.</p>;
+  const rows = [...themes].sort((x, y) => y.people - x.people || y.intents - x.intents);
+  const max = Math.max(1, ...rows.map((t) => t.people));
   return (
-    <ol className="nd-feed">
-      {rows.map((r, i) => (
-        <li key={`${r.at}-${i}`} className={i === 0 && now - new Date(r.at).getTime() < 120_000 ? "nd-feed-new" : undefined}>
-          <span className={`nd-feed-mark nd-feed-mark--${r.kind}`} aria-hidden />
-          <span className="nd-feed-t">{r.n > 1 ? `${r.n} ${FEED_TEXT[r.kind][1]}` : FEED_TEXT[r.kind][0]}</span>
-          <span className="nd-feed-at">{fmtAgo(r.at, now)}</span>
+    <ul className="nd-bars">
+      {rows.map((t) => (
+        <li key={t.label} title={`${fmtCount(t.people)} people · ${fmtCount(t.intents)} intents`}>
+          <span className="nd-bars-l">{t.label}</span>
+          <span className="nd-bars-track"><span className="nd-bar" style={{ width: `${(t.people / max) * 100}%` }} /></span>
+          <span className="nd-bars-n">{fmtCount(t.people)} people</span>
         </li>
       ))}
-    </ol>
-  );
-}
-
-type Pill = { t: NetworkDashboardTheme; size: number; w: number; h: number; x: number; y: number };
-
-/**
- * Places one pill per theme, biggest first, at the free spot nearest where its
- * meaning puts it. Grows the map taller until every theme fits.
- */
-function layoutPills(themes: NetworkDashboardTheme[], W: number): { H: number; placed: Pill[] } {
-  const maxPeople = Math.max(...themes.map((t) => t.people));
-  const GAP = 6;
-  for (let H = 300; ; H += 40) {
-    const pills: Pill[] = themes.map((t) => {
-      const size = 11 + 4 * Math.sqrt(t.people / maxPeople);
-      const w = Math.min(W, t.label.length * size * 0.58 + 24);
-      const h = size + 14;
-      return { t, size, w, h, x: W / 2 + t.x * (W / 2 - w / 2 - 8), y: H / 2 + t.y * (H / 2 - h / 2 - 8) };
-    });
-    const placed: Pill[] = [];
-    const fits = (p: Pill, x: number, y: number) =>
-      x - p.w / 2 >= 0 && x + p.w / 2 <= W && y - p.h / 2 >= 0 && y + p.h / 2 <= H &&
-      placed.every((q) => Math.abs(x - q.x) >= (p.w + q.w) / 2 + GAP || Math.abs(y - q.y) >= (p.h + q.h) / 2 + GAP);
-    for (const p of [...pills].sort((a, b) => b.t.people - a.t.people)) {
-      const tx = Math.min(W - p.w / 2, Math.max(p.w / 2, p.x));
-      const ty = Math.min(H - p.h / 2, Math.max(p.h / 2, p.y));
-      let best: { x: number; y: number } | null = null;
-      for (let r = 0; r <= W && !best; r += 4) {
-        const steps = Math.max(1, Math.round((2 * Math.PI * r) / 6));
-        let bestD = Infinity;
-        for (let k = 0; k < steps; k++) {
-          const a = (k / steps) * 2 * Math.PI;
-          // Wider than tall: search further sideways than up and down.
-          const x = tx + Math.cos(a) * r * 1.6, y = ty + Math.sin(a) * r;
-          if (fits(p, x, y)) { const d = Math.hypot(x - tx, y - ty); if (d < bestD) { bestD = d; best = { x, y }; } }
-        }
-      }
-      if (!best) break;
-      p.x = best.x; p.y = best.y;
-      placed.push(p);
-    }
-    if (placed.length === pills.length || H > 1200) return { H, placed };
-  }
-}
-
-function ThemeMap({ themes }: { themes: NetworkDashboardTheme[] }) {
-  const tip = useTip();
-  const W = 600;
-  // The page re-renders every second for its clock; the layout only when themes change.
-  const { H, placed } = useMemo(() => (themes.length ? layoutPills(themes, W) : { H: 0, placed: [] }), [themes]);
-  if (themes.length === 0) return <p className="nd-empty">not enough people writing intents yet to show themes.</p>;
-  const sorted = [...themes].sort((x, y) => y.people - x.people);
-  const darkCut = sorted[Math.floor((sorted.length - 1) / 2)].people;
-  return (
-    <div className="nd-tipzone">
-      <svg viewBox={`0 0 ${W} ${H}`} className="nd-map" role="img" aria-label={`theme map: ${themes.map((t) => `${t.label}, ${t.people} people`).join("; ")}`}>
-        {placed.map(({ t, size, w, h, x, y }) => {
-          const dark = t.people >= darkCut;
-          return (
-            <g key={t.label} className="nd-pill" onMouseMove={(e) => tip.show(e, <><b>{t.label}</b><br />{t.people} people · {t.intents} intents<br />{fmtCount(t.supply)} agreed with · {fmtCount(t.opportunities)} both said yes</>)} onMouseLeave={tip.hide}>
-              <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={h / 2} className={dark ? "nd-pill-bg nd-pill-bg--dark" : "nd-pill-bg"} />
-              <text x={x} y={y + size * 0.36} textAnchor="middle" fontSize={size} className={dark ? "nd-pill-t nd-pill-t--dark" : "nd-pill-t"}>{t.label}</text>
-            </g>
-          );
-        })}
-      </svg>
-      {/* Narrow screens: the same themes as a list, since the map's text would be too small to read. */}
-      <ul className="nd-pill-list">
-        {sorted.map((t) => (
-          <li key={t.label} className={t.people >= darkCut ? "nd-pill-li nd-pill-li--dark" : "nd-pill-li"}>{t.label} <span>{t.people}</span></li>
-        ))}
-      </ul>
-      {tip.node}
-      <p className="nd-card-note nd-map-note">themes close together are close in meaning. bigger and darker means more people.</p>
-    </div>
+    </ul>
   );
 }
 

@@ -11,6 +11,7 @@ export type Intent = {
   summary?: string | null;
   status: string;
   archived?: boolean;
+  createdAt?: string;
   waitingOpportunityCount?: number;
   networks?: { id?: string; title?: string; name?: string }[] | string[];
 };
@@ -64,11 +65,51 @@ export function IntentPage({ intent, tick = 0, moves = {}, onBack, onPick, picke
 
   const yours = (matches ?? []).filter(awaiting);
   const talking = talkingPeople((matches ?? []).filter((o) => o.status === 'negotiating'), moves);
-  const off = paused(intent);
+  // Pause, resume and archive, as the web intent page has them; the page shows the new state at once.
+  const [status, setStatus] = useState(intent.status);
+  const [archived, setArchived] = useState(!!intent.archived);
+  const [busy, setBusy] = useState(false);
+  const [armed, setArmed] = useState(false);
+  const [actionError, setActionError] = useState('');
+  useEffect(() => { setStatus(intent.status); setArchived(!!intent.archived); setArmed(false); setActionError(''); }, [intent.id, intent.status, intent.archived]);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = window.setTimeout(() => setArmed(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [armed]);
+  const off = paused({ ...intent, status, archived });
+  const live = !off;
+  const label = intentLabel(intent);
+  const act = (tool: string, args: Record<string, unknown>, done: () => void, note: string) => {
+    setBusy(true);
+    setActionError('');
+    callTool(tool, { intentId: intent.id, ...args })
+      .then(() => { done(); void tellModel(note); })
+      .catch((failure: Error) => setActionError(failure.message))
+      .finally(() => setBusy(false));
+  };
+  const togglePause = () => (live
+    ? act('pause_intent', {}, () => setStatus('paused'), `The owner paused their intent "${label}". Their agent stops looking until they resume it.`)
+    : act('resume_intent', {}, () => setStatus('active'), `The owner resumed their intent "${label}". Their agent is looking again.`));
+  const clickArchive = () => {
+    if (!armed) { setArmed(true); return; }
+    setArmed(false);
+    act('archive_intent', { confirm: true }, () => setArchived(true), `The owner archived their intent "${label}".`);
+  };
+  const since = intent.createdAt
+    ? `since ${new Date(intent.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toLowerCase()}`
+    : '';
   return (
-    <PageCol back={{ label: 'intents', onClick: onBack }} title={intentLabel(intent)}
-      sub={<>{off ? `${off} · your agent isn't looking` : 'your agent is looking'}</>}>
+    <PageCol back={{ label: 'intents', onClick: onBack }} title={label}
+      actions={archived ? undefined : (
+        <span class="ix-btns">
+          <button type="button" class="ix-btn sm" disabled={busy} onClick={togglePause}>{live ? '❚❚ pause' : '▶ resume'}</button>
+          <button type="button" class="ix-btn sm danger" disabled={busy} onClick={clickArchive}>{armed ? 'archive, sure?' : 'archive'}</button>
+        </span>
+      )}
+      sub={<><span class={`ix-sdot${live ? '' : ' off'}`} />{archived ? 'archived, your agent stopped looking' : live ? 'live, your agent is looking in the background' : "paused, your agent isn't looking"}{since && <span> · {since}</span>}</>}>
       <DecisionNotes d={d} />
+      {actionError && <div class="ix-err" role="alert">{actionError}</div>}
       {error && <div class="ix-err" role="alert">{error}</div>}
       {!matches && !error && <div class="ix-empty">loading…</div>}
       {matches && !yours.length && !talking.length && <div class="ix-empty">nothing for this intent yet. your agent keeps looking.</div>}

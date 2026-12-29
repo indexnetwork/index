@@ -220,9 +220,7 @@ export function PersonChat({ peerUserId, first, onCount }: { peerUserId: string;
           }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }}
         />
-        <button type="submit" class="ix-send" aria-label="send" disabled={sending || !text.trim()}>
-          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M10 4l-5 5M10 4l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-        </button>
+        <button type="submit" class="ix-send" disabled={sending || !text.trim()}>send <span>↵</span></button>
       </form>
     </div>
   );
