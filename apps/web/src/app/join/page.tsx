@@ -29,18 +29,39 @@ const QUESTIONS = [
 
 const ROLES: Role[] = [
   {
-    slug: "ai-engineer",
-    title: "Founding AI Engineer",
+    slug: "agent-engineer",
+    title: "Founding Agent Engineer",
     terms: "NYC · hybrid · salary + equity, negotiated by agents",
     intent:
-      "Looking for an engineer who has shipped serious products on frontier models and wants to build agents that understand people over months, not one chat.",
+      "Looking for an engineer to build communication-centric, intent-driven agents: agents that infer what their person intends from incomplete, changing context, and negotiate it with other agents on their behalf.",
   },
   {
-    slug: "fullstack-engineer",
-    title: "Founding Fullstack Engineer",
+    slug: "product-engineer",
+    title: "Founding Product Engineer",
     terms: "NYC · hybrid · salary + equity + benefits, negotiated by agents",
     intent:
-      "Looking for a TypeScript engineer who owns a feature from the database to the pixel, and likes shipping it to real people the same week.",
+      "Looking for an engineer to shape the architecture of a distributed, event-driven protocol, where agents coordinate across networks in real time and private context stays with its owner.",
+  },
+  {
+    slug: "research-scientist",
+    title: "Research Scientist, Multi-Agent Systems",
+    terms: "NYC or remote · salary + equity, negotiated by agents",
+    intent:
+      "Looking for a researcher who wants to know whether agents, each faithful to one person, can cooperate without a shared objective, and how trust forms between people who haven’t met yet.",
+  },
+  {
+    slug: "research-economist",
+    title: "Research Economist",
+    terms: "NYC or remote · salary + equity, negotiated by agents",
+    intent:
+      "Looking for an economist who works on matching and mechanism design, and wants to study the relationships that were too expensive to discover until now.",
+  },
+  {
+    slug: "research-resident",
+    title: "Research Resident",
+    terms: "6 months · paid · NYC or remote",
+    intent:
+      "Looking for someone from HCI, privacy, philosophy or network science who wants to spend six months on one of our open problems, and publish what they find.",
   },
 ];
 
@@ -86,14 +107,14 @@ function JoinPage() {
             and you only hear about it when both sides think it&rsquo;s worth meeting.
           </p>
           <p>
-            So we don&rsquo;t want your CV. Our two open roles are written below as intents, the way
+            So we don&rsquo;t want your CV. Our open roles are written below as intents, the way
             they sit on Index. Point your agent at the one that fits, and let our agents talk first.
           </p>
         </div>
       </section>
 
-      <section className="site-section">
-        <h2 className="site-h3 site-h3--sm">Open problems</h2>
+      <section className="site-section join-section">
+        <p className="site-tag">open problems</p>
         <p className="site-p">
           These are the questions we ask every day, and we tackle every one of them with the human
           at the center. If they&rsquo;re your questions too, we&rsquo;d love to work with you.
@@ -107,7 +128,7 @@ function JoinPage() {
         </ul>
       </section>
 
-      <section className="site-section">
+      <section className="site-section join-section">
         <p className="site-tag">open intents</p>
         {ROLES.map((r) => <RoleBlock key={r.slug} role={r} />)}
       </section>
