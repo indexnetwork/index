@@ -372,14 +372,12 @@ function IntentDetail() {
   }, [conversations, user?.id]);
   const bucketOf = useCallback(
     // Local actions (accept/reject in this session) override the fetched status.
-    // A match with someone you already chat with is not awaiting you.
     (item: RadarCardItem) =>
       radarBucketForOpportunity(
         (opportunityStatusMap[item.opportunityId] as OpportunityLifecycleStatus | undefined) ?? item.status,
         item.viewerCommitted,
-        chatPeers.has(item.userId || item.peer?.userId || ""),
       ),
-    [opportunityStatusMap, chatPeers],
+    [opportunityStatusMap],
   );
 
   const bucketCounts = useMemo(() => {

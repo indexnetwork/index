@@ -197,7 +197,7 @@ export default function IntentsHome({ selectedId }: { selectedId: string }) {
           {blurb
             ? <div className="sv-blurb">{blurb}</div>
             : lead.item.presentationPending && <div className="sv-blurb"><Placeholder.Text lines={2} label="writing this up" /></div>}
-          {stage === "awaiting" && !hasChat ? (
+          {stage === "awaiting" ? (
             <div className="sv-actions">
               <button type="button" className="sv-btn go" disabled={busy} onClick={() => act(person, "accepted")}>accept</button>
               <button type="button" className="sv-btn" disabled={busy} onClick={() => act(person, "rejected")}>pass</button>

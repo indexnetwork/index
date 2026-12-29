@@ -71,7 +71,8 @@ export default function MatchWindow() {
   // Chat opens once you've said yes (or the chat already exists); before that the tab says why not.
   const chatExists = !!match.userId && conversations.some((conv) => (conv.participants ?? [])
     .some((p) => p.participantType === "user" && p.participantId === match.userId));
-  const accepted = stage === "chat" || chatExists || (key ? decisions[key] === "accepted" : false);
+  const saidYes = key ? decisions[key] === "accepted" : false;
+  const accepted = stage === "chat" || chatExists || saidYes;
   // Not on Index and nobody introducing them: the chat tab is the invite, and inviting is the yes.
   const inviting = !!match.notOnIndex && !item?.introducer && stage !== "closed";
   const chatOff = inviting || (accepted && match.userId && !match.notOnIndex) ? undefined
@@ -111,7 +112,8 @@ export default function MatchWindow() {
     later(`${inviting ? "skipped" : "passed on"} ${first}`, send, () => { if (key) decide(key, null); setLog(match); });
   };
 
-  const actions = stage === "awaiting" && !accepted ? (
+  // An existing chat opens the tab but answers nothing: the agreement still waits on you.
+  const actions = stage === "awaiting" && !saidYes ? (
     <>
       <button aria-busy={busy} type="button" className="sv-btn go" data-sv-key="accept" disabled={busy} onClick={() => act("accepted")}>{inviting ? "invite" : busy ? "accepting" : "accept"}</button>
       <button type="button" className="sv-btn" data-sv-key="pass" disabled={busy} onClick={() => act("rejected")}>{inviting ? "skip" : "pass"}</button>
