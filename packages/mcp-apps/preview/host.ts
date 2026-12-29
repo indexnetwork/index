@@ -129,6 +129,10 @@ function callIndexTool(name: string, args: Json) {
     case 'skip_contact_suggestion': case 'skip_person_help': return indexResult({}, 'Skipped');
     case 'get_my_profile': return indexResult({ profile: fx.profile, missing: ['location'] }, 'Profile');
     case 'open_index': {
+      // A link arrives whole (the sidebar's deep link): read the place from its path, as the server does.
+      const [, kind, id] = /^\/(o|i)\/([^/?#]+)/.exec(args.url ? new URL(String(args.url)).pathname : '') ?? [];
+      if (kind === 'o') args = { ...args, opportunityId: id };
+      if (kind === 'i') args = { ...args, intentId: id };
       const open = args.opportunityId ? { page: 'home', opportunityId: args.opportunityId }
         : args.intentId ? { page: 'intent', intentId: args.intentId } : { page: args.page ?? 'home' };
       return indexResult({ opportunities: fx.opportunities, intents: fx.intents, conversations: fx.conversations, profile: fx.profile, missing: ['location'], open, focus: null }, 'Index opened beside the chat');
@@ -174,7 +178,7 @@ function confirmTool(name: string, args: Json): Promise<boolean> {
 const bridges = new Set<{ bridge: AppBridge; frame: HTMLIFrameElement }>();
 let sidebarBridge: AppBridge | null = null;
 
-type Mount = { view: string; tool: string; args?: Json; mode?: McpUiDisplayMode; available?: McpUiDisplayMode[]; dims?: McpUiHostContext['containerDimensions']; docked?: boolean; deepLink?: string };
+type Mount = { view: string; tool?: string; args?: Json; mode?: McpUiDisplayMode; available?: McpUiDisplayMode[]; dims?: McpUiHostContext['containerDimensions']; docked?: boolean; deepLink?: string };
 
 /**
  * Render one widget: an iframe on the real bundle, an AppBridge on it, then
@@ -192,7 +196,8 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
     theme, styles: styles(theme), displayMode: mode, availableDisplayModes: available,
     locale: 'en-US', timeZone: 'Europe/Lisbon', platform: 'web', userAgent: 'ChatGPT preview',
     deviceCapabilities: { hover: true, touch: false },
-    toolInfo: { tool: { name: spec.tool, inputSchema: { type: 'object' } } },
+    // ChatGPT's sidebar app opens with no tool call, so no toolInfo and no tool result.
+    ...(spec.tool ? { toolInfo: { tool: { name: spec.tool, inputSchema: { type: 'object' } } } } : {}),
     ...(spec.dims ? { containerDimensions: spec.dims } : {}),
     ...(spec.deepLink ? { 'openai/deepLink': { url: spec.deepLink } } : {}),
   });
@@ -238,6 +243,7 @@ function mountWidget(slot: HTMLElement, spec: Mount) {
     return {};
   };
   bridge.oninitialized = () => {
+    if (!spec.tool) return;
     void bridge.sendToolInput({ arguments: spec.args ?? {} });
     void bridge.sendToolResult(callIndexTool(spec.tool, spec.args ?? {}) as never);
   };
@@ -283,7 +289,7 @@ function addAssistant(text: string, widget?: Mount, label?: string) {
   const thread = $('#thread');
   const row = el('div', 'msg assistant');
   if (widget) {
-    row.append(el('div', 'tool-line', `${ICON}<span>Index</span><span class="tool-name">${widget.tool.replace(/_/g, ' ')}</span>`));
+    row.append(el('div', 'tool-line', `${ICON}<span>Index</span><span class="tool-name">${(widget.tool ?? '').replace(/_/g, ' ')}</span>`));
     row.append(widgetShell(widget, label ?? ''));
   }
   if (text) row.append(el('div', 'prose', text));
@@ -320,7 +326,7 @@ function openSidebarApp(path?: string) {
   const inner = el('div', 'widget-slot');
   shell.append(inner);
   host.append(shell);
-  mountWidget(inner, { view: 'home', tool: 'open_index', mode: 'fullscreen', available: ['fullscreen'], docked: true, deepLink: path });
+  mountWidget(inner, { view: 'home', mode: 'fullscreen', available: ['fullscreen'], docked: true, deepLink: path });
 }
 
 function boot() {

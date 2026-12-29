@@ -21,7 +21,7 @@ import { ANSWER_KEY, formsSupported, intentMention, joinPicked, matchMention, ME
 import { MCP_CADENCE, MCP_INSTRUCTIONS, MCP_ONBOARDING } from './mcp.instructions';
 import { missingProfileFields, pendingProfileDraft, profileNudgeText, researchProfile } from './mcp.profile';
 import { clientRequestedProgress, mcpProgress } from './mcp.progress';
-import { captureMcpToolFailure, mcpError, mcpSuccess } from './mcp.results';
+import { captureMcpToolFailure, mcpAppSuccess, mcpError, mcpSuccess } from './mcp.results';
 import { MCP_FEEDBACK_KINDS, MCP_FEEDBACK_MAX, recordMcpFeedback } from './mcp.telemetry';
 import { userEventTail, watchIntentDiscovery, type IntentWatchOutcome } from './mcp.watch';
 import type { McpPrincipal } from './mcp.types';
@@ -1366,7 +1366,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal, cha
           open = { page: 'intent', intentId: resolved.id };
         }
         const questionCount = conversations.reduce((sum, entry) => sum + entry.questions.length, 0);
-        return mcpSuccess({
+        return mcpAppSuccess({
           opportunities,
           intents,
           conversations,

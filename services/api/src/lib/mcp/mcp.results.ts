@@ -30,6 +30,16 @@ export function mcpSuccess(result: JsonObject = {}, summary?: string): CallToolR
   };
 }
 
+/**
+ * Return one ChatGPT app result: the payload once, as structuredContent (which
+ * ChatGPT hands to both the model and the app), and only the summary as text.
+ * mcpSuccess would send the whole payload twice, which slows every open.
+ * For tools only ChatGPT's client gets, where MCP Apps are always on.
+ */
+export function mcpAppSuccess(result: JsonObject, summary: string): CallToolResult {
+  return { content: [{ type: 'text', text: summary }], structuredContent: { success: true, ...result } };
+}
+
 /** Return one expected domain failure as JSON text. */
 export function mcpError(code: string, error: string, details: JsonObject = {}): CallToolResult {
   return {
