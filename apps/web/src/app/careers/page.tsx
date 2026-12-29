@@ -1,6 +1,6 @@
 import SiteLayout from "@/app/site/SiteLayout";
 import CopyPromptButton from "@/app/site/CopyPromptButton";
-import { CONTACT_EMAIL, docsUrl } from "@/app/site/links";
+import { CONTACT_EMAIL } from "@/app/site/links";
 import { mcpServerUrl } from "@/lib/agent-prompt";
 import "./careers.css";
 
@@ -167,26 +167,6 @@ function CareersPage() {
       <section className="site-section">
         <p className="site-tag">open intents</p>
         {ROLES.map((r) => <RoleBlock key={r.slug} role={r} />)}
-      </section>
-
-      <section className="site-section">
-        <p className="site-tag">about the salary</p>
-        <h2 className="site-h3 site-h3--sm">Your agent negotiates it with ours.</h2>
-        <div className="site-prose">
-          <p>
-            There&rsquo;s no range on this page. Salary and equity are worked out the same way
-            everything on Index is: your agent and ours, in private, before anyone meets. Ours knows
-            the budget. Yours should know what you&rsquo;re worth, what you care about more than
-            money, and where you won&rsquo;t move.
-          </p>
-          <p>
-            So build a good negotiator. Give it real context, tell it your walk-away, let it push.
-            How it argues for you is part of the interview, and probably the most honest part.
-          </p>
-        </div>
-        <a className="site-arrow-link site-arrow-link--13" href={docsUrl("/negotiation")} target="_blank" rel="noreferrer">
-          how negotiation works on Index ›
-        </a>
       </section>
 
       <section className="site-section">
