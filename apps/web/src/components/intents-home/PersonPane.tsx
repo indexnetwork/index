@@ -226,6 +226,10 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
   const profileId = notOnIndex ? undefined : userId;
   const viewerId = useAuthContext().user?.id;
   const negotiations = useOptionalConversation()?.negotiations;
+  // Your newest talk with them that hasn't ended: what "talk to their agent" acts on.
+  const talk = useMemo(() => (negotiations ?? [])
+    .filter((n) => n.counterparty.userId === userId && n.outcome === null)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null, [negotiations, userId]);
   // Ghosts have no bio or networks of their own, but their socials still show.
   const profile = useProfile(userId);
   const networksApi = useNetworks();
@@ -308,8 +312,6 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
 
   const renderRow = ({ item, status }: { item: RadarCardItem; status: { label: string; cls: string } }) => {
     const isOpen = open === item.opportunityId;
-    const negotiation = negotiations?.find((n) => n.opportunityId === item.opportunityId);
-    const paused = negotiation && negotiation.outcome === null && negotiation.lastTurn?.action === "decline" ? negotiation : null;
     const headline = item.headline || item.mainText;
     const reason = item.opportunityId === focusId && why ? why : (item.personalizedSummary || (item.mainText !== headline ? item.mainText : ""));
     return (
@@ -335,8 +337,6 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
           <div className="sv-olog">
             {reason && <p className="sv-owhy">{reason}</p>}
             <NegotiationConversation opportunityId={item.opportunityId} expanded onToggle={() => setOpen(null)} look="turns" />
-            {/* A pass pauses the talk rather than ending it: their agent can still be reached. */}
-            {paused && <TheirAgent negotiation={paused} name={paused.counterparty.name || "them"} />}
           </div>
         )}
       </div>
@@ -345,6 +345,9 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
 
   return (
     <>
+      {/* Their agent, reachable from the person: through your newest talk with them that hasn't ended. */}
+      {talk && <TheirAgent key={talk.opportunityId} negotiation={talk} name={talk.counterparty.name || "them"} />}
+
       {profileId && (
         <>
           <h4 className="sv-h4">bio</h4>

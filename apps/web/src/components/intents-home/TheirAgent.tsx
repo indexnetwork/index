@@ -20,7 +20,7 @@ const OFFERS = [
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
- * In the side pane, under a paused talk's agent log, the ways to reach the other person's agent: hand it
+ * At the top of a person's pane, the ways to reach the other person's agent: hand it
  * new context, make it an offer, or point it to someone else. Context and
  * offers go to your own agent for this pair, which carries them into the talk
  * and reopens it when they change things; their agent still decides what
