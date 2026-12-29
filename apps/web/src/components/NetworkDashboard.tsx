@@ -5,16 +5,14 @@ import { BUCKET_WORD, bucketLabel, DEFAULT_RANGE, DASHBOARD_PRESET_SET, fmtAgo, 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { Card, useTip } from "./NetworkDashboardKit";
-import { MarketBoard, MarketShare, OpportunityIndex, TradeFlows, UnmetDemand } from "./NetworkDashboardMarket";
+import { MarketBoard, UnmetDemand } from "./NetworkDashboardMarket";
 import { RangePicker } from "./NetworkDashboardRange";
 import "./NetworkDashboard.css";
-
-const REFRESH_MS = 15_000;
 
 /**
  * A network's live dashboard: what is happening now, what people are looking
  * for, the market for discovery, and how the network moves over time. Counts
- * only, never names. Refreshes every 15 seconds while the tab is visible.
+ * only, never names. Loads once per period picked; the API updates it hourly.
  */
 export default function NetworkDashboard({ networkId, load, sharing }: {
   networkId: string;
@@ -52,10 +50,7 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
 
   useEffect(() => {
     let cancelled = false;
-    let inFlight = false;
-    const refresh = async () => {
-      if (document.visibilityState !== "visible" || inFlight) return;
-      inFlight = true;
+    const fetchOnce = async () => {
       try {
         const next = await loadRef.current(query);
         if (cancelled) return;
@@ -74,15 +69,12 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
         setFailed(false);
       } catch {
         if (!cancelled) setFailed(true);
-      } finally {
-        inFlight = false;
       }
     };
-    void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    void fetchOnce();
+    // Only the feed's "ago" times move; the numbers stay as loaded.
     const tick = setInterval(() => setNow(Date.now()), 1_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { cancelled = true; clearInterval(timer); clearInterval(tick); document.removeEventListener("visibilitychange", refresh); };
+    return () => { cancelled = true; clearInterval(tick); };
   }, [networkId, reload, query]);
 
   if (!data) {
@@ -125,8 +117,6 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
         <Daily series={activity.series} bucket={bucket} />
       </Card>}
 
-      {activity && <OpportunityIndex activity={activity} bucket={bucket} />}
-
       <div className="nd-grid">
         <Card title="what people are looking for" note={themes ? `themes from ${fmtCount(themes.items.reduce((s, t) => s + t.intents, 0))} live intents` : undefined} wide>
           {themes ? <ThemeMap themes={themes.items} /> : <Placeholder.Window rows={3} label="grouping intents into themes" />}
@@ -138,16 +128,12 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
 
       {themes && themes.items.length > 0 && <>
         <MarketBoard themes={themes.items} flows={themes.flows} phrase={phrase} slices={themes.slices ?? []} />
-        <TradeFlows themes={themes.items} flows={themes.flows} phrase={phrase} />
-        <div className="nd-grid nd-grid--2">
-          <UnmetDemand themes={themes.items} />
-          <MarketShare themes={themes.items} phrase={phrase} slices={themes.slices ?? []} />
-        </div>
+        <UnmetDemand themes={themes.items} />
       </>}
 
       {activity && <Activity activity={activity} phrase={phrase} bucket={bucket} />}
 
-      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. members, live intents and the feed are live; everything else covers the period picked. numbers refresh every 15 seconds to a minute, and themes are regrouped every 15 minutes.</p>
+      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. members, live intents and the feed are as of the last update; everything else covers the period picked. numbers update every hour.</p>
     </div>
   );
 }
@@ -201,7 +187,7 @@ function LiveBadge({ at, now, stale }: { at: string; now: number; stale: boolean
   return (
     <div className={`nd-live${stale ? " nd-live--stale" : ""}`} role="status">
       <span className="nd-live-dot" aria-hidden />
-      {stale ? "reconnecting…" : <>live · {fmtAgo(at, now)}</>}
+      {stale ? "couldn't update" : <>updated {fmtAgo(at, now)}</>}
     </div>
   );
 }

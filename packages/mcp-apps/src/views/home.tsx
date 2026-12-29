@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { callTool, say, targetOf, useHost, type IndexTarget } from '../bridge';
+import { callTool, openLink, say, targetOf, useHost, type IndexTarget } from '../bridge';
 import { PageCol, SecHead, Workspace, firstName } from '../ui';
 import { IntentList, IntentPage, type Intent } from './intents';
 import { DecisionNotes, FaceStrip, PersonCard, awaiting, stateOf, talkingPeople, useDecisions, type Moves, type Opportunity } from './opportunities';
@@ -93,7 +93,8 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
   const go = (next: Page) => { setPage(next); setPerson(null); };
 
   const tab = (name: 'home' | 'intents', label: string, badge?: preact.ComponentChildren) => {
-    const on = page.name === name || (name === 'intents' && page.name === 'intent');
+    // On an intent's page "◂ intents" leads back, so the tab stays plain.
+    const on = page.name === name;
     return (
       <button type="button" class={`ix-topnav-tab${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go({ name })}>
         {label}{badge}
@@ -157,17 +158,63 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
   const waitingIntents = intents.filter((i) => i.status === 'active' && !i.archived).length;
   return (
     <div class={`ix-app${displayMode === 'inline' ? ' ix-inline' : ''}`}>
-      <header class="ix-topnav">
+      {/* One intent is a page of its own: no nav, "◂ intents" leads back. */}
+      {page.name !== 'intent' && <header class="ix-topnav">
         <nav class="ix-topnav-tabs">
           {tab('home', 'home', needsYou > 0 && <span class="ix-badge">{needsYou}</span>)}
           {tab('intents', 'intents', waitingIntents > 0 && <span class="ix-badge soft">{waitingIntents}</span>)}
         </nav>
-        <button type="button" class={`ix-topnav-tab${page.name === 'profile' ? ' on' : ''}`} onClick={() => go({ name: 'profile' })}>
-          {profile?.name ? firstName(profile.name).toLowerCase() : 'profile'}
-          {missing.length > 0 && <span class="ix-dot" aria-label="profile has gaps" />}
-        </button>
-      </header>
+        <PersonMenu name={profile?.name ? firstName(profile.name).toLowerCase() : 'you'} on={page.name === 'profile'}
+          gaps={missing.length > 0} web={webOrigin(profile?.url)} onProfile={() => go({ name: 'profile' })} />
+      </header>}
       <Workspace main={main} pane={person && <PersonPane o={person} d={d} onClose={() => setPerson(null)} />} />
+    </div>
+  );
+}
+
+/** Index web's origin, read from the profile link (dev or prod); index.network otherwise. */
+function webOrigin(url?: string): string {
+  try { return url ? new URL(url).origin : 'https://index.network'; } catch { return 'https://index.network'; }
+}
+
+/** The rest of Index web's menu, opened in the browser. */
+const WEB_PLACES: [label: string, path: string][] = [
+  ['conversations', '/chat'], ['introduce', '/introduce'], ['networks', '/networks'], ['settings', '/settings'],
+];
+
+/** Your name on the right: your profile here, then the places that live on Index web. */
+function PersonMenu({ name, on, gaps, web, onProfile }: { name: string; on: boolean; gaps: boolean; web: string; onProfile: () => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  const pick = (fn: () => void) => (event: Event) => { event.stopPropagation(); setOpen(false); fn(); };
+  return (
+    <div class="ix-menu-wrap">
+      <button type="button" class={`ix-topnav-tab${on || open ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={open}
+        onClick={(event) => { event.stopPropagation(); setOpen(!open); }}>
+        {name}
+        {gaps && <span class="ix-dot" aria-label="profile has gaps" />}
+        <span class="ix-caret">▾</span>
+      </button>
+      {open && (
+        <div class="ix-menu" role="menu">
+          <button type="button" role="menuitem" class="ix-menu-item" onClick={pick(onProfile)}>
+            profile{gaps && <span class="ix-dot" />}
+          </button>
+          <div class="ix-menu-sep">on index.network</div>
+          {WEB_PLACES.map(([label, path]) => (
+            <button key={path} type="button" role="menuitem" class="ix-menu-item" onClick={pick(() => void openLink(`${web}${path}`))}>
+              {label}<span class="ix-menu-out">↗</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

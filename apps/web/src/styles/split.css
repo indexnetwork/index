@@ -878,3 +878,11 @@ span.sv-hp-who { flex: none; display: inline-flex; }
 .sv .sv-hp-c:not(.on) > .sv-hp-line { padding-right: 86px; }
 .sv .sv-hp-c > .sv-hp-chev, .sv .sv-hp-c:not(.on) .sv-hp-chev { position: absolute; right: 20px; top: 50%; margin-top: -7px; }
 .sv .sv-hp-skipc { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); }
+
+/* person pane, top of summary: talk to their agent (add context, make an offer, or point them to someone else) */
+.sv-ta { margin-bottom: 16px; cursor: default; }
+.sv-ta .sv-h4 { margin-top: 0; }
+.sv-ta .sv-hp-write textarea { margin-top: 0; }
+.sv-ta-offers { margin-bottom: 8px; }
+.sv-ta-done { margin-top: 8px; font-size: 12px; }
+.sv-ta .sv-hp-add { margin-top: 8px; }

@@ -18,6 +18,8 @@ import { resolveSocials } from "@/lib/socials";
 import { SOCIAL_ICONS } from "@/components/SocialIcons";
 import type { RadarCardItem } from "@/services/opportunities";
 import { OpportunityExpiration } from "@/components/intents-home/OpportunityExpiration";
+import TheirAgent from "@/components/intents-home/TheirAgent";
+import { useOptionalConversation } from "@/contexts/ConversationContext";
 
 export type PersonTab = "summary" | "chat";
 
@@ -223,6 +225,11 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
 }) {
   const profileId = notOnIndex ? undefined : userId;
   const viewerId = useAuthContext().user?.id;
+  const negotiations = useOptionalConversation()?.negotiations;
+  // Your newest talk with them that hasn't ended: what "talk to their agent" acts on.
+  const talk = useMemo(() => (negotiations ?? [])
+    .filter((n) => n.counterparty.userId === userId && n.outcome === null)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null, [negotiations, userId]);
   // Ghosts have no bio or networks of their own, but their socials still show.
   const profile = useProfile(userId);
   const networksApi = useNetworks();
@@ -338,6 +345,9 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
 
   return (
     <>
+      {/* Their agent, reachable from the person: through your newest talk with them that hasn't ended. */}
+      {talk && <TheirAgent key={talk.opportunityId} negotiation={talk} name={talk.counterparty.name || "them"} />}
+
       {profileId && (
         <>
           <h4 className="sv-h4">bio</h4>
