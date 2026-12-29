@@ -55,10 +55,11 @@ export function talkingPeople(list: Opportunity[], moves: Moves): Opportunity[] 
 }
 
 /** Waiting on the owner: the only state where accept and pass show. */
-export const awaiting = (o: Opportunity) => o.status === 'pending' && !o.viewerCommitted && !o.peerChat;
+// Agents agreed and you haven't answered. A chat you already have with them answers nothing.
+export const awaiting = (o: Opportunity) => o.status === 'pending' && !o.viewerCommitted;
 
 export function stateOf(o: Opportunity, decided?: Decision): { label: string; tone: string } {
-  if (decided === 'accepted' || o.peerChat || (o.status === 'pending' && o.viewerCommitted)) return { label: 'chat open', tone: 'live' };
+  if (decided === 'accepted' || (o.peerChat && !awaiting(o)) || (o.status === 'pending' && o.viewerCommitted)) return { label: 'chat open', tone: 'live' };
   if (decided === 'rejected' || o.status === 'rejected') return { label: 'passed', tone: '' };
   if (o.status === 'negotiating') return { label: 'agents talking', tone: 'talks' };
   if (o.status === 'accepted') return { label: 'connected', tone: 'live' };

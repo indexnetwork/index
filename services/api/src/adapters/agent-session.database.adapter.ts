@@ -14,8 +14,8 @@ export type QuestionScope = 'intent' | 'match';
 
 export interface MatchReference {
   opportunityId: string;
-  /** `wants` completes "looking for …" from their intent, added on read for Home; it is never stored. */
-  counterparty: { id: string; name: string | null; wants?: string };
+  /** `wants` (completes "looking for …" from their intent) and `avatar` are added on read for Home; they are never stored. */
+  counterparty: { id: string; name: string | null; wants?: string; avatar?: string | null };
 }
 
 /** One human-facing entry on the agent DM, which can concern several negotiations. */

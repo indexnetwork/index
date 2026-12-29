@@ -12,6 +12,7 @@ import { judgePair } from '../lib/introducer/judge';
 import { contactInviteEmail, invitedRecently, rotate, wantedContacts } from '../lib/introducer/invite';
 import { introPotential } from '../lib/introducer/potential';
 import { findSeatAvatar } from '../lib/introducer/avatar';
+import { onePerName } from '../lib/introducer/one-per-name';
 import { CONTACT_RESEARCH_ENABLED, researchPerson } from '../lib/introducer/research';
 import { log } from '../lib/log';
 import { appendClientOpportunityEvent } from '../lib/opportunity/opportunity.command';
@@ -216,6 +217,8 @@ export interface PickablePerson {
   avatar: string | null;
   /** A member's public intent, or what's known about a contact. */
   line: string | null;
+  /** Your contact's address, to tell apart contacts with the same name. Never set for a member. */
+  email?: string;
 }
 
 type EmailAccount = NonNullable<Awaited<ReturnType<IntroducerDatabaseAdapter['accountByEmail']>>>;
@@ -954,16 +957,16 @@ export class IntroducerService {
 
   // ─── pick a person ─────────────────────────────────────────────────────────
 
-  /** Who you can pick on Introduce: members of your networks first, then your contacts. */
+  /** Who you can pick on Introduce: members of your networks first, then your contacts, each person once. */
   async people(userId: string, q: string): Promise<PickablePerson[]> {
     const { contacts, members } = await this.adapter.pickablePeople(userId, q.trim(), PICK_LIMIT);
-    return [
+    return onePerName([
       ...members.map((m): PickablePerson => ({ kind: 'member', id: m.userId, name: m.name, avatar: m.avatar, line: clip(m.intentText, 90) || null })),
       ...contacts.map((c): PickablePerson => ({
         kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar,
         line: c.headline || [c.title, c.organization].filter(Boolean).join(', ') || null,
       })),
-    ];
+    ]);
   }
 
   /**
@@ -1182,7 +1185,7 @@ export class IntroducerService {
   /**
    * Who you can suggest yourself for someone you can help, by name: your
    * contacts, and with an intent given, people already on Index who share a
-   * network with it.
+   * network with it. Someone found more than once is offered once.
    */
   async helpContacts(userId: string, q: string, intentId?: string): Promise<PickablePerson[]> {
     const term = q.trim();
@@ -1190,13 +1193,13 @@ export class IntroducerService {
       this.adapter.pickablePeople(userId, term, PICK_LIMIT),
       intentId && term ? this.adapter.pickableMembersFor(userId, intentId, term, PICK_LIMIT) : [],
     ]);
-    return [
+    return onePerName([
       ...members.map((m): PickablePerson => ({ kind: 'member', id: m.userId, name: m.name, avatar: m.avatar, line: m.headline })),
       ...contacts.map((c): PickablePerson => ({
-        kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar,
+        kind: 'contact', id: c.id, name: contactName(c), avatar: c.avatar, email: c.email,
         line: c.headline || [c.title, c.organization].filter(Boolean).join(', ') || null,
       })),
-    ];
+    ]);
   }
 
   /**

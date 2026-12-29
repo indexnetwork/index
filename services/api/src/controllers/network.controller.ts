@@ -718,14 +718,14 @@ export class NetworkController {
     return dashboardResponse(params.id, null, req);
   }
 
-  /** The same dashboard for a member, shared publicly or not. */
+  /** The same dashboard for a member when shared publicly; for an owner either way. */
   @Get('/:id/dashboard')
   @UseGuards(AuthGuard)
   async getNetworkDashboard(req: Request, user: AuthenticatedUser, params: Record<string, string>) {
     return dashboardResponse(params.id, user.id, req);
   }
 
-  /** Share the dashboard with anyone, or with members only. Owner-only. Body: `{ public: boolean }`. */
+  /** Share the dashboard with anyone, or with owners only. Owner-only. Body: `{ public: boolean }`. */
   @Patch('/:id/dashboard/sharing')
   @UseGuards(AuthGuard)
   async setNetworkDashboardSharing(req: Request, user: AuthenticatedUser, params: Record<string, string>) {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { McpServer } from '@modelcontextprotocol/server';
 
 import { WIDGET_VIEWS, widgetHtml, type WidgetView } from './widgets.generated';
@@ -20,7 +22,14 @@ export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 
 const WEB_APP_URL = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');
 
-export const widgetUri = (view: WidgetView) => `ui://index/${view}.html`;
+/**
+ * Hosts cache an app by its ui:// address (Grok kept running the old build
+ * after a deploy), so the address carries a hash of the build: a new build
+ * is a new address and new results load it.
+ */
+const BUILD = createHash('sha256').update(WIDGET_VIEWS.map((view) => widgetHtml(view)).join('\n')).digest('hex').slice(0, 10);
+
+export const widgetUri = (view: WidgetView) => `ui://index/${view}-${BUILD}.html`;
 
 /**
  * Which tools show the Index app. Every one shows the same app in ChatGPT's
@@ -92,8 +101,14 @@ export function attachWidgetsToTools(server: McpServer): void {
   }) as McpServer['registerTool'];
 }
 
-/** The Index app only opens fullscreen: in ChatGPT's right panel beside the chat, or its left sidebar. */
-const DISPLAY_MODES = { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' };
+/**
+ * In ChatGPT the Index app only opens fullscreen: in the right panel beside the
+ * chat, or its left sidebar. Other hosts keep it inline in the chat (Grok
+ * grants fullscreen to one app at a time and puts the rest back inline).
+ */
+const displayModes = (chatgpt: boolean) => chatgpt
+  ? { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' }
+  : { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'inline' };
 
 /**
  * List one ui:// resource per widget view.
@@ -113,7 +128,7 @@ export function registerWidgetResources(server: McpServer, chatgpt: boolean): vo
   };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
-    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': DISPLAY_MODES };
+    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': displayModes(chatgpt) };
     server.registerResource(
       `index-${view}`,
       uri,

@@ -3,8 +3,8 @@ import { radarBucketForOpportunity } from "@/lib/radar-buckets";
 import type { OpportunityLifecycleStatus, RadarCardItem } from "@/services/opportunities";
 
 /** The row's status chip: what it says and its colour class. */
-export function statusOf(item: RadarCardItem, hasChat: boolean): { label: string; cls: string } {
-  const bucket = radarBucketForOpportunity(item.status, item.viewerCommitted, hasChat);
+export function statusOf(item: RadarCardItem): { label: string; cls: string } {
+  const bucket = radarBucketForOpportunity(item.status, item.viewerCommitted);
   if (bucket === "closed") return { label: item.status === "rejected" ? "not a fit" : "missed", cls: "paused" };
   if (bucket === "negotiating") return { label: "in progress", cls: "talks" };
   if (bucket === "awaiting you") return { label: "waiting on you", cls: "waiting" };

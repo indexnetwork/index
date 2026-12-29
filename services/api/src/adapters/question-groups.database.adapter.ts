@@ -5,7 +5,7 @@ import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import db from '../lib/drizzle/drizzle';
 import { openQuestions, type GroupState, type OpenQuestion, type QuestionScope } from '../lib/personal-agent/question-groups';
-import { intents, messages, negotiations, questionGroupMembers, questionGroups } from '../schemas/database.schema';
+import { intents, messages, negotiations, questionGroupMembers, questionGroups, users } from '../schemas/database.schema';
 
 import { toPrincipalMessage } from './agent-session.database.adapter';
 import { ConversationDatabaseAdapter } from './conversation.database.adapter';
@@ -69,6 +69,13 @@ export class QuestionGroupsDatabaseAdapter {
       if (text) wants.set(opportunityId, { intentId, text });
     }
     return wants;
+  }
+
+  /** @returns Each person's photo, for the faces on Home's question cards; people without one are left out. */
+  static async avatars(userIds: string[]): Promise<Map<string, string>> {
+    if (!userIds.length) return new Map();
+    const rows = await db.select({ id: users.id, avatar: users.avatar }).from(users).where(inArray(users.id, [...new Set(userIds)]));
+    return new Map(rows.flatMap((row) => (row.avatar ? [[row.id, row.avatar] as const] : [])));
   }
 
   /**

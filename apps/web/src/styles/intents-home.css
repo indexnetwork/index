@@ -1367,6 +1367,34 @@ button.ih-titlebar-close:active::after {
 .cs-status.on .cs-dot { background: #1f9d55; }
 @keyframes cs-pulse { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .cs-status.pending .cs-dot { animation: none; } }
+/* Step two's agents: each one copies the prompt and, where it lives on the web, opens it. */
+.cs-agents {
+  list-style: none;
+  width: 100%;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ih .cs-agent {
+  width: 100%;
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 16px 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: #f6f5f2;
+  font: 500 12.5px/1.2 "IBM Plex Sans", sans-serif;
+  color: #3a3730;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ih .cs-agent img { display: block; width: 26px; height: 26px; }
+.ih .cs-agent:hover { border-color: #000; background: #fff; color: #000; }
+.ih .cs-agent:focus-visible { outline: 2px solid #ff8a00; outline-offset: 1px; }
 .cs-row {
   display: flex;
   align-items: center;

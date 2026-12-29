@@ -200,7 +200,7 @@ function NetworkHandle({ handle, network }: { handle: string; network: Extract<H
     );
   }
 
-  if (isMember) return <NetworkDetailPage key={network.id} networkIdOverride={network.id} basePath={`/${handle}`} />;
+  if (isMember) return <NetworkDetailPage key={network.id} networkIdOverride={network.id} basePath={`/${handle}`} publicDashboard={!!network.publicDashboard} />;
 
   // A dashboard its owners share publicly: anyone can watch it, signed in or not.
   if (publicDashboard) return <PublicNetworkDashboard handle={handle} network={network} />;

@@ -54,13 +54,9 @@ describe("radarBucketForOpportunity", () => {
     expect(radarBucketForOpportunity("pending", true)).toBe("accepted");
   });
 
-  it("does not ask the viewer to accept someone they already chat with", () => {
-    expect(radarBucketForOpportunity("pending", false, true)).toBe("accepted");
-  });
-
-  it("leaves other stages alone when a chat exists", () => {
-    expect(radarBucketForOpportunity("negotiating", false, true)).toBe("negotiating");
-    expect(radarBucketForOpportunity("expired", false, true)).toBe("closed");
-    expect(radarBucketForOpportunity("rejected", false, true)).toBe("closed");
+  it("sorts the other stages", () => {
+    expect(radarBucketForOpportunity("negotiating")).toBe("negotiating");
+    expect(radarBucketForOpportunity("expired")).toBe("closed");
+    expect(radarBucketForOpportunity("rejected")).toBe("closed");
   });
 });

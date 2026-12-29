@@ -1,7 +1,7 @@
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { callTool, ready, requestMode, useHost, type IndexTarget } from './bridge';
+import { callTool, connected, inChatGpt, ready, requestMode, resultShape, useHost, type IndexTarget } from './bridge';
 import { HomeView } from './views/home';
 
 type Json = Record<string, unknown>;
@@ -24,6 +24,12 @@ function targetFor(tool: string | undefined, input: Json | null, result: Json): 
   if (tool === 'get_my_profile' || tool === 'update_my_profile' || (!tool && result.profile && !result.opportunities)) return { page: 'profile' };
   return { page: 'home' };
 }
+
+/** How long to wait for the host's tool result before opening Index home on our own. */
+const NO_RESULT_MS = 3_000;
+
+/** Asked once per app: a host that grants it and then puts the app back inline must not be asked again. */
+let askedFullscreen = false;
 
 /** How often the open app reloads, so new matches, questions and intents show up without reopening it. */
 const REFRESH_MS = 20_000;
@@ -69,7 +75,7 @@ function useLive(base: Json | null, resultKey: string) {
 function Root() {
   const { result, input, tool, displayMode, canDisplay } = useHost();
   const [app, setApp] = useState<Json | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | false>(false);
   // open_index already carries the whole app; any other result loads it, opened on its place.
   const whole = result && 'open' in result ? result : null;
   const resultKey = JSON.stringify(result ?? null);
@@ -82,13 +88,30 @@ function Root() {
       : target.opportunityId ? { opportunityId: target.opportunityId }
       : target.intentId ? { intentId: target.intentId }
       : target.page === 'home' ? {} : { page: target.page })
-      .then(setApp).catch(() => setFailed(true));
+      .then(setApp).catch((error: Error) => setFailed(error.message));
   }, [resultKey]);
-  // The app belongs beside the chat: ask for the panel if the host started it inline.
-  useEffect(() => { if (displayMode === 'inline' && canDisplay('fullscreen')) void requestMode('fullscreen'); }, [displayMode]);
+  // A host that sends no tool result (or one we can't read) still gets Index: open home.
+  const latest = useRef(result);
+  latest.current = result;
+  useEffect(() => {
+    if (!connected) return;
+    const timer = window.setTimeout(() => {
+      if (latest.current) return;
+      void callTool('open_index', {}).then(setApp).catch((error: Error) => setFailed(error.message));
+    }, NO_RESULT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  // In ChatGPT the app belongs in the right panel: ask once if it started inline.
+  // Other hosts (Grok, Claude) keep it inline where they put it.
+  useEffect(() => {
+    if (!inChatGpt || askedFullscreen || displayMode !== 'inline' || !canDisplay('fullscreen')) return;
+    askedFullscreen = true;
+    void requestMode('fullscreen');
+  }, [displayMode]);
   const base = whole ?? app;
   const { data, tick } = useLive(base, resultKey);
-  if (failed) return <div class="ix-empty">couldn't open index. try again in a moment.</div>;
+  if (!connected) return <div class="ix-empty">couldn't connect to the chat app. reopen it to try again.</div>;
+  if (failed) return <div class="ix-empty" title={`${failed} · tool result: ${resultShape}`}>couldn't open index. try again in a moment. <span class="ix-dim">({failed} · result: {resultShape})</span></div>;
   if (!data) return <div class="ix-empty">loading index…</div>;
   return <HomeView data={data} tick={tick} />;
 }

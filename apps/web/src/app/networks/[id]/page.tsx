@@ -72,9 +72,11 @@ const tabLabel = (tab: TabValue) => TAB_LABEL[tab] ?? tab;
 export interface NetworkDetailProps {
   networkIdOverride?: string;
   basePath?: string;
+  /** Its owners share the stats publicly, so every member sees the tab too. */
+  publicDashboard?: boolean;
 }
 
-export default function NetworkDetailPage({ networkIdOverride, basePath }: NetworkDetailProps = {}) {
+export default function NetworkDetailPage({ networkIdOverride, basePath, publicDashboard = false }: NetworkDetailProps = {}) {
   const params = useParams();
   const navigate = useNavigate();
   const compact = useCompact();
@@ -197,10 +199,10 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
   useEffect(() => {
     if (!tabParam || loading) return;
     const invalidSlug = !URL_TO_TAB[tabParam];
-    if (invalidSlug || (!isOwner && (activeTab === 'settings' || activeTab === 'access' || activeTab === 'steward')) || (activeTab === 'steward' && !hasSteward)) {
+    if (invalidSlug || (!isOwner && (activeTab === 'settings' || activeTab === 'access' || activeTab === 'steward' || (activeTab === 'dashboard' && !publicDashboard))) || (activeTab === 'steward' && !hasSteward)) {
       navigate(resolvedBasePath, { replace: true });
     }
-  }, [tabParam, loading, isOwner, hasSteward, activeTab, resolvedBasePath, navigate]);
+  }, [tabParam, loading, isOwner, hasSteward, publicDashboard, activeTab, resolvedBasePath, navigate]);
 
   const handleDeleted = () => navigate('/networks');
   const [leaving, setLeaving] = useState(false);
@@ -227,7 +229,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
 
   if (plain) {
     const ready = !loading && !notFound && !loadFailed && network;
-    const tabs: TabValue[] = isOwner ? ['home', 'overview', 'dashboard', 'access', ...(hasSteward ? ['steward' as const] : []), 'settings'] : ['home', 'overview', 'dashboard'];
+    const tabs: TabValue[] = isOwner ? ['home', 'overview', 'dashboard', 'access', ...(hasSteward ? ['steward' as const] : []), 'settings'] : ['home', 'overview', ...(publicDashboard ? ['dashboard' as const] : [])];
     return <>
       {leaveDialog}
       <Tabs.Root value={activeTab} onValueChange={handleTabChange} style={{ height: '100%' }}>
@@ -300,7 +302,7 @@ export default function NetworkDetailPage({ networkIdOverride, basePath }: Netwo
               )}
             </div>
               <Tabs.List style={{ display: "flex", gap: 2 }}>
-                {(isOwner ? ['home', 'overview', 'dashboard', 'access', ...(hasSteward ? ['steward'] : []), 'settings'] as TabValue[] : ['home', 'overview', 'dashboard'] as TabValue[]).map((tab) => (
+                {(isOwner ? ['home', 'overview', 'dashboard', 'access', ...(hasSteward ? ['steward'] : []), 'settings'] as TabValue[] : ['home', 'overview', ...(publicDashboard ? ['dashboard'] : [])] as TabValue[]).map((tab) => (
                   <Tabs.Trigger key={tab} value={tab} style={{ padding: "8px 14px", border: "none", borderBottom: activeTab === tab ? "1px solid var(--ink)" : "1px solid transparent", marginBottom: -1, background: "transparent", fontSize: 13, fontWeight: activeTab === tab ? 500 : 400, color: activeTab === tab ? "var(--ink)" : "var(--ink-2)", textTransform: "capitalize", cursor: "pointer" }}>{tabLabel(tab)}</Tabs.Trigger>
                 ))}
               </Tabs.List>

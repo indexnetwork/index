@@ -448,7 +448,7 @@ export function PersonPane({ o, d, onClose }: { o: Opportunity; d: Decisions; on
   const closed = !accepted && (decided === 'rejected' || o.status === 'rejected' || o.status === 'expired');
   const waiting = awaiting(o) && !decided;
   const hasChat = !!o.peerChat || decided === 'accepted' || !!person?.opportunities.some((item) => item.peerChat);
-  const chatOff = accepted && !notOnIndex && peerId ? undefined
+  const chatOff = (accepted || hasChat) && !notOnIndex && peerId ? undefined
     : waiting ? `accept and your chat with ${first} starts right here.`
     : notOnIndex || !peerId ? `${first} isn't on index yet. the chat opens here once they join.`
     : closed ? 'this one is closed.'

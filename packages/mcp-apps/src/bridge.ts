@@ -46,7 +46,14 @@ export function payloadOf(value: ToolResult | null | undefined): Json | null {
 
 app.onhostcontextchanged = (next) => applyContext(next);
 app.ontoolinput = (params) => { input = (params.arguments ?? null) as Json | null; emit(); };
-app.ontoolresult = (params) => { result = payloadOf(params as ToolResult); emit(); };
+/** What a host handed back, for the failure line: which parts came and how long the text was. */
+export function shapeOf(value: ToolResult | null | undefined): string {
+  if (!value) return 'nothing';
+  const text = value.content?.find((item) => item.type === 'text')?.text ?? '';
+  return `structured ${value.structuredContent ? 'yes' : 'no'}, text ${text.length}${value.isError ? ', error' : ''}`;
+}
+export let resultShape = 'none yet';
+app.ontoolresult = (params) => { resultShape = shapeOf(params as ToolResult); result = payloadOf(params as ToolResult); emit(); };
 app.onteardown = async () => ({});
 
 /*
@@ -66,9 +73,23 @@ window.addEventListener('message', (event) => {
   if (message && LINK_NOTIFICATIONS.has(message.method ?? '') && typeof message.params?.url === 'string') follow(message.params.url);
 });
 
-export const ready = app.connect().then(() => {
+/** ChatGPT injects window.openai; only there does the app belong fullscreen in the right panel. */
+export const inChatGpt = typeof window !== 'undefined' && 'openai' in window;
+
+/** Whether ui/initialize went through. A host that never answers counts as failed after CONNECT_MS. */
+export let connected = false;
+const CONNECT_MS = 10_000;
+export const ready = withTimeout(app.connect(), CONNECT_MS).then(() => {
+  connected = true;
   applyContext(app.getHostContext() ?? {});
 });
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('timed out')), ms);
+    promise.then((value) => { window.clearTimeout(timer); resolve(value); }, (error) => { window.clearTimeout(timer); reject(error); });
+  });
+}
 
 /** Re-render on host context, tool input, or tool result. */
 export function useHost() {
@@ -91,12 +112,15 @@ export function useHost() {
   };
 }
 
+const CALL_MS = 20_000;
+
 /** Call an Index tool from the widget. Accept/pass go through the host's own approval. */
 export async function callTool(name: string, args: Json = {}): Promise<Json> {
-  const response = await app.callServerTool({ name, arguments: args }) as ToolResult;
+  // A host that never relays the call would leave the app loading forever.
+  const response = await withTimeout(app.callServerTool({ name, arguments: args }), CALL_MS) as ToolResult;
   const payload = payloadOf(response);
   if (response.isError || !payload || payload.success === false) {
-    throw new Error(typeof payload?.error === 'string' ? payload.error : 'That did not go through.');
+    throw new Error(typeof payload?.error === 'string' ? payload.error : `That did not go through (${shapeOf(response)}).`);
   }
   return payload;
 }

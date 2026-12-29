@@ -11,7 +11,6 @@ import PeopleYouCanHelp from "@/components/intents-home/PeopleYouCanHelp";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useAuthenticatedAPI } from "@/lib/api";
 import { createIntroducerService, type HelpRow } from "@/services/introducer";
-import { useConversation } from "@/contexts/ConversationContext";
 import { OPPORTUNITY_PAGE } from "@/lib/features";
 import { CLOSED_STATUSES, LIVE_STATUSES, PAIR_STATUSES, statusOf } from "@/components/intents-home/opportunityStatus";
 import { networkPath } from "@/lib/network-path";
@@ -228,7 +227,6 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
   const profile = useProfile(userId);
   const networksApi = useNetworks();
   const opportunitiesApi = useOpportunities();
-  const { conversations } = useConversation();
   const [nets, setNets] = useState<{ id: string; list: Array<{ id: string; title: string; key?: string | null; _count: { members: number } }> } | null>(null);
   const [opps, setOpps] = useState<{ id: string; list: RadarCardItem[] } | null>(null);
   /** The row clicked open, if any. */
@@ -271,17 +269,16 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
   const shared = nets && nets.id === profileId ? nets.list : null;
   const list = opps && opps.id === userId ? opps.list : null;
   const socials = resolveSocials(profile?.socials ?? []);
-  const hasChat = !!userId && conversations.some((conv) => (conv.participants ?? []).some((p) => p.participantType === "user" && p.participantId === userId));
   // Live rows first; missed and not-a-fit ones fold under one line, unless the
   // one this pane is for is among them. Sorting is stable, so each group keeps
   // the server's most-recently-changed-first order.
-  const rows = (list ?? []).map((item) => ({ item, status: statusOf(item, hasChat) }))
+  const rows = (list ?? []).map((item) => ({ item, status: statusOf(item) }))
     .sort((a, b) => STATUS_RANK[a.status.cls] - STATUS_RANK[b.status.cls]);
   // The page around this pane puts accept and pass under the ones waiting on you.
   useEffect(() => {
     if (!list || !userId || !onAwaiting) return;
-    onAwaiting(list.filter((item) => statusOf(item, hasChat).cls === "waiting"), userId);
-  }, [list, userId, hasChat, onAwaiting]);
+    onAwaiting(list.filter((item) => statusOf(item).cls === "waiting"), userId);
+  }, [list, userId, onAwaiting]);
   const live = rows.filter((row) => row.status.cls !== "paused");
   const closed = rows.filter((row) => row.status.cls === "paused");
   const showClosed = fold && fold.id === userId ? fold.open : closed.some((row) => row.item.opportunityId === focusId);
