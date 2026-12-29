@@ -156,7 +156,8 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
   const waitingIntents = intents.filter((i) => i.status === 'active' && !i.archived).length;
   return (
     <div class={`ix-app${displayMode === 'inline' ? ' ix-inline' : ''}`}>
-      <header class="ix-topnav">
+      {/* One intent is a page of its own: no nav, "◂ intents" leads back. */}
+      {page.name !== 'intent' && <header class="ix-topnav">
         <nav class="ix-topnav-tabs">
           {tab('home', 'home', needsYou > 0 && <span class="ix-badge">{needsYou}</span>)}
           {tab('intents', 'intents', waitingIntents > 0 && <span class="ix-badge soft">{waitingIntents}</span>)}
@@ -165,7 +166,7 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
           {profile?.name ? firstName(profile.name).toLowerCase() : 'profile'}
           {missing.length > 0 && <span class="ix-dot" aria-label="profile has gaps" />}
         </button>
-      </header>
+      </header>}
       <Workspace main={main} pane={person && <PersonPane o={person} d={d} onClose={() => setPerson(null)} />} />
     </div>
   );
