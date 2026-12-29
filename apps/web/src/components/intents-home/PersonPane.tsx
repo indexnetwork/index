@@ -102,7 +102,7 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
   // header's action area when nothing is waiting on you there (accept and pass come first).
   const talk = useOpenTalk(person.userId, useOptionalConversation()?.negotiations);
   const [talkMode, setTalkMode] = useState<TheirAgentMode | null>(null);
-  const headActions = actions ?? (talk ? <TheirAgentActions negotiation={talk} mode={talkMode} onMode={(mode) => { setTalkMode(mode); if (mode) onTab("summary"); }} /> : undefined);
+  const headActions = actions ?? (talk ? <TheirAgentActions mode={talkMode} onMode={(mode) => { setTalkMode(mode); if (mode) onTab("summary"); }} /> : undefined);
 
   return (
     <div className="sv-person" aria-label={`you and ${first}`}>

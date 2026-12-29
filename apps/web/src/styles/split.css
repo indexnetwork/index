@@ -879,11 +879,10 @@ span.sv-hp-who { flex: none; display: inline-flex; }
 .sv .sv-hp-c > .sv-hp-chev, .sv .sv-hp-c:not(.on) .sv-hp-chev { position: absolute; right: 20px; top: 50%; margin-top: -7px; }
 .sv .sv-hp-skipc { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); }
 
-/* person pane: the header's add context / offer / not me, but… open their form at the top of the summary */
+/* person pane: the header's add context / offer open their form at the top of the summary */
 .sv-ta { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--sv-line); cursor: default; }
 .sv-ta .sv-h4 { margin-top: 0; }
 .sv .sv-pact .sv-btn[aria-pressed="true"] { background: var(--sv-ink); color: var(--sv-paper); }
 .sv-ta .sv-hp-write textarea { margin-top: 0; }
 .sv-ta-offers { margin-bottom: 8px; }
 .sv-ta-done { margin-top: 8px; font-size: 12px; }
-.sv-ta .sv-hp-add { margin-top: 8px; }

@@ -1,14 +1,10 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
 
-import SuggestContact from "@/components/intents-home/SuggestContact";
 import { useConversations } from "@/contexts/APIContext";
 import { AGENT_DM_ID } from "@/services/conversation";
 import type { NegotiationSummary } from "@/services/negotiations";
-import { createIntroducerService } from "@/services/introducer";
-import { useAuthenticatedAPI } from "@/lib/api";
 
-export type TheirAgentMode = "context" | "offer" | "suggest";
+export type TheirAgentMode = "context" | "offer";
 type Mode = TheirAgentMode;
 
 /** What you can put on the table, in the words the message to your agent uses. */
@@ -22,10 +18,9 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
  * At the top of a person's pane, the ways to reach the other person's agent: hand it
- * new context, make it an offer, or point it to someone else. Context and
- * offers go to your own agent for this pair, which carries them into the talk
- * and reopens it when they change things; their agent still decides what
- * reaches its owner. "Not me, but…" pairs one of your people with their intent.
+ * new context or make it an offer. Both go to your own agent for this pair, which
+ * carries them into the talk and reopens it when they change things; their agent
+ * still decides what reaches its owner.
  */
 export default function TheirAgent({ negotiation, name, mode, onMode }: {
   negotiation: NegotiationSummary;
@@ -36,18 +31,14 @@ export default function TheirAgent({ negotiation, name, mode, onMode }: {
   onMode: (mode: Mode | null) => void;
 }) {
   const conversations = useConversations();
-  const api = useAuthenticatedAPI();
-  const introducer = useMemo(() => createIntroducerService(api), [api]);
   const [text, setText] = useState("");
   const [offer, setOffer] = useState<(typeof OFFERS)[number] | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [added, setAdded] = useState(false);
   const them = first(name);
   // Your agent's conversation for this pair: the intent's, or the pair's own when no intent of yours is in it.
   const scope = negotiation.intentId ?? `opportunity:${negotiation.opportunityId}`;
-  const theirIntentId = negotiation.counterparty.intentId;
 
   // A new way in starts from an empty form.
   const [shown, setShown] = useState(mode);
@@ -56,7 +47,7 @@ export default function TheirAgent({ negotiation, name, mode, onMode }: {
     setText("");
     setOffer(null);
     setError(null);
-    if (mode) { setDone(null); setAdded(false); }
+    if (mode) setDone(null);
   }
   const setMode = onMode;
 
@@ -83,11 +74,11 @@ export default function TheirAgent({ negotiation, name, mode, onMode }: {
   };
 
   const ready = mode === "offer" ? !!offer : !!text.trim();
-  if (!mode && !done && !added && !error) return null;
+  if (!mode && !done && !error) return null;
 
   return (
     <div className="sv-ta">
-      {mode && <h4 className="sv-h4">{mode === "context" ? "add context" : mode === "offer" ? "make an offer" : "not me, but…"} · to {them}&apos;s agent</h4>}
+      {mode && <h4 className="sv-h4">{mode === "context" ? "add context" : "make an offer"} · to {them}&apos;s agent</h4>}
 
       {(mode === "context" || mode === "offer") && (
         <form className="sv-hp-write" onSubmit={(event) => { event.preventDefault(); if (ready && !sending) void send(); }}>
@@ -123,24 +114,6 @@ export default function TheirAgent({ negotiation, name, mode, onMode }: {
         </form>
       )}
 
-      {mode === "suggest" && theirIntentId && (
-        <SuggestContact
-          forName={them}
-          search={(q) => introducer.helpContacts(q, theirIntentId)}
-          onPick={async (contact) => {
-            await introducer.suggest(theirIntentId, contact.id);
-            setAdded(true);
-          }}
-          onIntroduce={async (member, context) => {
-            const sent = await introducer.introduceMember(theirIntentId, member.id, context);
-            return sent.dryRun ? "test" as const : sent.outcome;
-          }}
-        />
-      )}
-
-      {added && (
-        <div className="sv-via sv-ta-done">added to <Link to="/introduce">introduce ›</Link>, with an intro to write there.</div>
-      )}
       {done && !mode && <div className="sv-via sv-ta-done">{done}</div>}
       {error && <div className="sv-hp-err">{error}</div>}
     </div>
@@ -152,8 +125,7 @@ export default function TheirAgent({ negotiation, name, mode, onMode }: {
  * and pass sit when it's waiting on you: each opens its form at the top of
  * the summary; pressed again, it closes.
  */
-export function TheirAgentActions({ negotiation, mode, onMode }: {
-  negotiation: NegotiationSummary;
+export function TheirAgentActions({ mode, onMode }: {
   mode: Mode | null;
   onMode: (mode: Mode | null) => void;
 }) {
@@ -164,7 +136,6 @@ export function TheirAgentActions({ negotiation, mode, onMode }: {
     <>
       {button("context", "add context")}
       {button("offer", "offer")}
-      {negotiation.counterparty.intentId && button("suggest", "not me, but…")}
     </>
   );
 }
