@@ -1311,7 +1311,16 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal, cha
       (args) => runTool('open_index', principal, async () => {
         // A desktop index.network link arrives whole: read the place from its path.
         const linked = /^\/(o|i|u|intents|profile)(?:\/([^/?#]+))?/.exec(args.url ? new URL(args.url).pathname : '');
+        // A person link opens your match with them (the open one first), which may sit past the first page.
+        const linkStatuses = ['pending', 'negotiating', 'accepted', 'rejected', 'expired'] as const;
+        const personLink = linked?.[1] === 'u' && linked[2] ? await opportunityService.presentOpportunitiesForViewer(principal.userId, {
+          peerUserId: linked[2], statuses: [...linkStatuses], presentation: 'skeleton',
+        }) : null;
+        const personOpportunityId = personLink && !('error' in personLink)
+          ? [...personLink.opportunities].sort((a, b) => linkStatuses.indexOf(a.status as typeof linkStatuses[number]) - linkStatuses.indexOf(b.status as typeof linkStatuses[number]))[0]?.opportunityId
+          : undefined;
         const input = {
+          ...(personOpportunityId && { opportunityId: personOpportunityId }),
           ...args,
           ...(linked?.[1] === 'o' && linked[2] && { opportunityId: linked[2] }),
           ...(linked?.[1] === 'i' && linked[2] && { intentId: linked[2] }),
@@ -1346,11 +1355,8 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal, cha
         // Where the app opens: one match's person pane, one intent's page, or a page.
         let open: { page: string; opportunityId?: string; intentId?: string } = { page: input.page ?? 'home' };
         let focus: Record<string, unknown> | null = null;
-        // A person link (/u/<id>, what chat names point at) opens their match.
-        const personMatch = linked?.[1] === 'u' && linked[2] ? opportunities.find((o) => o.peer.userId === linked[2]) : undefined;
-        if (personMatch) {
-          open = { page: 'home', opportunityId: personMatch.id };
-        } else if (input.opportunityId) {
+        // A person link (/u/<id>, what chat names point at) opens their match (input.opportunityId, above).
+        if (input.opportunityId) {
           const resolved = await resolveOpportunity(input.opportunityId, principal);
           if ('error' in resolved) return resolved.error;
           open = { page: 'home', opportunityId: resolved.id };
