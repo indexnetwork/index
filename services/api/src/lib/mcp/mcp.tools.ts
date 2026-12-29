@@ -437,7 +437,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
   server.registerTool(
     'create_intent',
     {
-      description: 'Creates an intent for the authenticated owner: a short statement, in their words, of who they want to meet, find, hire, fund, collaborate with, or be introduced to, or of a goal another person could help with (a company, a hard problem, a research direction, a trip, a career move). Index shares it only with eligible networks and starts looking for matches.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
+      description: 'Saves an intent: a short statement of who the person wants to meet, find, hire, fund, collaborate with, or be introduced to, or of a goal another person could help with (a company, a hard problem, a research direction, a trip, a career move). The intent is visible in the networks it belongs to, and Index looks for matches there.' + SOURCE_FIELDS_HINT + LINK_HINT + DISCOVERY_RESULT_HINT,
       inputSchema: z.object({
         description: z.string().max(65_536).refine((value) => value.trim().length > 0, 'description is required'),
         networkIds: z.array(z.string().uuid()).optional(),
