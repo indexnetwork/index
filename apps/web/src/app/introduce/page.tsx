@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { Ghost } from "lucide-react";
@@ -13,6 +13,7 @@ import ChatView from "@/components/chat/ChatView";
 import { Stage, Window } from "@/components/workbench/Workbench";
 import UserAvatar from "@/components/UserAvatar";
 import IntroducePersonPicker from "@/components/IntroducePersonPicker";
+import { contactKey, markSeen, memberKey, readSeen, steppedBack } from "@/lib/introduce-rotation";
 import SharedNeverMenu from "@/components/intents-home/NeverMenu";
 import SuggestContact from "@/components/intents-home/SuggestContact";
 import WantedContacts from "@/components/intents-home/WantedContacts";
@@ -25,13 +26,15 @@ import { calendarClosenessOn } from "@/services/introducer";
 import { useAuthenticatedAPI } from "@/lib/api";
 import { log } from "@/lib/logger";
 import { since } from "@/lib/since";
-import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type InviteWords, type MemberIntroOutcome, type OpportunityProposal, type PickablePerson, type WantedContact } from "@/services/introducer";
+import { createIntroducerService, type IntroducerStatus, type IntroductionPhase, type IntroductionProgress, type InviteWords, type MemberIntroOutcome, type LookRow, type OpportunityProposal, type PickablePerson, type WantedContact } from "@/services/introducer";
 import "@/styles/plain.css";
 import "@/styles/introduce.css";
 
 const logger = log.page.from("introduce");
 
 const POLL_MS = 5000;
+/** Where this browser keeps the people you added on Introduce. */
+const ADDED_KEY = "index.introduce.added";
 const MAX_CONTEXT = 2000;
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -254,7 +257,23 @@ const lc = (text: string) => {
 };
 
 /** One contact inside an opened person: who they are, then "introduce" (which opens the intro to edit and send) or "skip". */
-function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
+/** "· skip" beside a name on an open line. The line is itself a button, so this is a span that acts as one. */
+function BesideName({ label, title, onAct, children }: { label: string; title?: string; onAct: () => void; children: ReactNode }) {
+  return (
+    <span className="sv-hp-ps"> · <span
+      role="button" tabIndex={0} className="sv-link" aria-label={label} title={title}
+      onClick={(event) => { event.stopPropagation(); onAct(); }}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); event.preventDefault(); onAct(); } }}
+    >{children}</span></span>
+  );
+}
+
+/** Asks your agent to write the intro for a pair; the page provides it, a pair's row uses it when its intro is empty. */
+const DraftIntro = createContext<((id: string) => Promise<string | null>) | null>(null);
+
+function PairRow({ proposal, onOpen, onSkip, onNever, onPerson, show = "contact" }: {
+  /** Which of the two the row is about: your contact, or (for a contact you added) the person they could help. */
+  show?: "contact" | "member";
   proposal: OpportunityProposal;
   onPerson: (who: SidePerson) => void;
   onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
@@ -267,7 +286,21 @@ function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const opening = proposal.status === "opening";
-  const who = contactSide(proposal);
+  // "Introduce" on a pair with no intro yet: your agent writes one, unless you start typing first.
+  const draftIntro = useContext(DraftIntro);
+  const [drafting, setDrafting] = useState(false);
+  const typed = useRef(false);
+  const introduce = () => {
+    setWriting(true);
+    if (text.trim() || !draftIntro || drafting) return;
+    typed.current = false;
+    setDrafting(true);
+    draftIntro(proposal.id)
+      .then((draft) => { if (draft && !typed.current) setText(draft); })
+      .catch(() => { /* an empty box is fine: you write it */ })
+      .finally(() => setDrafting(false));
+  };
+  const who = show === "member" ? memberSide(proposal) : contactSide(proposal);
   return (
     <div className="sv-hp-cand" data-sv-item={proposal.id}>
       <Opens who={who} onPerson={onPerson} className="sv-whobtn idk-face">
@@ -276,9 +309,11 @@ function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
       <div className="sv-hp-cb">
         <div className="sv-hp-cn">
           <Opens who={who} onPerson={onPerson}>{who.name}</Opens>
-          <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"> <Ghost size={12} strokeWidth={2} aria-hidden /></span>
+          {show === "contact" && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"> <Ghost size={12} strokeWidth={2} aria-hidden /></span>}
         </div>
-        <div className="sv-hp-cl" title={proposal.contact.detail ?? undefined}>{proposal.contact.line}</div>
+        {show === "member"
+          ? <div className="sv-hp-cl">{proposal.member.intentText || proposal.member.line}</div>
+          : <div className="sv-hp-cl" title={proposal.contact.detail ?? undefined}>{proposal.contact.line}</div>}
         {writing && !opening && (
           <div className="sv-hp-write">
             <textarea
@@ -286,9 +321,10 @@ function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
               maxLength={MAX_CONTEXT}
               rows={3}
               autoFocus={proposal.status !== "failed"}
-              placeholder={`why ${first(proposal.member.name)} and ${first(who.name)} should talk`}
-              aria-label={`your intro for ${first(proposal.member.name)} and ${first(who.name)}`}
-              onChange={(e) => setText(e.target.value)}
+              placeholder={drafting ? "your agent is writing the intro…" : `why ${first(proposal.member.name)} and ${first(proposal.contact.name)} should talk`}
+              aria-label={`your intro for ${first(proposal.member.name)} and ${first(proposal.contact.name)}`}
+              aria-busy={drafting}
+              onChange={(e) => { typed.current = true; setText(e.target.value); }}
             />
             <div className="sv-actions">
               <button
@@ -313,7 +349,7 @@ function PairRow({ proposal, onOpen, onSkip, onNever, onPerson }: {
         <span className="sv-via" role="status">introduced. both agents are talking it over.</span>
       ) : !writing && (
         <span className="sv-actions sv-hp-act">
-          <button type="button" className="sv-btn sm" onClick={() => setWriting(true)}>introduce</button>
+          <button type="button" className="sv-btn sm" onClick={introduce}>introduce</button>
           <button type="button" className="sv-link sv-hp-skip" onClick={() => onSkip(proposal)}>skip</button>
           <SharedNeverMenu memberName={proposal.member.name} contactName={proposal.contact.name} disabled={busy} onNever={(side) => onNever(proposal, side)} />
         </span>
@@ -336,11 +372,165 @@ const samePerson = (a: PickablePerson, b: PickablePerson) => a.kind === b.kind &
 const pairsOf = (who: PickablePerson, pairs: OpportunityProposal[]) =>
   who.kind === "member" ? pairs[0].member.userId === who.id : pairs.some((p) => p.contact.id === who.id);
 
-function PairGroups({ proposals, onOpen, onSkip, onNever, onSkipPerson, onPerson, searchContacts, onSuggest, onIntroduceMember, added, addedState, onLook, onRemove }: {
+/** How much each further person looking for a contact adds to that contact's place in the list. Kept weak: introductions lead, invites follow. */
+const MORE_LOOKING = 0.15;
+
+/** One line of "you can help": a person on Index with your contacts who fit, or a contact of yours several people are looking for. */
+type Line =
+  | { kind: "member"; key: string; pairs: OpportunityProposal[]; lead: string; score: number; seenKey: string }
+  | { kind: "contact"; key: string; wanted: WantedContact; lead: string; score: number; seenKey: string };
+
+/** How many lines at the top count as shown to you on a day. */
+const LEADING = 5;
+
+/** A contact can always be looked for; a member only when they share an ask you can see. */
+const canLook = (who: PickablePerson) => who.kind === "contact" || !!who.intentId;
+
+/**
+ * A person you added by name, as one card that stays put: what they want,
+ * then everyone Index is checking for them, each on a line of its own that
+ * turns into "introduce" when it fits or "no fit" when it doesn't. Under
+ * them, a box to name someone yourself. It reads the checks itself, every
+ * few seconds while any is still going.
+ */
+function AddedCard({ who, state, startOpen, pairs, loadLooks, onRefresh, onRemove, onOpen, onSkip, onNever, onPerson, searchContacts, searchPeople, onSuggest, onIntroduceMember }: {
+  /** Everyone you can pick, by name: for naming who a contact you added could help. */
+  searchPeople: (q: string) => Promise<PickablePerson[]>;
+  who: PickablePerson;
+  state: AddedState;
+  /** You added them just now, so their line starts open; one from an earlier visit starts folded. */
+  startOpen: boolean;
+  /** Their pairs that passed the check: ready to introduce. */
+  pairs: OpportunityProposal[];
+  loadLooks: (who: Pick<PickablePerson, "kind" | "id">) => Promise<LookRow[]>;
+  /** A check just settled: read the pairs again. */
+  onRefresh: () => void;
+  onRemove: (who: PickablePerson) => void;
+  onOpen: (p: OpportunityProposal, context: string) => Promise<void>;
+  onSkip: (p: OpportunityProposal) => void;
+  onNever: (p: OpportunityProposal, who: NeverWho) => void;
+  onPerson: (who: SidePerson) => void;
+  searchContacts: (q: string, intentId?: string) => Promise<PickablePerson[]>;
+  onSuggest: (intentId: string, contact: PickablePerson) => Promise<void>;
+  onIntroduceMember: (intentId: string, member: PickablePerson, context: string) => Promise<MemberIntroOutcome | "test">;
+}) {
+  const name = first(who.name);
+  const member = who.kind === "member";
+  const [rows, setRows] = useState<LookRow[] | null>(null);
+  // Folded like every other line, except the one you added a moment ago.
+  const [open, setOpen] = useState(startOpen);
+  const checking = (rows ?? []).filter((r) => r.status === "checking").length;
+  const starting = state === "looking" || state === "queued";
+  const busy = starting || checking > 0;
+  const before = useRef(0);
+  // The page hands these in fresh on every render; reading through refs keeps the timer below steady.
+  const io = useRef({ loadLooks, onRefresh });
+  useEffect(() => { io.current = { loadLooks, onRefresh }; });
+  const { kind, id } = who;
+  const read = useCallback(async () => {
+    const next = await io.current.loadLooks({ kind, id }).catch(() => null);
+    if (!next) return;
+    const left = next.filter((r) => r.status === "checking").length;
+    // One fewer being checked: it may have become a pair.
+    if (left < before.current) io.current.onRefresh();
+    before.current = left;
+    setRows(next);
+  }, [kind, id]);
+  useEffect(() => { void read(); }, [read, state]);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => void read(), 4000);
+    return () => clearInterval(t);
+  }, [busy, read]);
+
+  const total = pairs.length + (rows?.length ?? 0);
+  const done = total - checking;
+  const them = member ? "your contacts" : "people in your networks";
+  // One sentence, only while there is something to say: work going on, or nothing found.
+  const status = !canLook(who)
+    ? `${name} hasn't shared what they're looking for in a network you're both in, so there is nobody to introduce them to yet.`
+    : state === "queued"
+    ? `waiting for another check to finish. ${name} is next.`
+    : busy && total === 0
+    ? `your agent is picking the ${them} closest to ${member ? `what ${name} wants` : name}…`
+    : busy
+    ? `your agent is checking ${total} of ${them}. ${done} done, ${checking} to go.`
+    : pairs.length === 0
+    ? `nobody worth introducing to ${name} right now. you can name someone yourself below.`
+    : null;
+  const canAdd = member && !!who.intentId;
+
+  return (
+    <div className={`sv-hp roomy${open ? " on" : ""}`}>
+      <button type="button" className="sv-hp-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <UserAvatar id={who.id} name={who.name} avatar={who.avatar} size={26} />
+        <span className="sv-hp-t">
+          <span className="sv-hp-nm">
+            <b>{who.name}{!member && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"> <Ghost size={12} strokeWidth={2} aria-hidden /></span>}</b>
+            {open && <BesideName label={`remove ${who.name}`} title={`take ${name} off this list. you can add them again.`} onAct={() => onRemove(who)}>remove</BesideName>}
+          </span>
+          {who.line ?? (member ? "" : "your contact")}
+        </span>
+        <span className="sv-hp-chev" aria-hidden="true">›</span>
+      </button>
+      {open && <div className="sv-hp-open">
+        {status && (
+          <div className={`sv-look-status${busy ? " busy" : ""}`} role="status">
+            {busy && <span className="sv-look-dot" aria-hidden="true" />}
+            <span>{status}</span>
+          </div>
+        )}
+        {pairs.map((p) => <PairRow key={p.id} proposal={p} show={member ? "contact" : "member"} onOpen={onOpen} onSkip={onSkip} onNever={onNever} onPerson={onPerson} />)}
+        {(rows ?? []).filter((r) => r.status === "checking").map((r) => (
+          <div key={r.id} className="sv-hp-cand sv-look-row">
+            <span className="sv-hp-face"><UserAvatar id={r.id} name={r.name} avatar={r.avatar} size={26} /></span>
+            <div className="sv-hp-cb">
+              <div className="sv-hp-cn">{r.name}{member && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"> <Ghost size={12} strokeWidth={2} aria-hidden /></span>}</div>
+              {r.line && <div className="sv-hp-cl">{r.line}</div>}
+            </div>
+            <span className="pl-status talks">checking</span>
+          </div>
+        ))}
+        {/* "Someone else": the same type-in chip the rest of Introduce uses. */}
+        {!member && (
+          <SuggestContact
+            results="list"
+            forName={name}
+            // Only people with an ask you can see: the introduction is to that ask.
+            search={(q) => searchPeople(q).then((people) => people.filter((p) => p.kind === "member" && !!p.intentId))}
+            onPick={() => Promise.resolve()}
+            onPickMember={(person) => onSuggest(person.intentId!, who)}
+          />
+        )}
+        {canAdd && (
+          <SuggestContact
+            results="list"
+            forName={name}
+            search={(q) => searchContacts(q, who.intentId!)}
+            onPick={(contact) => onSuggest(who.intentId!, contact)}
+            onIntroduce={(person, context) => onIntroduceMember(who.intentId!, person, context)}
+          />
+        )}
+      </div>}
+    </div>
+  );
+}
+
+function PairGroups({ proposals: every, wanted, senderName, onInvited, onSkipContact, onOpen, onSkip, onNever, onSkipPerson, onPerson, searchContacts, searchPeople, onSuggest, onIntroduceMember, added, justAdded, addedState, loadLooks, onRefresh, onRemove }: {
   /** People you added by name, newest first: they head the list, with a line of their own until pairs for them arrive. */
   added: PickablePerson[];
+  /** The person added in this visit, as `kind:id`: their line starts open. */
+  justAdded: string | null;
   addedState: (who: PickablePerson) => AddedState;
-  onLook: (who: PickablePerson) => void;
+  searchPeople: (q: string) => Promise<PickablePerson[]>;
+  /** Your contacts several people are looking for: each is a line of its own in the same list, with the invite inside. */
+  wanted: WantedContact[];
+  senderName?: string | null;
+  onInvited: (wanted: WantedContact, named: OpportunityProposal[], words: InviteWords) => void;
+  onSkipContact: (wanted: WantedContact) => void;
+  /** Where the check for a person you added stands, and reading the pairs again when one settles. */
+  loadLooks: (who: Pick<PickablePerson, "kind" | "id">) => Promise<LookRow[]>;
+  onRefresh: () => void;
   onRemove: (who: PickablePerson) => void;
   proposals: OpportunityProposal[];
   /** "Someone else in mind": your contacts by name, and adding the one you pick to that person. */
@@ -355,6 +545,8 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onSkipPerson, onPerson
   /** "Skip" on the person a pair is for: every pair waiting for them leaves. */
   onSkipPerson: (p: OpportunityProposal) => void;
 }) {
+  // A person you added keeps every pair of theirs in their own card, so those leave the list below.
+  const proposals = useMemo(() => every.filter((p) => !added.some((who) => pairsOf(who, [p]))), [every, added]);
   const groups = useMemo(() => {
     const byKey = new Map<string, OpportunityProposal[]>();
     // Pairs arrive best first, so people and the contacts inside them stay in that order.
@@ -367,11 +559,37 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onSkipPerson, onPerson
     const all = [...byKey.entries()]
       .map(([key, pairs]) => ({ key, pairs }))
       .filter(({ pairs }) => !people.has(pairs[0].member.userId) && !!people.add(pairs[0].member.userId));
-    // People you added come first, in the order you added them.
-    const at = (pairs: OpportunityProposal[]) => { const i = added.findIndex((who) => pairsOf(who, pairs)); return i < 0 ? added.length : i; };
-    return all.map((group, i) => ({ group, i })).sort((a, b) => at(a.group.pairs) - at(b.group.pairs) || a.i - b.i).map(({ group }) => group);
-  }, [proposals, added]);
-  const waitingOn = added.filter((who) => !groups.some(({ pairs }) => pairsOf(who, pairs)));
+    return all;
+  }, [proposals]);
+  // What this browser showed at the top on earlier days, read once so the order holds still while you're here.
+  const [seen] = useState(readSeen);
+  // One list, best first: a person on Index by their best pair, a contact of yours by theirs plus a little for
+  // everyone else looking for them. Two lines that lead with the same pair never sit next to each other.
+  const lines = useMemo(() => {
+    const top = (pairs: OpportunityProposal[]) => pairs.reduce((best, p) => ((p.score ?? 0) > (best.score ?? 0) ? p : best), pairs[0]);
+    const all: Line[] = [
+      ...groups.map(({ key, pairs }): Line => ({ kind: "member", key, pairs, lead: top(pairs).id, score: top(pairs).score ?? 0, seenKey: memberKey(pairs[0].member.userId) })),
+      ...wanted
+        .filter((w) => !added.some((who) => who.kind === "contact" && who.id === w.contact.id))
+        .map((w): Line => {
+          const best = top(w.pairs);
+          const others = w.pairs.reduce((sum, p) => sum + (p.score ?? 0), 0) - (best.score ?? 0);
+          return { kind: "contact", key: `c:${w.contact.id}`, wanted: w, lead: best.id, score: (best.score ?? 0) + MORE_LOOKING * others, seenKey: contactKey(w.contact.id) };
+        }),
+    // Best pair first. A line that led on two earlier days with nothing done steps behind the rest.
+    ].sort((a, b) => Number(steppedBack(seen, a.seenKey)) - Number(steppedBack(seen, b.seenKey)) || b.score - a.score);
+    for (let i = 1; i < all.length - 1; i++) {
+      if (all[i].lead === all[i - 1].lead) [all[i], all[i + 1]] = [all[i + 1], all[i]];
+    }
+    return all;
+  }, [groups, wanted, added, seen]);
+  // The lines that led today are noted, once a day: two such days with nothing done and they step back.
+  const marked = useRef(false);
+  useEffect(() => {
+    if (marked.current || !lines.length) return;
+    marked.current = true;
+    markSeen(lines.slice(0, LEADING).map((line) => line.seenKey));
+  }, [lines]);
   // undefined: you haven't opened or closed anything yet.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   // A name or face inside a row's line opens that person on the right. The line is itself a button, so these are spans that act as links.
@@ -383,35 +601,35 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onSkipPerson, onPerson
     onClick: (event: React.MouseEvent) => { event.stopPropagation(); onPerson(memberSide(pair)); },
     onKeyDown: (event: React.KeyboardEvent) => { if (event.key === "Enter") { event.stopPropagation(); event.preventDefault(); onPerson(memberSide(pair)); } },
   });
-  // Until you open or close something: the person you just added, else a lone line.
-  const lead = added.length ? groups.find(({ pairs }) => pairsOf(added[0], pairs))?.key : undefined;
-  const openKey = picked === undefined ? (lead ?? (groups.length === 1 ? groups[0].key : null)) : picked;
+  // Until you open or close something: a lone line starts open, unless a person you added is already open above.
+  const openKey = picked === undefined ? (groups.length === 1 && !added.length ? groups[0].key : null) : picked;
   return (
     <>
-      {waitingOn.map((who) => {
-        const name = first(who.name);
-        const state = addedState(who);
-        return (
-          <div key={`${who.kind}:${who.id}`} className="sv-hp roomy sv-hp-added">
-            <div className="sv-hp-line">
-              <UserAvatar id={who.id} name={who.name} avatar={who.avatar} size={26} />
-              <span className="sv-hp-t">
-                <b>{who.name}</b>
-                {state === "queued"
-                  ? `next in line. looking for ${name} starts when the current search finishes.`
-                  : state === "looking"
-                  ? (who.kind === "member" ? `looking through your contacts for people ${name} should meet. each is checked first, so this takes a few minutes.` : `looking for people ${name} could help. each is checked first, so this takes a few minutes.`)
-                  : state === "none"
-                    ? `nobody worth introducing ${name} to right now.`
-                    : (who.line ?? `no introductions for ${name} yet.`)}
-              </span>
-              {state !== "looking" && state !== "queued" && <button type="button" className="sv-link" onClick={() => onLook(who)}>{state === "none" ? "look again" : "look"}</button>}
-              <button type="button" className="sv-link" aria-label={`remove ${who.name}`} onClick={() => onRemove(who)}>remove</button>
-            </div>
-          </div>
-        );
-      })}
-      {groups.map(({ key, pairs }) => {
+      {added.map((who) => (
+        <AddedCard
+          key={`${who.kind}:${who.id}`}
+          who={who}
+          state={addedState(who)}
+          startOpen={justAdded === `${who.kind}:${who.id}`}
+          pairs={every.filter((p) => pairsOf(who, [p]))}
+          loadLooks={loadLooks}
+          onRefresh={onRefresh}
+          onRemove={onRemove}
+          onOpen={onOpen}
+          onSkip={onSkip}
+          onNever={onNever}
+          onPerson={onPerson}
+          searchContacts={searchContacts}
+          searchPeople={searchPeople}
+          onSuggest={onSuggest}
+          onIntroduceMember={onIntroduceMember}
+        />
+      ))}
+      {lines.map((line) => {
+        if (line.kind === "contact") {
+          return <WantedContacts key={line.key} contacts={[line.wanted]} senderName={senderName} onInvited={onInvited} onSkip={onSkip} onSkipContact={onSkipContact} skipWhenFolded={false} />;
+        }
+        const { key, pairs } = line;
         const open = key === openKey;
         const { member } = pairs[0];
         return (
@@ -423,13 +641,7 @@ function PairGroups({ proposals, onOpen, onSkip, onNever, onSkipPerson, onPerson
               <span className="sv-hp-t">
                 <span className="sv-hp-nm">
                   <b {...(open ? opens(pairs[0]) : {})}>{member.name}</b>
-                  {open && member.intentId && (
-                    <span className="sv-hp-ps"> · <span
-                      role="button" tabIndex={0} className="sv-link" aria-label={`skip ${member.name}`}
-                      onClick={(event) => { event.stopPropagation(); onSkipPerson(pairs[0]); }}
-                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); event.preventDefault(); onSkipPerson(pairs[0]); } }}
-                    >skip</span></span>
-                  )}
+                  {open && member.intentId && <BesideName label={`skip ${member.name}`} title={`don't help ${first(member.name)} with this. they leave this list.`} onAct={() => onSkipPerson(pairs[0])}>skip</BesideName>}
                 </span>
                 {member.intentFull || member.intentText || member.line}
               </span>
@@ -598,10 +810,10 @@ export default function IntroducePage() {
   }, [side]);
   const navigate = useNavigate();
 
-  // By your contact people are looking for: you invite the contact. The older list, by the person
-  // you can help with one introduction each, is still at ?view=people.
+  // By the person you can help, with a search to add anyone yourself. The list by your contact
+  // people are looking for, where you invite the contact, is at ?view=contacts.
   const [params] = useSearchParams();
-  const view: "people" | "contacts" = params.get("view") === "people" ? "people" : "contacts";
+  const view: "people" | "contacts" = params.get("view") === "contacts" ? "contacts" : "people";
   const [wanted, setWanted] = useState<WantedContact[] | null>(null);
 
   const [status, setStatus] = useState<IntroducerStatus | null>(null);
@@ -649,13 +861,13 @@ export default function IntroducePage() {
 
   // "Contacts" reads the pairs by contact, and again whenever the pairs change.
   useEffect(() => {
-    if (view !== "contacts" || !proposals) return;
+    if (!proposals) return;
     let stale = false;
     service.wanted()
       .then((next) => { if (!stale) setWanted(next); })
       .catch((err: unknown) => logger.warn("wanted failed", { error: String(err) }));
     return () => { stale = true; };
-  }, [view, proposals, service]);
+  }, [proposals, service]);
 
   const load = useCallback(async () => {
     const s = await service.status();
@@ -758,7 +970,14 @@ export default function IntroducePage() {
   const picker = <IntroducePersonPicker search={service.people} value={person} onChange={setPerson} />;
 
   // On the desktop page a picked person is added to the list instead of filtering it.
-  const [added, setAdded] = useState<PickablePerson[]>([]);
+  // Kept in this browser, so a reload still shows who you added and how their checks went.
+  const [added, setAdded] = useState<PickablePerson[]>(() => {
+    try { return JSON.parse(localStorage.getItem(ADDED_KEY) ?? "[]") as PickablePerson[]; } catch { return []; }
+  });
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  useEffect(() => {
+    try { localStorage.setItem(ADDED_KEY, JSON.stringify(added.slice(0, 12))); } catch { /* private window: nothing kept */ }
+  }, [added]);
   const addedState = (who: PickablePerson): AddedState => {
     const key = keyOf(who);
     if (queued.includes(key)) return "queued";
@@ -912,9 +1131,21 @@ export default function IntroducePage() {
       setSkipping((all) => new Set([...all, ...ids]));
       later(`skipped ${first(contact.contact.name)}`, () => { for (const pair of contact.pairs) skip(pair); }, () => {
         setSkipping((all) => { const next = new Set(all); for (const id of ids) next.delete(id); return next; });
+      }, {
+        // The same second step skipping a person offers: for good.
+        label: `never suggest ${first(contact.contact.name)}`,
+        go: () => {
+          const id = contact.contact.id;
+          service.setExcluded(id, true)
+            .then(() => setProposals((all) => all?.filter((x) => x.contact.id !== id) ?? all))
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : "Couldn't save"));
+        },
       });
     };
-    const peopleCount = new Set(shown.map((p) => p.member.userId)).size;
+    // In the one list a contact gets a line of their own only when at least two people are looking for them:
+    // with one, they are already inside that person's line.
+    const contactLines = wantedShown.filter((w) => w.pairs.length >= 2);
+    const peopleCount = new Set(shown.map((p) => p.member.userId)).size + contactLines.length;
     const skipLater = (p: OpportunityProposal) => {
       setSide(null);
       setSkipping((all) => new Set(all).add(p.id));
@@ -972,33 +1203,37 @@ export default function IntroducePage() {
                   onChange={(who) => {
                     if (!who) return;
                     setAdded((all) => [who, ...all.filter((other) => !samePerson(other, who))]);
-                    // Nothing for them yet: start looking straight away.
-                    if (!shown.some((p) => pairsOf(who, [p]))) void generate(who);
+                    setJustAdded(keyOf(who));
+                    // Nothing for them yet: start looking straight away, unless they share no ask to look for.
+                    if (!shown.some((p) => pairsOf(who, [p])) && canLook(who)) void generate(who);
                   }}
                 />
               </div>
               {error && <div className="sv-empty sv-pair-err">{error}</div>}
               {proposals === null ? (
                 <div className="sv-empty">loading pairs…</div>
-              ) : shown.length === 0 && added.length === 0 ? (
+              ) : shown.length === 0 && added.length === 0 && contactLines.length === 0 ? (
                 <div className="sv-empty">No pairs yet. Index matches your contacts in the background, against what people in your networks post. New pairs show up here as they come in.</div>
-              ) : <PairGroups
-                proposals={shown} onOpen={wake} onSkip={skipLater} onNever={neverSuggest} onSkipPerson={skipPerson} onPerson={setSide}
+              ) : <DraftIntro.Provider value={service.draft}><PairGroups
+                proposals={shown} wanted={contactLines} senderName={user?.name} onInvited={invited} onSkipContact={skipContact} onOpen={wake} onSkip={skipLater} onNever={neverSuggest} onSkipPerson={skipPerson} onPerson={setSide}
                 added={added}
+                justAdded={justAdded}
                 addedState={addedState}
-                onLook={(who) => void generate(who)}
+                loadLooks={service.looks}
+                onRefresh={() => void refreshProposals()}
                 onRemove={(who) => {
                   setAdded((all) => all.filter((other) => !samePerson(other, who)));
                   lookQueue.current = lookQueue.current.filter((other) => !samePerson(other, who));
                   setQueued(lookQueue.current.map(keyOf));
                 }}
                 searchContacts={service.helpContacts}
+                searchPeople={service.people}
                 onSuggest={async (intentId, contact) => { await service.suggest(intentId, contact.id); await refreshProposals(); }}
                 onIntroduceMember={async (intentId, member, context) => {
                   const sent = await service.introduceMember(intentId, member.id, context);
                   return sent.dryRun ? "test" : sent.outcome;
                 }}
-              />}
+              /></DraftIntro.Provider>}
               </>)}
             </section>
           </div>

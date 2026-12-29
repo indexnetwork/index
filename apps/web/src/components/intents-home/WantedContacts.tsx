@@ -28,7 +28,9 @@ function names(all: string[]): string {
  * you do, Index sends its own. Nothing goes to the people named. If the contact joins and meets one of
  * them, it shows as introduced by you.
  */
-export default function WantedContacts({ contacts, senderName, onInvited, onSkip, onSkipContact }: {
+export default function WantedContacts({ contacts, senderName, onInvited, onSkip, onSkipContact, skipWhenFolded = true }: {
+  /** Whether a folded line carries "skip", with another beside "send invite". Off on Introduce, where skip shows only on an open line, beside the name. */
+  skipWhenFolded?: boolean;
   contacts: WantedContact[];
   senderName?: string | null;
   /** "Send invite": Index emails the contact, naming the people in these pairs (or nobody), in your words where you rewrote them. */
@@ -67,7 +69,7 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
         });
         const pick = (pair: OpportunityProposal, on: boolean) => setPicks((all) => ({ ...all, [pair.id]: on }));
         return (
-          <div key={contact.id} className={`sv-hp sv-hp-c${open ? " on roomy" : ""}`}>
+          <div key={contact.id} className={`sv-hp${skipWhenFolded ? " sv-hp-c" : ""}${open ? " on roomy" : ""}`}>
             <button
               type="button"
               className="sv-hp-line"
@@ -80,6 +82,13 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
                   <b>{contact.name}</b>
                   <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"><Ghost size={12} strokeWidth={2} aria-hidden /></span>
                   {wanted.invitedAt && <span className="sv-hp-ps"> · invited {since(wanted.invitedAt)}</span>}
+                  {open && !skipWhenFolded && (
+                    <span className="sv-hp-ps"> · <span
+                      role="button" tabIndex={0} className="sv-link" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`}
+                      onClick={(event) => { event.stopPropagation(); onSkipContact(wanted); }}
+                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); event.preventDefault(); onSkipContact(wanted); } }}
+                    >skip</span></span>
+                  )}
                 </span>{" "}
                 {open ? contact.detail || contact.line : (
                   // Folded: the faces of who is looking, and what the first of them wants.
@@ -94,7 +103,7 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
               </span>
               <span className="sv-hp-chev" aria-hidden="true">›</span>
             </button>
-            {!open && <button type="button" className="sv-link sv-hp-skipc" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`} onClick={() => onSkipContact(wanted)}>skip</button>}
+            {!open && skipWhenFolded && <button type="button" className="sv-link sv-hp-skipc" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`} onClick={() => onSkipContact(wanted)}>skip</button>}
             {open && (
               <div className="sv-hp-open">
                 <div className="sv-wmsg" role="group" aria-label={`invite to ${name}`}>
@@ -132,7 +141,7 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
                     </button>
                   )}
                   <span className="sv-wsp" />
-                  <button type="button" className="sv-link" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`} onClick={() => onSkipContact(wanted)}>skip</button>
+                  {skipWhenFolded && <button type="button" className="sv-link" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`} onClick={() => onSkipContact(wanted)}>skip</button>}
                   <button
                     type="button"
                     className="sv-btn go"

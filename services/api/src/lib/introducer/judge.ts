@@ -123,3 +123,53 @@ export async function judgePair(input: JudgeInput): Promise<Judgment | null> {
     memberGains, contactGains, value: Math.min(memberGains, contactGains),
   };
 }
+
+const draftSchema = {
+  type: 'object',
+  properties: {
+    draft: { type: 'string', description: 'The introduction, at most 400 characters, two or three sentences, in the introducer\'s first person.' },
+  },
+  required: ['draft'],
+  additionalProperties: false,
+};
+
+/**
+ * The intro an introducer sends for a pair they chose themselves: why these
+ * two should talk, from what the member asked for and what is known about
+ * the contact. No verdict: the introducer already decided.
+ * @returns The draft, or null when the model fails or returns nothing usable.
+ */
+export async function draftIntro(input: JudgeInput): Promise<string | null> {
+  const { introducer, member, contact } = input;
+  const who = firstName(introducer.name);
+  const m = firstName(member.name);
+  const c = firstName(contact.name);
+  const prompt = [
+    `You are ${who}'s personal agent. ${who} has decided to introduce ${m} and ${c}. Write the short message ${who} sends to both of them.`,
+    '',
+    `${who} (the introducer)${introducer.intro ? `: ${clip(introducer.intro, 300)}` : ''}`,
+    '',
+    `${m}${member.intro ? `: ${clip(member.intro, 300)}` : ''}`,
+    `${m} is looking for: ${clip(member.intent, 400)}`,
+    '',
+    `${c}. All we know about them:`,
+    contact.headline ? `Headline: ${clip(contact.headline, 300)}` : 'Headline: none',
+    contact.socials.length ? `Links: ${contact.socials.slice(0, 6).join(', ')}` : 'Links: none',
+    '',
+    'Rules:',
+    `- Two or three short sentences, at most 400 characters, written by ${who} in the first person ("I", never "${who}"), addressing both by first name.`,
+    `- Say the specific reason they should talk: what ${m} is looking for, in a few of ${m}'s own words, and what about ${c} makes ${c} the right person for it.`,
+    `- Say what ${c} would get out of it only when the headline makes it plain. Never guess.`,
+    `- Claim nothing about ${c} beyond the headline and links. With no headline, say what ${m} is looking for and that I think the two of you should talk.`,
+    '- Plain and warm, like a note from a friend who knows both. No jokes, no flattery, no hype, no emoji, no sign-off.',
+    '- Make up no shared history, events or facts, and never mention address books, contacts, networks, Index or software.',
+  ].filter((line, i, all) => line !== '' || all[i - 1] !== '').join('\n');
+  try {
+    const output = await answer<{ draft?: unknown }>(judgeModel(), { schema: draftSchema, prompt });
+    const draft = typeof output?.draft === 'string' ? clip(output.draft, 400) : '';
+    return draft || null;
+  } catch (error) {
+    logger.warn('Drafting an intro failed', { error: String(error) });
+    return null;
+  }
+}

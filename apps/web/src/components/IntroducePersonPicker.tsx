@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Ghost } from "lucide-react";
 
 import UserAvatar from "@/components/UserAvatar";
 import type { PickablePerson } from "@/services/introducer";
@@ -89,7 +90,7 @@ export default function IntroducePersonPicker({ search, value, onChange, placeho
               >
                 <UserAvatar id={p.id} name={p.name} avatar={p.avatar} size={28} />
                 <span className="who">
-                  <b>{p.name}</b>
+                  <b>{p.name}{p.kind === "contact" && <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"> <Ghost size={12} strokeWidth={2} aria-hidden /></span>}</b>
                   {p.line && <small>{p.line}</small>}
                 </span>
                 <span className="ipk-kind">{kindLabel(p)}</span>

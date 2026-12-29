@@ -27,6 +27,10 @@ export interface OpportunityProposal {
   interpretation: Record<string, unknown>;
   context: Record<string, unknown>;
   confidence: number;
+  /** Where the pair ranks: what the side that gains less gets, times how close the contact is, times how fresh the intent is. */
+  score?: number;
+  /** What your agent said each side gets, one sentence each; null for a pair you added yourself. */
+  why?: { member: string; contact: string } | null;
   opportunityId: string | null;
   networkTitle: string;
   /** intentText: the intent's summary when it has one. intentFull: the intent as its owner wrote it. */
@@ -91,8 +95,23 @@ export interface PickablePerson {
   avatar: string | null;
   /** A member's public intent, or what's known about a contact. */
   line: string | null;
+  /** A member's intent that line is from, so you can introduce someone to it yourself. Missing when they share none you can see. */
+  intentId?: string;
   /** Your contact's address, to tell apart contacts with the same name. Never set for a member. */
   email?: string;
+}
+
+/**
+ * One person Index is checking, or checked, for someone you picked: your
+ * contact for a member you picked, the member for a contact you picked.
+ * Ones that fit are pairs, never here.
+ */
+export interface LookRow {
+  id: string;
+  status: 'checking' | 'no_fit' | 'not_found';
+  name: string;
+  avatar: string | null;
+  line: string | null;
 }
 
 /** One of your imported contacts. Only you ever see these. */
@@ -200,6 +219,10 @@ export const createIntroducerService = (api: ReturnType<typeof useAuthenticatedA
   people: (q: string) => api.get<{ people: PickablePerson[] }>(`/introducer/people?${new URLSearchParams({ q })}`).then((r) => r.people),
   /** New pairs for one person you picked; checked in the background, and `regenerating` says when it's done. */
   generate: (person: Pick<PickablePerson, 'kind' | 'id'>) => api.post<{ pairs: number }>('/introducer/generate', { kind: person.kind, id: person.id }),
+  /** Where the check for one person you picked stands: who is still being checked, and who was turned down in the past day. */
+  looks: (person: Pick<PickablePerson, 'kind' | 'id'>) => api.get<{ rows: LookRow[] }>(`/introducer/looks?${new URLSearchParams({ kind: person.kind, id: person.id })}`).then((r) => r.rows),
+  /** Your agent writes the intro for this pair; null when it couldn't. */
+  draft: (id: string) => api.post<{ draft: string | null }>(`/introducer/proposals/${id}/draft`).then((r) => r.draft),
   /** Open a proposal: your contact is seated through you and both agents wake, in the background. */
   /** `dryRun`: the API is in test mode, so it accepted the intro and sent nothing. */
   open: (id: string, context: string) => api.post<{ ok: true; dryRun?: boolean }>(`/introducer/proposals/${id}/open`, { context }),

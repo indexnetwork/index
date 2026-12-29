@@ -1,8 +1,9 @@
-import { useCallback, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Ghost } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 
 import UserAvatar from "@/components/UserAvatar";
+import { markSeen, memberKey, readSeen, steppedBack } from "@/lib/introduce-rotation";
 import { ListHead } from "@/components/intents-home/SplitView";
 import { useUndo } from "@/components/intents-home/undo";
 import NeverMenu, { type NeverWho } from "@/components/intents-home/NeverMenu";
@@ -75,6 +76,17 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status, wante
   }, [setRows]);
 
   // On Home, wait for the contacts too, so the list doesn't swap under you.
+  // Home's one introduction: the best one, unless it led on two earlier days and you did nothing with it.
+  const [seen] = useState(readSeen);
+  const leadRow = !forMember && rows ? [...rows].sort((a, b) => Number(steppedBack(seen, memberKey(a.member.userId))) - Number(steppedBack(seen, memberKey(b.member.userId))))[0] : undefined;
+  const leadId = wanted ? leadRow?.member.userId : undefined;
+  const markedLead = useRef(false);
+  useEffect(() => {
+    if (!leadId || markedLead.current) return;
+    markedLead.current = true;
+    markSeen([memberKey(leadId)]);
+  }, [leadId]);
+
   if (!rows || (!forMember && wanted === null)) return null;
   // Nobody to help and no contacts yet: offer the way in instead of nothing.
   if (rows.length === 0) return !forMember && status && status.contacts.total === 0 ? <IntroduceStarter service={service} status={status} /> : null;
@@ -216,16 +228,28 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status, wante
     const back = () => { setWanted?.(before.wanted); setRows(before.rows); };
     later(`skipped ${first(contact.contact.name)}`, () => {
       Promise.all([...ids].map((id) => service.skip(id))).catch(() => { showError("couldn't save that."); back(); });
-    }, back);
+    }, back, {
+      // For good: the contact is never suggested or offered for an invite again.
+      label: `never suggest ${first(contact.contact.name)}`,
+      go: () => {
+        const contactId = contact.contact.id;
+        setRows((current) => current && current.flatMap((r) => {
+          const candidates = r.candidates.filter((c) => c.contact.id !== contactId);
+          return candidates.length ? [{ ...r, candidates }] : [];
+        }));
+        service.setExcluded(contactId, true).catch(() => showError("couldn't save that."));
+      },
+    });
   };
 
-  const count = view === "contacts" ? contacts.length : rows.length;
+  // Home leads with one introduction you could make, then the contacts to invite: both kinds, not invites alone.
+  const lead = view === "contacts" && leadRow ? [leadRow] : [];
+  const count = view === "contacts" ? contacts.length + lead.length : rows.length;
 
   return (
     <>
       {!forMember && <ListHead id="help" fold={count > SHOWN ? { open: false, toggle: () => navigate("/introduce") } : null}>you can help · {count}{status?.dryRun && <span className="sv-hp-test" title="send intro makes no real introduction on this API">test mode</span>}</ListHead>}
-      {view === "contacts" && <WantedContacts contacts={contacts.slice(0, SHOWN)} senderName={senderName} onInvited={invitedFrom} onSkip={skipFrom} onSkipContact={skipContact} />}
-      {view === "people" && (forMember ? rows : rows.slice(0, SHOWN)).map((row) => {
+      {(view === "contacts" ? lead : forMember ? rows : rows.slice(0, SHOWN)).map((row) => {
         const open = row.intentId === openId;
         return (
           <div key={row.intentId} className={`sv-hp${open ? " on roomy" : ""}`}>
@@ -306,6 +330,7 @@ export default function PeopleYouCanHelp({ rows, setRows, service, status, wante
           </div>
         );
       })}
+      {view === "contacts" && <WantedContacts contacts={contacts.slice(0, SHOWN - lead.length)} senderName={senderName} onInvited={invitedFrom} onSkip={skipFrom} onSkipContact={skipContact} />}
     </>
   );
 }
