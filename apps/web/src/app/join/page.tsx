@@ -15,9 +15,6 @@ type Role = {
   title: string;
   terms: string;
   intent: string;
-  work: string[];
-  fit: string[];
-  bonus: string[];
 };
 
 const QUESTIONS = [
@@ -37,30 +34,6 @@ const ROLES: Role[] = [
     terms: "NYC · hybrid · salary + equity, negotiated by agents",
     intent:
       "Looking for an engineer who has shipped serious products on frontier models and wants to build agents that understand people over months, not one chat.",
-    work: [
-      "Agents that infer intent from incomplete, ambiguous and changing human context",
-      "Memory and context that let an agent understand its person over long stretches of time",
-      "Semantic matching, ranking and retrieval",
-      "Evals for subjective agent behavior, and feedback loops from real negotiations and outcomes",
-      "Prompting, context engineering, model routing, inference-time techniques and post-training",
-      "Reliable tool use, multi-step execution and agent-to-agent negotiation",
-      "Latency, cost, observability and reliability across thousands of agents",
-    ],
-    fit: [
-      "You've built real products with frontier models, not demos",
-      "You know agent architectures: tools, state, memory, context, structured outputs",
-      "You turn production failures into reproducible evals",
-      "You're strong in TypeScript and at home across the AI stack",
-      "You read new research, build the useful part, and find out if it survives real users",
-      "You're deeply curious about why an agent did what it did",
-    ],
-    bonus: [
-      "Preference learning, RL, reward modeling, synthetic data or post-training",
-      "Eval infrastructure, simulation environments or automated agent testing",
-      "Embeddings, rerankers, recommendation or learning-to-rank",
-      "Multi-agent systems, game theory or distributed coordination",
-      "Linguistics, cognitive science, philosophy or economics",
-    ],
   },
   {
     slug: "fullstack-engineer",
@@ -68,26 +41,6 @@ const ROLES: Role[] = [
     terms: "NYC · hybrid · salary + equity + benefits, negotiated by agents",
     intent:
       "Looking for a TypeScript engineer who owns a feature from the database to the pixel, and likes shipping it to real people the same week.",
-    work: [
-      "The Index web app: React 19, Vite and Tailwind",
-      "APIs on Bun and TypeScript, backed by Postgres (Drizzle) and Redis",
-      "Real-time, event-driven features: negotiations, wakes, opportunities as they happen",
-      "The MCP server and the plugins that bring Index into ChatGPT, Claude, Grok and Hermes",
-      "The SDK, CLI and protocol packages outside developers build on",
-    ],
-    fit: [
-      "3+ years of hands-on TypeScript across frontend and backend",
-      "Strong with React: state, performance, component design",
-      "Solid with Postgres, SQL and Redis",
-      "Comfortable with Docker, CI and cloud deploys",
-      "You like fast, ambiguous environments and shipping quickly",
-    ],
-    bonus: [
-      "Privacy-first architecture, access control or confidential computing",
-      "Agent systems, workflow engines or durable execution",
-      "An eye for design and product, not just backend efficiency",
-      "Philosophy, linguistics, cognitive science, or anything about meaning and context",
-    ],
   },
 ];
 
@@ -108,21 +61,6 @@ function RoleBlock({ role }: { role: Role }) {
         <span className="site-meta">{role.terms}</span>
       </header>
       <p className="join-intent">{role.intent}</p>
-      <details className="join-details">
-        <summary>the whole role</summary>
-        <div className="join-cols">
-          <div>
-            <h4 className="join-h4">What you'll work on</h4>
-            <ul>{role.work.map((w) => <li key={w}>{w}</li>)}</ul>
-          </div>
-          <div>
-            <h4 className="join-h4">You might be a fit if</h4>
-            <ul>{role.fit.map((w) => <li key={w}>{w}</li>)}</ul>
-            <h4 className="join-h4">Bonus</h4>
-            <ul>{role.bonus.map((w) => <li key={w}>{w}</li>)}</ul>
-          </div>
-        </div>
-      </details>
       <div className="site-btn-row">
         <CopyPromptButton className="site-btn" label="Tell your agent" text={rolePrompt(role)} />
         <a

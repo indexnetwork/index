@@ -38,37 +38,4 @@
   text-wrap: pretty;
 }
 
-.join-details summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--muted);
-  list-style: none;
-}
-.join-details summary::-webkit-details-marker { display: none; }
-.join-details summary::after { content: " ›"; }
-.join-details[open] summary::after { content: " ⌄"; }
-.join-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 8px 32px;
-  padding-top: 12px;
-}
-.join-h4 {
-  margin: 12px 0 6px;
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.join-cols ul {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 14px;
-  line-height: 1.65;
-  font-weight: 300;
-  color: var(--body);
-}
-
 .site .join-mail { font-size: 13px; color: var(--muted); }
