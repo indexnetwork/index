@@ -1,0 +1,41 @@
+.join-questions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 760px;
+  font-size: 15px;
+  line-height: 1.7;
+  font-weight: 300;
+  color: var(--body);
+}
+.join-field { font-weight: 500; color: var(--ink); }
+
+.join-role {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+}
+.join-role-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.join-intent {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--ink);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.site .join-mail { font-size: 13px; color: var(--muted); }

@@ -66,6 +66,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute("/about", () => import("@/app/about/page")),
       },
       {
+        path: "/join",
+        lazy: lazyRoute("/join", () => import("@/app/join/page")),
+      },
+      {
         path: "/hermes",
         lazy: lazyRoute("/hermes", () => import("@/app/hermes/page")),
       },
