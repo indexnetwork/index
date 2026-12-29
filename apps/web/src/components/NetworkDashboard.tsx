@@ -188,8 +188,8 @@ function SharingBar({ state, networkKey, setPublic, onChange }: {
       <span className="nd-share-note">
         {failed ? "couldn't change that. try again in a moment."
           : state.public ? <>anyone with the link can watch: {link ?? "no link yet"}</>
-          : path ? "only members can see these stats."
-          : "only members can see these stats. give the network a link name in its settings to share them."}
+          : path ? "only owners can see these stats."
+          : "only owners can see these stats. give the network a link name in its settings to share them."}
       </span>
     </div>
   );

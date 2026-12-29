@@ -154,7 +154,7 @@ export class NetworkDashboardDatabaseAdapter {
     return { exists: true, shared: row.shared === true, member: perms !== null, owner: !!perms?.includes('owner') };
   }
 
-  /** Share the dashboard with anyone, or with members only. */
+  /** Share the dashboard with anyone, or with owners only. */
   async setShared(networkId: string, shared: boolean): Promise<void> {
     await db.execute(sql`
       update networks set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('publicDashboard', ${shared}::boolean), updated_at = now()

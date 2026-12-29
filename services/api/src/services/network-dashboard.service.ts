@@ -338,7 +338,8 @@ export class NetworkDashboardService {
    */
   async forViewer(networkId: string, userId: string | null, query: DashboardRangeQuery = { preset: '28d', tz: 'UTC' }): Promise<NetworkDashboard | null> {
     const access = await networkDashboardDatabaseAdapter.access(networkId, userId);
-    if (!access.exists || (!access.shared && !access.member)) return null;
+    // Not shared publicly: owners only, not every member.
+    if (!access.exists || (!access.shared && !access.owner)) return null;
     const range = await networkDashboardDatabaseAdapter.resolveRange(
       networkId, query.preset, query.tz, query.from && query.to ? { from: query.from, to: query.to } : undefined,
     );
@@ -355,7 +356,7 @@ export class NetworkDashboardService {
   }
 
   /**
-   * Share the dashboard with anyone, or with members only. Owners only.
+   * Share the dashboard with anyone, or with owners only. Owners only.
    * @throws Error "Access denied" when the caller isn't an owner.
    */
   async setPublic(networkId: string, userId: string, shared: boolean): Promise<{ public: boolean }> {
