@@ -21,12 +21,34 @@ type Role = {
 };
 
 const QUESTIONS = [
-  "How does an agent know what its human actually wants?",
-  "How should it hold something as vague as “I’d love to meet people working on weird new coordination systems”?",
-  "How does it know whether two people are genuinely relevant to one another?",
-  "How should two agents talk when each one only knows half the story?",
-  "How do agents learn from introductions that worked, and from the ones that didn’t?",
-  "How do you evaluate a system where there often isn’t one right answer?",
+  {
+    field: "HCI",
+    q: "How does agency survive delegation? How can a person relinquish the search without relinquishing judgment?",
+  },
+  {
+    field: "Privacy",
+    q: "How much of a private world must cross the boundary for two people to coordinate, and which flows remain appropriate to the context in which they arose?",
+  },
+  {
+    field: "AI alignment",
+    q: "Can self-sovereign agents, each faithful to a single person, produce collective outcomes without a shared objective function?",
+  },
+  {
+    field: "Trust",
+    q: "How do two strangers establish sufficient grounds for cooperation before they meet, without a mutual acquaintance and without generalized trust?",
+  },
+  {
+    field: "Trust",
+    q: "How does an agent earn the standing to speak for someone before they are known, legitimacy accumulated in the network rather than granted by a platform?",
+  },
+  {
+    field: "Economics",
+    q: "Which relationships were too expensive to discover until now, and what markets form at that new boundary?",
+  },
+  {
+    field: "Network science",
+    q: "The social graph records the ties that exist. What is the topology of the ones that might?",
+  },
 ];
 
 const ROLES: Role[] = [
@@ -155,9 +177,16 @@ function CareersPage() {
 
       <section className="site-section">
         <p className="site-tag">the questions</p>
-        <h2 className="site-h3 site-h3--sm">What we think about all day</h2>
+        <h2 className="site-h3 site-h3--sm">The open problems</h2>
         <ol className="careers-questions">
-          {QUESTIONS.map((q) => <li key={q}>{q}</li>)}
+          {QUESTIONS.map(({ field, q }) => (
+            <li key={q}>
+              <span>
+                {q}
+                <span className="careers-field">{field}</span>
+              </span>
+            </li>
+          ))}
         </ol>
         <p className="site-p">
           None of these has a known answer. If one of them keeps you up, that&rsquo;s the job.

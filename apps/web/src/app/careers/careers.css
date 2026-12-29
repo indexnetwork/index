@@ -19,6 +19,15 @@
   color: var(--ink);
   text-wrap: pretty;
 }
+.careers-field {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 .careers-questions li::before {
   content: counter(q, decimal-leading-zero);
   font-family: var(--mono);
