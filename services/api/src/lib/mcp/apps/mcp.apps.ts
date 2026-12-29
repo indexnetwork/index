@@ -102,33 +102,26 @@ export function attachWidgetsToTools(server: McpServer): void {
 }
 
 /**
- * In ChatGPT the Index app only opens fullscreen: in the right panel beside the
- * chat, or its left sidebar. Other hosts keep it inline in the chat (Grok
- * grants fullscreen to one app at a time and puts the rest back inline).
+ * The Index app only opens fullscreen: in ChatGPT's right panel beside the
+ * chat, or its left sidebar.
  */
-const displayModes = (chatgpt: boolean) => chatgpt
-  ? { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' }
-  : { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'inline' };
+const DISPLAY_MODES = { availableDisplayModes: ['fullscreen'], preferredDisplayMode: 'fullscreen' };
 
 /**
- * List one ui:// resource per widget view.
- *
- * `ui.domain` is host-specific: ChatGPT reads it as the app's domain, Claude
- * validates it against `<sha256(connector url)[:32]>.claudemcpcontent.com` and
- * blocks the app on anything else (Grok showed the app blocked with it too). So only
- * ChatGPT's client gets it; every other host gets none and uses its default
- * sandbox. `openai/widgetDomain` (ChatGPT's alias, read by no other host)
- * carries the same domain to ChatGPT on every request.
+ * List one ui:// resource per widget view, for ChatGPT's client only (the
+ * caller checks). `ui.domain` is the app's domain to ChatGPT; other hosts read
+ * it differently (Claude blocks the app on anything but its own sandbox
+ * domain), which is one reason they get no app at all.
  */
-export function registerWidgetResources(server: McpServer, chatgpt: boolean): void {
+export function registerWidgetResources(server: McpServer): void {
   const ui = {
     prefersBorder: false,
-    ...(chatgpt && { domain: WEB_APP_URL }),
+    domain: WEB_APP_URL,
     csp: { connectDomains: [], resourceDomains: resourceDomains() },
   };
   for (const view of WIDGET_VIEWS) {
     const uri = widgetUri(view);
-    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': displayModes(chatgpt) };
+    const _meta = { ui, 'openai/widgetDomain': WEB_APP_URL, 'openai/ui': DISPLAY_MODES };
     server.registerResource(
       `index-${view}`,
       uri,
@@ -136,4 +129,22 @@ export function registerWidgetResources(server: McpServer, chatgpt: boolean): vo
       async () => ({ contents: [{ uri, mimeType: MCP_APP_MIME_TYPE, text: widgetHtml(view), _meta }] }),
     );
   }
+}
+
+/**
+ * Outside ChatGPT, answer as before the Index app: text only. Drops
+ * `structuredContent`, which those hosts may hand the model in place of the
+ * text and its index.network links. Call before any tool is registered.
+ */
+export function stripStructuredContent(server: McpServer): void {
+  const original = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: unknown, cb: (...args: unknown[]) => Promise<ToolResult>) => {
+    const textOnly = async (...args: unknown[]) => {
+      const result = await cb(...args);
+      if (!result || typeof result !== 'object' || !('structuredContent' in result)) return result;
+      const { structuredContent: _dropped, ...rest } = result as ToolResult & { structuredContent?: unknown };
+      return rest;
+    };
+    return (original as (n: string, c: unknown, h: unknown) => unknown)(name, config, textOnly);
+  }) as McpServer['registerTool'];
 }
