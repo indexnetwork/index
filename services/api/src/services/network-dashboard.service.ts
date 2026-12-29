@@ -1,10 +1,13 @@
 import { NetworkThemeLabeler } from '@indexnetwork/protocol';
 
+import { cacheAdapter, isRedisConfigured } from '../adapters/cache.adapter';
 import { DASHBOARD_PRESETS, networkDashboardDatabaseAdapter, type DashboardActivityRow, type DashboardBucket, type DashboardLiveRow, type DashboardPreset, type DashboardRange, type DashboardThemeIntent } from '../adapters/network-dashboard.database.adapter';
 import { log } from '../lib/log';
 
 const logger = log.service.from('NetworkDashboardService');
 
+/** A whole dashboard is computed once an hour per period and shared by every API instance. */
+const DASHBOARD_TTL_SECONDS = 60 * 60;
 /** How long each part of the dashboard is reused before the database is asked again. */
 const LIVE_TTL_MS = 15_000;
 const ACTIVITY_TTL_MS = 60_000;
@@ -366,7 +369,25 @@ export class NetworkDashboardService {
     return { public: shared };
   }
 
+  /**
+   * The dashboard for one period, from the shared cache when it's there.
+   * Filled on the first read and kept an hour; a result with a part that
+   * timed out isn't kept, so the next read tries again.
+   */
   private async get(networkId: string, key: string, range: DashboardRange): Promise<Pick<NetworkDashboard, 'live' | 'activity' | 'themes'>> {
+    if (!isRedisConfigured()) return this.compute(networkId, key, range);
+    const cacheKey = `network-dashboard:${key}`;
+    const hit = await cacheAdapter.get<Pick<NetworkDashboard, 'live' | 'activity' | 'themes'>>(cacheKey);
+    if (hit) return hit;
+    const value = await this.compute(networkId, key, range);
+    if (value.activity && value.themes) {
+      await cacheAdapter.set(cacheKey, value, { ttl: DASHBOARD_TTL_SECONDS })
+        .catch((error) => logger.error('Dashboard cache write failed', { error, networkId }));
+    }
+    return value;
+  }
+
+  private async compute(networkId: string, key: string, range: DashboardRange): Promise<Pick<NetworkDashboard, 'live' | 'activity' | 'themes'>> {
     // Short periods move by the minute; longer ones can wait a minute.
     const ttl = range.bucket === 'minute' || range.bucket === 'hour' ? LIVE_TTL_MS : ACTIVITY_TTL_MS;
     const live = cached(caches.live, networkId, LIVE_TTL_MS, async () => ({
