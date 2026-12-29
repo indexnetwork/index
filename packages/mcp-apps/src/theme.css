@@ -203,8 +203,14 @@ a { color: inherit; }
 .ix-msg-text { display: inline-block; text-align: left; padding: 8px 12px; border-radius: 14px; background: var(--ix-sel); font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ix-msg.mine .ix-msg-text { background: var(--ix-ink); color: var(--ix-paper); }
 .ix-msg-at { font: 400 10.5px var(--ix-mono); color: var(--ix-dim); margin-top: 3px; padding: 0 4px; }
-.ix-chat-box { flex: none; display: flex; gap: 8px; align-items: flex-end; padding: 10px 14px 14px; border-top: 1px solid var(--ix-line); }
-.ix-chat-box textarea { flex: 1; resize: none; border: 1px solid var(--ix-line); border-radius: var(--ix-radius); background: var(--ix-paper); color: var(--ix-ink); font: inherit; font-size: 13.5px; padding: 8px 10px; }
+.ix-chat-box { flex: none; display: flex; gap: 8px; align-items: flex-end; margin: 8px 12px 12px; padding: 6px 6px 6px 16px; border-radius: 26px; background: var(--ix-paper); border: 1px solid var(--ix-edge); box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+.ix-chat-box:focus-within { border-color: var(--ix-strong); }
+.ix-chat-box textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--ix-ink); font: inherit; font-size: 14px; line-height: 20px; padding: 8px 0; max-height: 140px; }
+.ix-chat-box textarea::placeholder { color: var(--ix-dim); }
+/* ChatGPT's send: a round arrow in ink, faint until there's something to send */
+.ix-send { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; background: var(--ix-ink); color: var(--ix-paper); cursor: pointer; }
+.ix-send:hover { opacity: 0.85; }
+.ix-send:disabled { background: var(--ix-sel); color: var(--ix-dim); cursor: default; opacity: 1; }
 
 /* Opportunity rows inside a person (Hermes idx-orow) */
 .ix-orow { border-top: 1px solid var(--ix-line); margin-top: 18px; }
@@ -344,3 +350,7 @@ a { color: inherit; }
 .ix-hp-write textarea { width: 100%; resize: vertical; border: 1px solid var(--ix-line); border-radius: var(--ix-radius); background: var(--ix-paper); color: var(--ix-ink); font: inherit; font-size: 13px; padding: 8px 10px; }
 .ix-sum .ix-hp-note { margin: 0 0 8px; }
 .ix-pane-id a, a.ix-hp-face { display: inline-flex; text-decoration: none; color: inherit; }
+
+/* ChatGPT's dark composer is a raised grey pill, no outline; the send disc turns grey-on-grey until it can send */
+:root[data-theme="dark"] .ix-chat-box { background: var(--color-background-tertiary, #303030); border-color: transparent; box-shadow: none; }
+:root[data-theme="dark"] .ix-send:disabled { background: color-mix(in srgb, var(--ix-ink) 18%, transparent); }

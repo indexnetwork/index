@@ -208,13 +208,21 @@ export function PersonChat({ peerUserId, first, onCount }: { peerUserId: string;
       </div>
       <form class="ix-chat-box" onSubmit={(event) => { event.preventDefault(); send(); }}>
         <textarea
-          rows={2}
+          rows={1}
           value={text}
           placeholder={`write to ${first}`}
-          onInput={(event) => setText((event.target as HTMLTextAreaElement).value)}
+          onInput={(event) => {
+            // Grows with what you write, like ChatGPT's composer, up to a few lines.
+            const box = event.target as HTMLTextAreaElement;
+            setText(box.value);
+            box.style.height = 'auto';
+            box.style.height = `${Math.min(box.scrollHeight, 140)}px`;
+          }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }}
         />
-        <button type="submit" class="ix-btn" disabled={sending || !text.trim()}>send</button>
+        <button type="submit" class="ix-send" aria-label="send" disabled={sending || !text.trim()}>
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M10 4l-5 5M10 4l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </button>
       </form>
     </div>
   );
