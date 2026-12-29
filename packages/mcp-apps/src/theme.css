@@ -113,6 +113,12 @@ a { color: inherit; }
 .ix-open { background: none; border: 0; padding: 0; font: 500 11.5px var(--ix-mono); letter-spacing: 0; text-transform: none; color: var(--ix-dim); }
 .ix-open:hover { color: var(--ix-ink); }
 .ix-empty { padding: 14px 20px; color: var(--ix-dim); font-size: 13px; border-bottom: 1px solid var(--ix-line); }
+/* The outline shown while the first payload loads. */
+.ix-skeleton { max-width: 640px; margin: 0 auto; padding: 56px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+.ix-skel-bar, .ix-skel-card { background: var(--ix-line); border-radius: 6px; animation: ix-pulse 1.2s ease-in-out infinite alternate; }
+.ix-skel-bar { height: 14px; } .ix-skel-bar.w30 { width: 30%; } .ix-skel-bar.w60 { width: 60%; margin-bottom: 12px; }
+.ix-skel-card { height: 64px; border-radius: var(--ix-radius-card, 10px); }
+@keyframes ix-pulse { from { opacity: 0.55; } to { opacity: 1; } }
 .ix-err { color: var(--ix-danger); font: 400 12px var(--ix-mono); padding: 8px 20px; }
 
 /* ── Cards (web .sv-card / Hermes idx-card) ───────────────────────────── */

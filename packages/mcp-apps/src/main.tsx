@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { callTool, connected, inChatGpt, ready, requestMode, resultShape, useHost, type IndexTarget } from './bridge';
+import { callTool, connected, inChatGpt, requestMode, resultShape, settled, useHost, type IndexTarget } from './bridge';
 import { HomeView } from './views/home';
 
 type Json = Record<string, unknown>;
@@ -25,8 +25,27 @@ function targetFor(tool: string | undefined, input: Json | null, result: Json): 
   return { page: 'home' };
 }
 
-/** How long to wait for the host's tool result before opening Index home on our own. */
+/**
+ * How long to wait for the host's tool result before opening Index on our own:
+ * long when the host says a tool call opened the app, short when it doesn't
+ * (ChatGPT's sidebar opens the app with no tool call, so no result is coming).
+ */
 const NO_RESULT_MS = 3_000;
+const NO_TOOL_MS = 250;
+
+/*
+ * The last app payload, kept for this browser tab: ChatGPT loads the app
+ * afresh for every result and link, and painting the last view at once beats
+ * a loading line. It is replaced as soon as the fresh payload arrives. Where
+ * it opened is dropped, so a stale place never steers the new view.
+ */
+const CACHE_KEY = 'index:last-app';
+function cached(): Json | null {
+  try { const raw = sessionStorage.getItem(CACHE_KEY); return raw ? JSON.parse(raw) as Json : null; } catch { return null; }
+}
+function remember(payload: Json) {
+  try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ...payload, open: undefined, focus: null })); } catch { /* storage off */ }
+}
 
 /** Asked once per app: a host that grants it and then puts the app back inline must not be asked again. */
 let askedFullscreen = false;
@@ -73,7 +92,8 @@ function useLive(base: Json | null, resultKey: string) {
 }
 
 function Root() {
-  const { result, input, tool, displayMode, canDisplay } = useHost();
+  const { result, input, tool, link, displayMode, canDisplay } = useHost();
+  const [stale] = useState(cached);
   const [app, setApp] = useState<Json | null>(null);
   const [failed, setFailed] = useState<string | false>(false);
   // open_index already carries the whole app; any other result loads it, opened on its place.
@@ -91,16 +111,17 @@ function Root() {
       .then(setApp).catch((error: Error) => setFailed(error.message));
   }, [resultKey]);
   // A host that sends no tool result (or one we can't read) still gets Index: open home.
-  const latest = useRef(result);
-  latest.current = result;
+  // ChatGPT's sidebar opens with a deep link and no tool call: open right there.
+  const latest = useRef({ result, input });
+  latest.current = { result, input };
   useEffect(() => {
     if (!connected) return;
     const timer = window.setTimeout(() => {
-      if (latest.current) return;
-      void callTool('open_index', {}).then(setApp).catch((error: Error) => setFailed(error.message));
-    }, NO_RESULT_MS);
+      if (latest.current.result || latest.current.input) return;
+      void callTool('open_index', link ? { url: `https://index.network${link}` } : {}).then(setApp).catch((error: Error) => setFailed(error.message));
+    }, tool ? NO_RESULT_MS : NO_TOOL_MS);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [connected]);
   // In ChatGPT the app belongs in the right panel: ask once if it started inline.
   // Other hosts (Grok, Claude) keep it inline where they put it.
   useEffect(() => {
@@ -110,10 +131,25 @@ function Root() {
   }, [displayMode]);
   const base = whole ?? app;
   const { data, tick } = useLive(base, resultKey);
+  useEffect(() => { if (data) remember(data); }, [data]);
+  if (!settled) return stale ? <HomeView data={stale} /> : <Loading />;
   if (!connected) return <div class="ix-empty">couldn't connect to the chat app. reopen it to try again.</div>;
   if (failed) return <div class="ix-empty" title={`${failed} · tool result: ${resultShape}`}>couldn't open index. try again in a moment. <span class="ix-dim">({failed} · result: {resultShape})</span></div>;
-  if (!data) return <div class="ix-empty">loading index…</div>;
+  if (!data) return stale ? <HomeView data={stale} /> : <Loading />;
   return <HomeView data={data} tick={tick} />;
 }
 
-void ready.finally(() => render(<Root />, document.getElementById('root')!));
+/** The page's outline while the first payload loads: the nav and a few card shapes, no text to read. */
+function Loading() {
+  return (
+    <div class="ix-skeleton" aria-busy="true" aria-label="loading index">
+      <div class="ix-skel-bar w30" />
+      <div class="ix-skel-bar w60" />
+      <div class="ix-skel-card" />
+      <div class="ix-skel-card" />
+      <div class="ix-skel-card" />
+    </div>
+  );
+}
+
+render(<Root />, document.getElementById('root')!);

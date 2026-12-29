@@ -47,7 +47,9 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
       : { name: 'home' };
     const wanted = wantedOpportunity();
     const listed = open?.personId ? opportunities.find((o) => o.peer.userId === open.personId) : undefined;
-    const person = listed ?? (wanted ? opportunities.find((o) => o.id === wanted || o.id.startsWith(wanted)) ?? (focus?.id === wanted ? focus : null) : null);
+    const person = listed ?? (wanted ? opportunities.find((o) => o.id === wanted || o.id.startsWith(wanted)) ?? (focus?.id === wanted ? focus : null)
+      // A payload that came after the first paint brings its resolved match along.
+      ?? ((data.focus as Opportunity | null | undefined)?.id === wanted ? data.focus as Opportunity : null) : null);
     return { page, person };
   };
   // A person link whose match isn't in the list: the match open_index resolved for it.
