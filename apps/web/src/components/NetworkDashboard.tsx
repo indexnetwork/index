@@ -5,7 +5,7 @@ import { BUCKET_WORD, bucketLabel, DEFAULT_RANGE, DASHBOARD_PRESET_SET, fmtAgo, 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { Card, useTip } from "./NetworkDashboardKit";
-import { MarketBoard, MarketShare, OpportunityIndex, TradeFlows, UnmetDemand } from "./NetworkDashboardMarket";
+import { MarketBoard, UnmetDemand } from "./NetworkDashboardMarket";
 import { RangePicker } from "./NetworkDashboardRange";
 import "./NetworkDashboard.css";
 
@@ -117,8 +117,6 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
         <Daily series={activity.series} bucket={bucket} />
       </Card>}
 
-      {activity && <OpportunityIndex activity={activity} bucket={bucket} />}
-
       <div className="nd-grid">
         <Card title="what people are looking for" note={themes ? `themes from ${fmtCount(themes.items.reduce((s, t) => s + t.intents, 0))} live intents` : undefined} wide>
           {themes ? <ThemeMap themes={themes.items} /> : <Placeholder.Window rows={3} label="grouping intents into themes" />}
@@ -130,11 +128,7 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
 
       {themes && themes.items.length > 0 && <>
         <MarketBoard themes={themes.items} flows={themes.flows} phrase={phrase} slices={themes.slices ?? []} />
-        <TradeFlows themes={themes.items} flows={themes.flows} phrase={phrase} />
-        <div className="nd-grid nd-grid--2">
-          <UnmetDemand themes={themes.items} />
-          <MarketShare themes={themes.items} phrase={phrase} slices={themes.slices ?? []} />
-        </div>
+        <UnmetDemand themes={themes.items} />
       </>}
 
       {activity && <Activity activity={activity} phrase={phrase} bucket={bucket} />}
