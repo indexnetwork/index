@@ -45,11 +45,14 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
       : open?.page === 'intents' ? { name: 'intents' }
       : open?.page === 'profile' ? { name: 'profile' }
       : { name: 'home' };
-    const wanted = open?.opportunityId;
-    const person = open?.personId ? opportunities.find((o) => o.peer.userId === open.personId) ?? null
-      : wanted ? opportunities.find((o) => o.id === wanted || o.id.startsWith(wanted)) ?? (focus?.id === wanted ? focus : null) : null;
+    const wanted = wantedOpportunity();
+    const listed = open?.personId ? opportunities.find((o) => o.peer.userId === open.personId) : undefined;
+    const person = listed ?? (wanted ? opportunities.find((o) => o.id === wanted || o.id.startsWith(wanted)) ?? (focus?.id === wanted ? focus : null) : null);
     return { page, person };
   };
+  // A person link whose match isn't in the list: the match open_index resolved for it.
+  const wantedOpportunity = () => open?.opportunityId
+    ?? (open?.personId ? (data.open as IndexTarget | undefined)?.opportunityId : undefined);
   const [page, setPage] = useState<Page>(() => target().page);
   const [person, setPerson] = useState<Opportunity | null>(() => target().person);
   // Every new link lands in this same app: follow it.
@@ -59,10 +62,20 @@ export function HomeView({ data, tick = 0 }: { data: Record<string, unknown>; ti
     setPage(next.page);
     setPerson(next.person);
     // A match that isn't in the list (closed, or past the first page): fetch it.
-    const wanted = open?.opportunityId;
+    const fetchMatch = (opportunityId: string) => callTool('get_opportunity', { opportunityId })
+      .then((payload) => { const one = payload.opportunity as Opportunity; setFocus(one); setPerson(one); });
+    const wanted = wantedOpportunity();
     if (wanted && !next.person) {
-      void callTool('get_opportunity', { opportunityId: wanted })
-        .then((payload) => { const one = payload.opportunity as Opportunity; setFocus(one); setPerson(one); })
+      void fetchMatch(wanted).catch(() => undefined);
+    } else if (open?.personId && !next.person) {
+      // A person link this payload didn't resolve: find your match with them.
+      void callTool('get_person', { userId: open.personId, opportunitiesOnly: true })
+        .then((payload) => {
+          const order = ['pending', 'negotiating', 'accepted', 'rejected', 'expired'];
+          const ids = ((payload.opportunities as { id: string; status: string }[] | undefined) ?? [])
+            .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+          return ids[0] ? fetchMatch(ids[0].id) : undefined;
+        })
         .catch(() => undefined);
     }
   }, [openKey]);
