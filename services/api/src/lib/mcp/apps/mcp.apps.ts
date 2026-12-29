@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { McpServer } from '@modelcontextprotocol/server';
 
 import { WIDGET_VIEWS, widgetHtml, type WidgetView } from './widgets.generated';
@@ -20,7 +22,14 @@ export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 
 const WEB_APP_URL = (process.env.WEB_APP_URL || 'https://index.network').replace(/\/+$/, '');
 
-export const widgetUri = (view: WidgetView) => `ui://index/${view}.html`;
+/**
+ * Hosts cache an app by its ui:// address (Grok kept running the old build
+ * after a deploy), so the address carries a hash of the build: a new build
+ * is a new address and new results load it.
+ */
+const BUILD = createHash('sha256').update(WIDGET_VIEWS.map((view) => widgetHtml(view)).join('\n')).digest('hex').slice(0, 10);
+
+export const widgetUri = (view: WidgetView) => `ui://index/${view}-${BUILD}.html`;
 
 /**
  * Which tools show the Index app. Every one shows the same app in ChatGPT's
