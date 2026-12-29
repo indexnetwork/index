@@ -1317,14 +1317,16 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal): vo
           negotiationService.list(principal.userId, { withLastTurn: true }),
           userService.findWithGraph(principal.userId),
         ]);
-        // The agents' newest move in each open negotiation, for "in progress" (web home's live wire).
-        const moves = Object.fromEntries(incoming.flatMap((row) => row.settledAt === null && row.lastTurn ? [[row.opportunityId, {
+        const opportunities = 'error' in presented ? [] : presented.opportunities.map(opportunityCard);
+        // The agents' newest move in each open negotiation the app shows, for "in progress" (web home's
+        // live wire). Only the shown ones: every open negotiation came to ~180 KB, past what Grok lets an app take.
+        const shown = new Set([...opportunities.map((o) => o.id), input.opportunityId]);
+        const moves = Object.fromEntries(incoming.flatMap((row) => row.settledAt === null && row.lastTurn && shown.has(row.opportunityId) ? [[row.opportunityId, {
           own: row.lastTurn.seatUserId === principal.userId,
           action: row.lastTurn.action,
           message: row.lastTurn.message.slice(0, 280),
           at: row.lastTurn.createdAt,
         }]] : []));
-        const opportunities = 'error' in presented ? [] : presented.opportunities.map(opportunityCard);
         const intents = listed.intents.map(conciseIntent);
         const scopes = [
           ...listed.intents.map((intent) => intent.id),
