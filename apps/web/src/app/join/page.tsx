@@ -21,13 +21,13 @@ type Role = {
 };
 
 const QUESTIONS = [
-  "How does agency survive delegation? How can a person relinquish the search without relinquishing judgment?",
-  "How much of a private world must cross the boundary for two people to coordinate, and which flows remain appropriate to the context in which they arose?",
-  "Can self-sovereign agents, each faithful to a single person, produce collective outcomes without a shared objective function?",
-  "How do two strangers establish sufficient grounds for cooperation before they meet, without a mutual acquaintance and without generalized trust?",
-  "How does an agent earn the standing to speak for someone before they are known, legitimacy accumulated in the network rather than granted by a platform?",
-  "Which relationships were too expensive to discover until now, and what markets form at that new boundary?",
-  "The social graph records the ties that exist. What is the topology of the ones that might?",
+  { field: "HCI", q: "How does agency survive delegation? How can a person relinquish the search without relinquishing judgment?" },
+  { field: "Privacy", q: "How much of a private world must cross the boundary for two people to coordinate, and which flows remain appropriate to the context in which they arose?" },
+  { field: "AI alignment", q: "Can self-sovereign agents, each faithful to a single person, produce collective outcomes without a shared objective function?" },
+  { field: "Trust", q: "How do two strangers establish sufficient grounds for cooperation before they meet, without a mutual acquaintance and without generalized trust?" },
+  { field: "Trust", q: "How does an agent earn the standing to speak for someone before they are known, legitimacy accumulated in the network rather than granted by a platform?" },
+  { field: "Economics", q: "Which relationships were too expensive to discover until now, and what markets form at that new boundary?" },
+  { field: "Network science", q: "The social graph records the ties that exist. What is the topology of the ones that might?" },
 ];
 
 const ROLES: Role[] = [
@@ -157,7 +157,11 @@ function JoinPage() {
       <section className="site-section">
         <h2 className="site-h3 site-h3--sm">The open problems</h2>
         <ul className="join-questions">
-          {QUESTIONS.map((q) => <li key={q}>{q}</li>)}
+          {QUESTIONS.map(({ field, q }) => (
+            <li key={q}>
+              <span className="join-field">{field}.</span> {q}
+            </li>
+          ))}
         </ul>
         <p className="site-p">
           None of these has a known answer. If one of them keeps you up, that&rsquo;s the job.

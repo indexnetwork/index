@@ -1,6 +1,7 @@
 .join-questions {
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -10,6 +11,7 @@
   font-weight: 300;
   color: var(--body);
 }
+.join-field { font-weight: 500; color: var(--ink); }
 
 .join-role {
   display: flex;
