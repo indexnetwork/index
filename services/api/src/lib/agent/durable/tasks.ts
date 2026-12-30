@@ -138,6 +138,8 @@ export interface HostedWork {
   runNegotiate(userId: string, intent: Intent, opportunityId: string, turnKey: string, signal: AbortSignal): Promise<NegotiateRun>;
   report(userId: string, intentId: string, opportunityId: string, signal: AbortSignal): Promise<void>;
   morning(userId: string, intent: Intent, since: string | null, signal: AbortSignal): Promise<void>;
+  /** The owner's personal agent looks at every accept waiting on them and decides what goes out now. */
+  pace(userId: string, signal: AbortSignal): Promise<void>;
   onError(line: string): void;
   verbose(message: string, meta?: Record<string, unknown>): void;
 }
@@ -154,6 +156,7 @@ export interface NegotiateInput { userId: string; intentId: string; opportunityI
 export interface SettleInput { userId: string; intentId: string }
 export interface ReportInput { userId: string; intentId: string; opportunityId: string }
 export interface MorningInput { userId: string; intent: Intent; since: string | null }
+export interface PaceInput { userId: string }
 
 /** One task to make sure of. */
 export interface Ensure {
@@ -169,6 +172,7 @@ export const keys = {
   settle: (userId: string, intentId: string) => `settle:${userId}:${intentId}`,
   report: (userId: string, opportunityId: string) => `report:${userId}:${opportunityId}`,
   morning: (userId: string, intentId: string) => `morning:${userId}:${intentId}`,
+  pace: (userId: string) => `pace:${userId}`,
   unread: (userId: string, opportunityId: string) => `${userId}:${opportunityId}`,
   steer: (userId: string, intentId: string) => `${userId}:${intentId}`,
 };
@@ -454,12 +458,37 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
     create: (tx) => tx.createTask(Morning, { userId, intent, since }, top),
   });
 
+  /**
+   * One owner's personal agent pacing their accepts. One per owner: a reason
+   * to look again that arrives while it runs makes it run once more.
+   */
+  const Pace = defineTask<PaceInput, Run, null>({
+    name: 'index.personal.pace',
+    version: 1,
+    initial: () => RUN,
+    phases: {
+      run: async (task, runtime) => {
+        const { userId } = task.input;
+        await guarded(runtime, 'Personal agent pacing failed', () => work.pace(userId, runtime.signal));
+        return finish(runtime, keys.pace(userId), again);
+      },
+    },
+    abort: (task, runtime) => aborted(runtime, keys.pace(task.input.userId)),
+  });
+
+  const pace = (userId: string): Ensure => ({
+    key: keys.pace(userId),
+    again: true,
+    create: (tx) => tx.createTask(Pace, { userId }, top),
+  });
+
   return {
-    tasks: [Wake, Negotiate, Settle, Report, Morning],
+    tasks: [Wake, Negotiate, Settle, Report, Morning, Pace],
     wake,
     negotiate,
     settle,
     report,
     morning,
+    pace,
   };
 }

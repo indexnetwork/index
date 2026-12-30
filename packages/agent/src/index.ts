@@ -23,8 +23,8 @@ export type { NegotiateHook, Runtime } from "./host.ts";
 
 export { answerWith, createModel, emitModelCall, logCall, onModelCall, streamFor, toPiModel } from "./model.ts";
 // Pacing: the personal agent decides when an accept goes out, from the owner's engagement.
-export { createPacer, memoryWaiting, pacingStop, STARTING_MEMORY } from "./budget/pacer.ts";
-export type { Pacer, PacerOptions, WaitingStore, WaitingTurn } from "./budget/pacer.ts";
+export { createAcceptHandoff, decidePace, pacingStop, STARTING_MEMORY } from "./budget/pacer.ts";
+export type { AcceptHandoffOptions, MemoryFact, PaceDecision, PastDecision, WaitingStore, WaitingTurn } from "./budget/pacer.ts";
 export { createDecide, decideWith } from "./decide.ts";
 export type { Decide, DecideClientOptions } from "./decide.ts";
 export type { CallTags, Model, ModelCall, ModelClientOptions, RequestOptions, ToolAnswer } from "./model.ts";

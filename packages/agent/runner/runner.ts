@@ -18,8 +18,6 @@ export interface RunnerOptions {
   onError?: (error: unknown) => void;
   /** When set, decides each turn unless it calls `next`. */
   negotiate?: NegotiateHook;
-  /** When set, runs whenever one of the owner's introductions changes (an answer, an expiry, a new one): the pacer's look at what waits. */
-  onIntroductionChange?: () => Promise<void>;
 }
 
 export interface Runner {
@@ -323,11 +321,6 @@ export function startRunner(options: RunnerOptions): Runner {
       case "connected":
         log(`event ${event.type}`);
         void refresh().then(recoverAll).catch(onError);
-        break;
-      case "opportunity.status":
-        log(`event ${event.type} on ${event.data.opportunityId}: ${event.data.status}`);
-        // An answer or an expiry opens room; a new introduction (pending) only takes it.
-        if (options.onIntroductionChange && ["accepted", "rejected", "expired"].includes(event.data.status)) void options.onIntroductionChange().catch(onError);
         break;
       case "intent.created":
         log(`event ${event.type}: ${event.data.intentId}`);
