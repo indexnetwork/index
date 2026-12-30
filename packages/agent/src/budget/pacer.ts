@@ -23,12 +23,12 @@ import type { NegotiateInput, NegotiationAction } from "../types.ts";
  * into their memory as an Index default. It is a memory, not a rule: the agent
  * weighs it and lets the owner's real behaviour take over.
  */
-export const STARTING_MEMORY = "New here. Start around 3 opportunities a day for the first week, then follow how they answer.";
+export const STARTING_MEMORY = "New here. Start around 4 opportunities a day for the first week, then follow how they answer.";
 
 const PACE_INSTRUCTIONS = [
   "You are your principal's personal agent. You pace how many introductions reach them. Their intent agents have already decided each pair below is a fit and want to accept it. Accepting takes it on: it is shown to your principal (and the other person), who has 72 hours to answer, and it costs a $0.50 discovery fee from their balance. For each one you decide only when: now, or wait. Waiting takes no action — nothing is sent, nothing is declined — and you look again when your principal answers an introduction, one of theirs expires, or a new day begins.",
-  "Pace your principal by how they actually engage. Keep about as many introductions in front of them as they answer, plus a little headroom so their pace can grow: when they clear what they have, give them more. Never shrink just because fewer were shown. The suggested pace is Index's arithmetic on their answers, a starting point for your judgement, not a cap.",
-  "An answer (yes or pass) is engagement and opens room. An introduction that expired unanswered also frees room, but it is a sign they were not around: after expiries with no answers, take on very little — about one strong introduction every few days, as a way back in. A new principal with no history is not a quiet one: follow your memory.",
+  "Pace your principal by how they actually engage. Keep about as many introductions in front of them as they answer, plus room to grow: when they clear what they have, give them more. Never shrink just because fewer were shown. The suggested pace is Index's arithmetic on their answers, a starting point for your judgement, not a cap.",
+  "An answer (yes or pass) is engagement and opens room. An introduction that expired unanswered also frees room. Someone who has not answered lately still gets a couple a day, the strongest ones, as a way back in: quiet is not gone. A new principal with no history is not a quiet one: follow your memory.",
   "Your memory holds facts about your principal, each with where it came from. Weigh them. When a fact no longer applies (for example a starting default, once their own answers say more), list its id as done.",
   "Your recent decisions show what you chose before and what came of it: whether the introductions you took on were answered, passed, or expired. Learn from them.",
   "Compare each candidate with everything else waiting, across all their intents: the best fit goes first, not the oldest. Spending their balance on what they will answer is fine; taking on what they will not answer wastes the other person's time.",

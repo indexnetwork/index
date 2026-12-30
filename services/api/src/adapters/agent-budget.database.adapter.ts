@@ -50,6 +50,12 @@ const PACING_LOCK = 'pacing';
 /** How far back an owner's engagement is read for pacing. */
 const PACING_DAYS = 7;
 
+/** What the suggested pace adds on top of the answers a day, so an engaged owner's pace can grow. */
+const PACING_HEADROOM = 3;
+
+/** The suggested pace for an owner whose introductions expired with no answers: a couple a day, never none. */
+const PACING_QUIET = 2;
+
 /** @returns The first instant of `now`'s UTC month and of the month after. */
 export function monthOf(now: Date): { start: Date; end: Date } {
   return {
@@ -101,10 +107,10 @@ export interface PacingSignals {
   daysOnIndex: number;
   /**
    * Code's suggestion for how many introductions a day suit this owner:
-   * their answers per day plus one, so it never spirals down. Null when
-   * there is no evidence yet (a new owner) — the agent's starting memory
-   * covers that. Zero when the owner has gone quiet (things expire, nothing
-   * is answered).
+   * their answers per day plus {@link PACING_HEADROOM}, so it never spirals
+   * down. Null when there is no evidence yet (a new owner) — the agent's
+   * starting memory covers that. {@link PACING_QUIET} when the owner has gone
+   * quiet (things expire, nothing is answered).
    */
   suggestedPace: number | null;
 }
@@ -214,8 +220,8 @@ export class AgentBudgetDatabaseAdapter {
     const monthlyCents = await this.monthlyCents(db, userId, agentId);
     const balanceCents = Math.max(0, monthlyCents - await this.spentThisMonth(db, userId, agentId, now) - await this.reservedCents(db, userId, ''));
     const suggestedPace = answered > 0
-      ? Math.min(PACING_CEILING, Math.ceil(answered / PACING_DAYS) + 1)
-      : expired > 0 ? 0 : null;
+      ? Math.min(PACING_CEILING, Math.ceil(answered / PACING_DAYS) + PACING_HEADROOM)
+      : expired > 0 ? PACING_QUIET : null;
     return {
       ceiling: PACING_CEILING,
       agreementsToday: await this.agreementsToday(db, userId, now),
