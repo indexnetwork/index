@@ -1,14 +1,11 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
 
-import SuggestContact from "@/components/intents-home/SuggestContact";
 import { useConversations } from "@/contexts/APIContext";
 import { AGENT_DM_ID } from "@/services/conversation";
 import type { NegotiationSummary } from "@/services/negotiations";
-import { createIntroducerService } from "@/services/introducer";
-import { useAuthenticatedAPI } from "@/lib/api";
 
-type Mode = "context" | "offer" | "suggest";
+export type TheirAgentMode = "context" | "offer";
+type Mode = TheirAgentMode;
 
 /** What you can put on the table, in the words the message to your agent uses. */
 const OFFERS = [
@@ -21,37 +18,38 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
  * At the top of a person's pane, the ways to reach the other person's agent: hand it
- * new context, make it an offer, or point it to someone else. Context and
- * offers go to your own agent for this pair, which carries them into the talk
- * and reopens it when they change things; their agent still decides what
- * reaches its owner. "Not me, but…" pairs one of your people with their intent.
+ * new context or make it an offer. Both go to your own agent for this pair, which
+ * carries them into the talk and reopens it when they change things; their agent
+ * still decides what reaches its owner.
  */
-export default function TheirAgent({ negotiation, name }: {
+export default function TheirAgent({ negotiation, name, mode, onMode }: {
   negotiation: NegotiationSummary;
   /** Their full name. */
   name: string;
+  /** Which way in is open, picked with the buttons in the pane's header. */
+  mode: Mode | null;
+  onMode: (mode: Mode | null) => void;
 }) {
   const conversations = useConversations();
-  const api = useAuthenticatedAPI();
-  const introducer = useMemo(() => createIntroducerService(api), [api]);
-  const [mode, setMode] = useState<Mode | null>(null);
   const [text, setText] = useState("");
   const [offer, setOffer] = useState<(typeof OFFERS)[number] | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [added, setAdded] = useState(false);
   const them = first(name);
   // Your agent's conversation for this pair: the intent's, or the pair's own when no intent of yours is in it.
   const scope = negotiation.intentId ?? `opportunity:${negotiation.opportunityId}`;
-  const theirIntentId = negotiation.counterparty.intentId;
 
-  const pick = (next: Mode) => {
-    setMode(mode === next ? null : next);
+  // A new way in starts from an empty form.
+  const [shown, setShown] = useState(mode);
+  if (mode !== shown) {
+    setShown(mode);
     setText("");
     setOffer(null);
     setError(null);
-  };
+    if (mode) setDone(null);
+  }
+  const setMode = onMode;
 
   const send = async () => {
     const note = text.trim();
@@ -76,17 +74,11 @@ export default function TheirAgent({ negotiation, name }: {
   };
 
   const ready = mode === "offer" ? !!offer : !!text.trim();
+  if (!mode && !done && !error) return null;
 
   return (
     <div className="sv-ta">
-      <h4 className="sv-h4">talk to {them}&apos;s agent</h4>
-      <div className="sv-chips one">
-        <button type="button" className={`sv-chip ghost${mode === "context" ? " picked" : ""}`} onClick={() => pick("context")}>add context</button>
-        <button type="button" className={`sv-chip ghost${mode === "offer" ? " picked" : ""}`} onClick={() => pick("offer")}>make an offer</button>
-        {theirIntentId && (
-          <button type="button" className={`sv-chip ghost${mode === "suggest" ? " picked" : ""}`} onClick={() => pick("suggest")}>not me, but…</button>
-        )}
-      </div>
+      {mode && <h4 className="sv-h4">{mode === "context" ? "add context" : "make an offer"} · to {them}&apos;s agent</h4>}
 
       {(mode === "context" || mode === "offer") && (
         <form className="sv-hp-write" onSubmit={(event) => { event.preventDefault(); if (ready && !sending) void send(); }}>
@@ -122,26 +114,35 @@ export default function TheirAgent({ negotiation, name }: {
         </form>
       )}
 
-      {mode === "suggest" && theirIntentId && (
-        <SuggestContact
-          forName={them}
-          search={(q) => introducer.helpContacts(q, theirIntentId)}
-          onPick={async (contact) => {
-            await introducer.suggest(theirIntentId, contact.id);
-            setAdded(true);
-          }}
-          onIntroduce={async (member, context) => {
-            const sent = await introducer.introduceMember(theirIntentId, member.id, context);
-            return sent.dryRun ? "test" as const : sent.outcome;
-          }}
-        />
-      )}
-
-      {added && mode === "suggest" && (
-        <div className="sv-via sv-ta-done">added to <Link to="/introduce">introduce ›</Link>, with an intro to write there.</div>
-      )}
       {done && !mode && <div className="sv-via sv-ta-done">{done}</div>}
       {error && <div className="sv-hp-err">{error}</div>}
     </div>
   );
+}
+
+/**
+ * The pane header's buttons for someone you're in talks with, where accept
+ * and pass sit when it's waiting on you: each opens its form at the top of
+ * the summary; pressed again, it closes.
+ */
+export function TheirAgentActions({ mode, onMode }: {
+  mode: Mode | null;
+  onMode: (mode: Mode | null) => void;
+}) {
+  const button = (key: Mode, label: string) => (
+    <button type="button" className="sv-btn" aria-pressed={mode === key} onClick={() => onMode(mode === key ? null : key)}>{label}</button>
+  );
+  return (
+    <>
+      {button("context", "add context")}
+      {button("offer", "offer")}
+    </>
+  );
+}
+
+/** Your newest talk with this person that hasn't ended: what their agent is reached through. */
+export function useOpenTalk(userId: string | undefined, negotiations: NegotiationSummary[] | undefined): NegotiationSummary | null {
+  return useMemo(() => (negotiations ?? [])
+    .filter((n) => n.counterparty.userId === userId && n.outcome === null)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null, [negotiations, userId]);
 }

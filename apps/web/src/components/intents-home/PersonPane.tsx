@@ -18,7 +18,10 @@ import { resolveSocials } from "@/lib/socials";
 import { SOCIAL_ICONS } from "@/components/SocialIcons";
 import type { RadarCardItem } from "@/services/opportunities";
 import { OpportunityExpiration } from "@/components/intents-home/OpportunityExpiration";
-import TheirAgent from "@/components/intents-home/TheirAgent";
+import TheirAgent, { TheirAgentActions, useOpenTalk, type TheirAgentMode } from "@/components/intents-home/TheirAgent";
+
+// Add context / offer to their agent is switched off for now; flip to bring it back.
+const THEIR_AGENT_ENABLED = false;
 import { useOptionalConversation } from "@/contexts/ConversationContext";
 
 export type PersonTab = "summary" | "chat";
@@ -98,10 +101,16 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
   // Once opened, the chat stays mounted behind summary, so a half-typed message survives the switch.
   const [chatOpened, setChatOpened] = useState(showChat);
   if (showChat && !chatOpened) setChatOpened(true);
+  // Their agent, reached through your newest open talk with them. Its buttons take the
+  // header's action area when nothing is waiting on you there (accept and pass come first).
+  const openTalk = useOpenTalk(person.userId, useOptionalConversation()?.negotiations);
+  const talk = THEIR_AGENT_ENABLED ? openTalk : null;
+  const [talkMode, setTalkMode] = useState<TheirAgentMode | null>(null);
+  const headActions = actions ?? (talk ? <TheirAgentActions mode={talkMode} onMode={(mode) => { setTalkMode(mode); if (mode) onTab("summary"); }} /> : undefined);
 
   return (
     <div className="sv-person" aria-label={`you and ${first}`}>
-      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} linked={linked} actions={actions} onClose={onClose}>
+      <PersonHead person={person} handle={profile?.username ? `@${profile.username}` : null} linked={linked} actions={headActions} onClose={onClose}>
         <div className="sv-tabs" role="tablist" aria-label={`${first}: summary or chat`}>
           <button type="button" role="tab" data-sv-key="tab-summary" aria-current={!showChat} onClick={() => onTab("summary")}>summary</button>
           <button type="button" role="tab" data-sv-key="tab-chat" aria-current={showChat} onClick={() => onTab("chat")}>
@@ -120,7 +129,10 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
       )}
       {!showChat && (
         <>
-          <div className="sv-body sv-sum" role="tabpanel">{summary}</div>
+          <div className="sv-body sv-sum" role="tabpanel">
+            {talk && !actions && <TheirAgent key={talk.opportunityId} negotiation={talk} name={talk.counterparty.name || person.name} mode={talkMode} onMode={setTalkMode} />}
+            {summary}
+          </div>
           {foot && <div className="sv-bar">{foot}</div>}
         </>
       )}
@@ -225,11 +237,6 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
 }) {
   const profileId = notOnIndex ? undefined : userId;
   const viewerId = useAuthContext().user?.id;
-  const negotiations = useOptionalConversation()?.negotiations;
-  // Your newest talk with them that hasn't ended: what "talk to their agent" acts on.
-  const talk = useMemo(() => (negotiations ?? [])
-    .filter((n) => n.counterparty.userId === userId && n.outcome === null)
-    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null, [negotiations, userId]);
   // Ghosts have no bio or networks of their own, but their socials still show.
   const profile = useProfile(userId);
   const networksApi = useNetworks();
@@ -345,9 +352,6 @@ export function PersonSummary({ userId, notOnIndex, focusId, openId, why, none, 
 
   return (
     <>
-      {/* Their agent, reachable from the person: through your newest talk with them that hasn't ended. */}
-      {talk && <TheirAgent key={talk.opportunityId} negotiation={talk} name={talk.counterparty.name || "them"} />}
-
       {profileId && (
         <>
           <h4 className="sv-h4">bio</h4>

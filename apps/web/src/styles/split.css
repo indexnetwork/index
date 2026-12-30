@@ -873,16 +873,11 @@ span.sv-hp-who { flex: none; display: inline-flex; }
 /* The invite's own words, editable in place: they read as the message until you click into them. */
 .sv-wmsg .sv-wedit { display: block; width: 100%; margin: 0 -6px; padding: 2px 6px; box-sizing: content-box; field-sizing: content; min-height: 1.5em; resize: none; overflow: hidden; background: transparent; border: 0; border-radius: 3px; font: inherit; line-height: inherit; color: inherit; outline: none; }
 .sv-wbar .sv-via { max-width: 46ch; text-align: right; }
-/* "skip" on a folded contact, beside the chevron, like the skip under a question. */
-.sv-hp-c { position: relative; }
-.sv .sv-hp-c:not(.on) > .sv-hp-line { padding-right: 86px; }
-.sv .sv-hp-c > .sv-hp-chev, .sv .sv-hp-c:not(.on) .sv-hp-chev { position: absolute; right: 20px; top: 50%; margin-top: -7px; }
-.sv .sv-hp-skipc { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); }
 
-/* person pane, top of summary: talk to their agent (add context, make an offer, or point them to someone else) */
-.sv-ta { margin-bottom: 16px; cursor: default; }
+/* person pane: the header's add context / offer open their form at the top of the summary */
+.sv-ta { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--sv-line); cursor: default; }
 .sv-ta .sv-h4 { margin-top: 0; }
+.sv .sv-pact .sv-btn[aria-pressed="true"] { background: var(--sv-ink); color: var(--sv-paper); }
 .sv-ta .sv-hp-write textarea { margin-top: 0; }
 .sv-ta-offers { margin-bottom: 8px; }
 .sv-ta-done { margin-top: 8px; font-size: 12px; }
-.sv-ta .sv-hp-add { margin-top: 8px; }
