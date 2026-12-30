@@ -19,6 +19,9 @@ import { SOCIAL_ICONS } from "@/components/SocialIcons";
 import type { RadarCardItem } from "@/services/opportunities";
 import { OpportunityExpiration } from "@/components/intents-home/OpportunityExpiration";
 import TheirAgent, { TheirAgentActions, useOpenTalk, type TheirAgentMode } from "@/components/intents-home/TheirAgent";
+
+// Add context / offer to their agent is switched off for now; flip to bring it back.
+const THEIR_AGENT_ENABLED = false;
 import { useOptionalConversation } from "@/contexts/ConversationContext";
 
 export type PersonTab = "summary" | "chat";
@@ -100,7 +103,8 @@ export function PersonPane({ person, tab, onTab, chatOff, chatCount, onClose, li
   if (showChat && !chatOpened) setChatOpened(true);
   // Their agent, reached through your newest open talk with them. Its buttons take the
   // header's action area when nothing is waiting on you there (accept and pass come first).
-  const talk = useOpenTalk(person.userId, useOptionalConversation()?.negotiations);
+  const openTalk = useOpenTalk(person.userId, useOptionalConversation()?.negotiations);
+  const talk = THEIR_AGENT_ENABLED ? openTalk : null;
   const [talkMode, setTalkMode] = useState<TheirAgentMode | null>(null);
   const headActions = actions ?? (talk ? <TheirAgentActions mode={talkMode} onMode={(mode) => { setTalkMode(mode); if (mode) onTab("summary"); }} /> : undefined);
 
