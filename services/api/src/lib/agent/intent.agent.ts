@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createRegistry, defineExtension, type JsonObject } from '@earendil-works/pi-durable';
 import * as Sentry from '@sentry/bun';
 
-import { closeInitiation, createBudgetPlanner, encodeActions, expireUnanswered, inboxFull, owedWork, runMorning, runNegotiate, runReport, runWake, type Decide, type BudgetPlanner, type Intent, type Model, type QueuedTurn, type QueueStore } from '@indexnetwork/agent';
+import { closeInitiation, createBudgetPlanner, createPacer, encodeActions, expireUnanswered, inboxFull, owedWork, runMorning, runNegotiate, runReport, runWake, type Decide, type BudgetPlanner, type Intent, type Model, type Pacer, type QueuedTurn, type QueueStore, type WaitingStore, type WaitingTurn } from '@indexnetwork/agent';
 
 import { AgentDatabaseAdapter } from '../../adapters/agent.database.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
@@ -23,7 +23,7 @@ import { isDormant } from '../../adapters/dormancy.database.adapter';
 import { isProfileHeld } from '../../adapters/profile-hold.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../../adapters/question-groups.database.adapter';
 import { createRedisClient } from '../../adapters/cache.adapter';
-import { budgetEnabled } from '../../services/agent-budget.service';
+import { budgetEnabled, pacingEnabled } from '../../services/agent-budget.service';
 import { intentService } from '../../services/intent.service';
 import { introducerService } from '../../services/introducer.service';
 import { log } from '../log';
@@ -32,7 +32,7 @@ import { ackPendingUserEvents, ackUserEvent, ensureUserEventGroup, readUserEvent
 import { HostedIndex } from './hosted.index';
 import { DurableStore } from './durable/store';
 import { sweepTasks, type Sweep } from './durable/sweeps';
-import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, recoveryMark, wakeState, type Ensure, type HostedWork } from './durable/tasks';
+import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, recoveryMark, WaitingDoc, wakeState, type Ensure, type HostedWork } from './durable/tasks';
 import { networkedIntentIds } from './morning.store';
 
 const logger = log.agent.from('IntentAgent');
@@ -105,6 +105,10 @@ export class IntentAgent {
 
   /** Collects each owner's paid turns and spends them best-first each morning, when Index charges for them. */
   private readonly planner?: BudgetPlanner;
+  /** Under pacing, in place of the planner: the agent decides when each accept goes out, from its owner's engagement. */
+  private readonly pacer?: Pacer;
+  /** Owners whose waiting accepts are being looked at again, one pass at a time. */
+  private readonly relooking = new Set<string>();
 
   constructor(private readonly model: Model, private readonly decide: Decide | undefined, private readonly options: IntentAgentOptions) {
     const work: HostedWork = {
@@ -168,9 +172,17 @@ export class IntentAgent {
         if (dropped) logger.warn('Dropped dead hosted tasks', { dropped });
         const started = await this.store.commit((tx) => sweeps.ensureAll(tx));
         if (started.length) logger.info('Sweeps scheduled', { sweeps: started });
+        if (this.pacer) await this.migrateQueue();
       },
     });
-    if (budgetEnabled()) {
+    if (pacingEnabled()) {
+      this.pacer = createPacer({
+        model,
+        waiting: this.waitingStore(),
+        readBudget: (userId) => new HostedIndex(userId).getBudget(),
+        log: (line) => { logger.verbose(line.trim()); },
+      });
+    } else if (budgetEnabled()) {
       this.planner = createBudgetPlanner({
         model,
         queue: this.queue(),
@@ -219,7 +231,15 @@ export class IntentAgent {
     });
     // An accept the budget deferred left its turn untaken, and nothing else
     // will move it: a new day's budget is the moment to try it again.
-    if (this.planner) {
+    // Under pacing, an accept left for later waits on its own list and is not run again here.
+    if (this.pacer) {
+      const owed: Ensure[] = [];
+      for (const opportunityId of (await owedWork(index, intent)).negotiate) {
+        if (await this.pacer.isWaiting(userId, opportunityId)) continue;
+        owed.push(this.hosted.negotiate(userId, intent.id, opportunityId));
+      }
+      this.enqueue(owed);
+    } else if (this.planner) {
       const owed: Ensure[] = [];
       for (const opportunityId of (await owedWork(index, intent)).negotiate) {
         if (await this.planner.isQueued(userId, opportunityId)) continue;
@@ -277,6 +297,88 @@ export class IntentAgent {
       }),
       owners: () => store().commit(async (tx) => Object.keys((await tx.doc(HostedDoc)).queued)),
     };
+  }
+
+  /** Under pacing, the accepts each owner's agent left for later, kept in the durable store so a deploy does not drop them. */
+  private waitingStore(): WaitingStore {
+    const store = () => this.store;
+    return {
+      list: (userId) => store().commit(async (tx) => plain<WaitingTurn[]>(Object.values((await tx.doc(WaitingDoc, userId, null)).turns))),
+      get: (userId, opportunityId) => store().commit(async (tx) => {
+        const turn = (await tx.doc(WaitingDoc, userId, null)).turns[opportunityId];
+        return turn ? plain<WaitingTurn>(turn) : undefined;
+      }),
+      put: (item) => store().commit(async (tx) => {
+        (await tx.doc(WaitingDoc, item.userId, null)).turns[item.opportunityId] = plain<JsonObject>(item);
+      }),
+      remove: (userId, opportunityId) => store().commit(async (tx) => {
+        delete (await tx.doc(WaitingDoc, userId, null)).turns[opportunityId];
+      }),
+    };
+  }
+
+  /**
+   * Under pacing, once: every paid turn the old planner queued becomes an
+   * accept waiting for its owner's room, with the negotiator's message kept,
+   * so nothing queued is declined or run again. Then each of those owners'
+   * agents looks at what waits. Idempotent: an emptied queue moves nothing.
+   */
+  private async migrateQueue(): Promise<void> {
+    const moved = await this.store.commit(async (tx) => {
+      const hosted = await tx.doc(HostedDoc);
+      const owners: Record<string, number> = {};
+      for (const userId of Object.keys(hosted.queued)) {
+        const queue = await tx.doc(QueueDoc, userId, null);
+        const waiting = await tx.doc(WaitingDoc, userId, null);
+        for (const [opportunityId, raw] of Object.entries(queue.turns)) {
+          const item = plain<QueuedTurn>(raw);
+          if (!waiting.turns[opportunityId]) {
+            const turn: WaitingTurn = {
+              userId, intentId: item.intentId, opportunityId, turn: item.turn,
+              summary: JSON.stringify({ acceptMessage: item.turn.message, earlierNote: item.reason }),
+              since: new Date().toISOString(),
+            };
+            waiting.turns[opportunityId] = plain<JsonObject>(turn);
+          }
+          owners[userId] = (owners[userId] ?? 0) + 1;
+        }
+        queue.turns = {};
+        delete hosted.queued[userId];
+      }
+      return owners;
+    });
+    const owners = Object.keys(moved);
+    if (!owners.length) return;
+    logger.info('Queued accepts moved to waiting', { owners: owners.length, turns: Object.values(moved).reduce((a, b) => a + b, 0) });
+    for (const userId of owners) void this.relook(userId).catch((error: unknown) => { logger.error('Pacing relook failed', { userId, error: error instanceof Error ? error.message : String(error) }); });
+  }
+
+  /**
+   * Under pacing: something changed for this owner (they answered an
+   * introduction, one of theirs expired, a new one reached them), so their
+   * agent looks again at the accepts it left for later.
+   *
+   * @param userId - The owner.
+   */
+  private async relook(userId: string): Promise<void> {
+    if (!this.running || !this.pacer || this.relooking.has(userId)) return;
+    this.relooking.add(userId);
+    try {
+      if (!await this.pacer.waitingCount(userId) || !await this.holdsSeat(userId)) return;
+      const index = new HostedIndex(userId);
+      const result = await this.pacer.relook(userId, async (opportunityId, turn) => {
+        try {
+          await index.submitTurn(opportunityId, turn);
+          return true;
+        } catch (error) {
+          logger.verbose('Waiting accept not taken', { userId, opportunityId, error: error instanceof Error ? error.message : String(error) });
+          return false;
+        }
+      }, this.abort.signal);
+      logger.info('Pacing relook', { userId, ...result });
+    } finally {
+      this.relooking.delete(userId);
+    }
   }
 
   /** Make sure of these tasks, in the background: a failure is logged, and the next event or restart recovers. */
@@ -447,6 +549,7 @@ export class IntentAgent {
 
     const items: Ensure[] = [];
     let refill = false;
+    let relook = false;
     let welcome = false;
     let steer: string | undefined;
     switch (frame.type) {
@@ -454,6 +557,10 @@ export class IntentAgent {
         if (intentId && opportunityId) items.push(this.hosted.negotiate(userId, intentId, opportunityId));
         // A counterpart answering one of this owner's proposals frees its slot.
         refill = true;
+        break;
+      case 'opportunity.status':
+        // Under pacing, an answer, an expiry or a new introduction changes the owner's room: look again at what waits.
+        relook = !!this.pacer;
         break;
       case 'negotiation.settled':
         // An introduced pair's talks ended: tell whoever introduced them how it went.
@@ -497,6 +604,7 @@ export class IntentAgent {
         this.steer.set(inbox, [...this.steer.get(inbox) ?? [], steer]);
       }
     }
+    if (relook) void this.relook(userId).catch((error: unknown) => { logger.error('Pacing relook failed', { userId, error: error instanceof Error ? error.message : String(error) }); });
     if (refill) void this.refill(userId).catch((error: unknown) => { logger.error('Refill failed', { userId, error: error instanceof Error ? error.message : String(error) }); });
     if (welcome) void this.welcomeBack(userId).catch((error: unknown) => { logger.error('Welcome back failed', { userId, error: error instanceof Error ? error.message : String(error) }); });
   }
@@ -575,7 +683,7 @@ export class IntentAgent {
     return {
       model: this.model,
       ...(this.decide ? { decide: this.decide } : {}),
-      ...(this.planner ? { negotiate: this.planner.hook } : {}),
+      ...(this.pacer ? { negotiate: this.pacer.hook } : this.planner ? { negotiate: this.planner.hook } : {}),
       signal,
       log: (line: string) => { logger.verbose(line.trim()); },
     };
@@ -663,6 +771,8 @@ export class IntentAgent {
         marks[item.key] = recoveryMark(now, wakeState(negotiations));
       }
       for (const opportunityId of owed.negotiate) {
+        // An accept the pacer left for later is not owed a run: it waits for its owner's room.
+        if (this.pacer && await this.pacer.isWaiting(userId, opportunityId)) continue;
         const item = this.hosted.negotiate(userId, intentId, opportunityId);
         items.push(item);
         marks[item.key] = recoveryMark(now, `${turns.get(opportunityId) ?? ''}`);

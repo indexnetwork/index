@@ -285,6 +285,30 @@ export interface AgentBudget {
   /** The most proposals Index lets stand at once; a proposal past it is refused. */
   openProposalLimit?: number;
   intents: IntentSpend[];
+  /** Present only when Index runs the pacing model: the agent paces its owner by these, and code enforces only the ceiling and the balance. */
+  pacing?: AgentPacing;
+}
+
+/** What an owner's agent paces them by. All of it is the owner's own; nothing about anyone else. */
+export interface AgentPacing {
+  /** The most introductions the owner may take on in one UTC day, from either side's yes. A safety ceiling, not a pace. */
+  ceiling: number;
+  /** Introductions the owner took on today (UTC). */
+  agreementsToday: number;
+  /** What the owner can still spend on discovery fees, in cents. */
+  balanceCents: number;
+  /** Introductions shown to the owner that they have not answered yet. */
+  shownUnanswered: number;
+  /** Yes or pass answers the owner gave over the last `days` days. */
+  answered: number;
+  /** Introductions that expired on the owner unanswered over the last `days` days. */
+  expired: number;
+  /** The window `answered` and `expired` cover. */
+  days: number;
+  /** Whole days since the owner joined. */
+  daysOnIndex: number;
+  /** Index's suggestion, as input only: answers a day plus one; 0 when the owner went quiet; null when there is no evidence yet. */
+  suggestedPace: number | null;
 }
 
 export interface Index {

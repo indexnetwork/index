@@ -27,6 +27,9 @@ export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, mem
 export type { BudgetGateOptions, BudgetPlanner, QueuedTurn, QueueStore } from "./budget/gate.ts";
 export { pace, inboxFull, proposalsFull, verdictFor, FLOOR, STRETCH_BAR, CEILING, INBOX_DAYS } from "./budget/pace.ts";
 export type { Pace, Verdict } from "./budget/pace.ts";
+// The pacing model: the personal agent decides when an accept goes out, from the owner's engagement.
+export { createPacer, memoryWaiting, STARTING_MEMORY } from "./budget/pacer.ts";
+export type { Pacer, PacerOptions, WaitingStore, WaitingTurn } from "./budget/pacer.ts";
 export { createDecide, decideWith } from "./decide.ts";
 export type { Decide, DecideClientOptions } from "./decide.ts";
 export type { CallTags, Model, ModelCall, ModelClientOptions, RequestOptions, ToolAnswer } from "./model.ts";

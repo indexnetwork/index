@@ -1,8 +1,8 @@
 import { AgentDatabaseAdapter } from '../adapters/agent.database.adapter';
-import { AgentBudgetDatabaseAdapter, budgetEnabled, HOSTED_AGENT_ID, MAX_MONTHLY_CENTS, type AgentBudgetStatus } from '../adapters/agent-budget.database.adapter';
+import { AgentBudgetDatabaseAdapter, budgetEnabled, HOSTED_AGENT_ID, MAX_MONTHLY_CENTS, pacingEnabled, type AgentBudgetStatus } from '../adapters/agent-budget.database.adapter';
 
 export type { AgentBudgetStatus };
-export { budgetEnabled, HOSTED_AGENT_ID, MAX_MONTHLY_CENTS };
+export { budgetEnabled, HOSTED_AGENT_ID, MAX_MONTHLY_CENTS, pacingEnabled };
 
 /** What each of an owner's agents may spend, and what it has spent. */
 export class AgentBudgetService {

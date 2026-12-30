@@ -68,6 +68,20 @@ export const QueueDoc = defineDocFamily<{ turns: Record<string, JsonObject>; spe
 });
 
 /**
+ * Under pacing: an owner's accepts their agent decided on but left for later.
+ * No count of mornings and no expiry: each one waits until the agent takes it
+ * on, or its negotiation moves on.
+ */
+export const WaitingDoc = defineDocFamily<{ turns: Record<string, JsonObject> }, null>({
+  family: true,
+  kind: 'index.hosted.waiting',
+  version: 1,
+  scope: 'session',
+  initial: () => ({ turns: {} }),
+  checkpointWhen,
+});
+
+/**
  * What a restart's catch-up last took up for an owner, by task key: the day
  * and the negotiation state the work stood on. A restart skips what has not
  * moved since, so a turn held by a full inbox or the budget is not run

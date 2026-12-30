@@ -5,6 +5,7 @@ export {
 } from "./client.ts";
 export type {
   AgentBudget,
+  AgentPacing,
   ConnectedEvent,
   ConversationMessage,
   Counterparty,

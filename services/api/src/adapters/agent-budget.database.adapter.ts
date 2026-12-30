@@ -15,6 +15,7 @@
 import { activeIntentLifecycleWhere, and, count, db, eq, gte, isNull, or, schema, sql } from './database.shared';
 
 import { SYSTEM_AGENT_IDS } from './agent.database.adapter';
+import { pacingEnabled } from './agent-pacing.flag';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -62,6 +63,15 @@ const DAY_MS = 86_400_000;
 export function budgetEnabled(): boolean {
   return process.env.AGENT_BUDGET_ENABLED === 'true';
 }
+
+export { pacingEnabled };
+
+/** Under pacing, the most introductions an owner may take on in one UTC day, whichever side's yes settled them: a safety ceiling, not a pace. */
+export const PACING_CEILING = 8;
+/** Under pacing the ceiling is the owner's, across all their agents, so its count is serialised per owner. */
+const PACING_LOCK = 'pacing';
+/** How far back an owner's engagement is read for pacing. */
+const PACING_DAYS = 7;
 
 /** @returns The first instant of `now`'s UTC month and of the month after. */
 export function monthOf(now: Date): { start: Date; end: Date } {
@@ -112,6 +122,40 @@ export interface AgentBudgetStatus {
   /** The most proposals Index lets stand at once ({@link OPEN_PROPOSALS}). */
   openProposalLimit: number;
   intents: IntentSpendRecord[];
+  /** Present only under the pacing model: what the agent paces its owner by. */
+  pacing?: PacingSignals;
+}
+
+/**
+ * What an owner's agent reads to pace them, all of it the owner's own. The
+ * suggested pace is input for the agent's judgement, never a cap: only
+ * {@link PACING_CEILING} and the balance are enforced.
+ */
+export interface PacingSignals {
+  /** The hard daily ceiling on introductions taken on. */
+  ceiling: number;
+  /** Introductions this owner took on today (UTC), from either side's yes. */
+  agreementsToday: number;
+  /** What the owner can still spend, in cents. */
+  balanceCents: number;
+  /** Introductions shown to the owner that they have not answered yet. */
+  shownUnanswered: number;
+  /** Yes or pass answers the owner gave over the last {@link PACING_DAYS} days. */
+  answered: number;
+  /** Introductions shown to the owner that expired unanswered over the same days. */
+  expired: number;
+  /** The window those counts cover, in days. */
+  days: number;
+  /** Whole days since the owner joined Index. */
+  daysOnIndex: number;
+  /**
+   * Code's suggestion for how many introductions a day suit this owner:
+   * their answers per day plus one, so it never spirals down. Null when
+   * there is no evidence yet (a new owner) — the agent's starting memory
+   * covers that. Zero when the owner has gone quiet (things expire, nothing
+   * is answered).
+   */
+  suggestedPace: number | null;
 }
 
 export class AgentBudgetDatabaseAdapter {
@@ -140,7 +184,7 @@ export class AgentBudgetDatabaseAdapter {
   }
 
   /** @returns What this budget spent this month, in cents. */
-  private static async spentThisMonth(tx: Transaction, userId: string, agentId: string, now: Date): Promise<number> {
+  private static async spentThisMonth(tx: typeof db | Transaction, userId: string, agentId: string, now: Date): Promise<number> {
     const [{ spent }] = await tx.select({ spent: sql<number>`coalesce(sum(${schema.agentSpend.amountCents}), 0)::int` })
       .from(schema.agentSpend)
       .where(and(eq(schema.agentSpend.userId, userId), eq(schema.agentSpend.agentId, agentId), gte(schema.agentSpend.createdAt, monthOf(now).start)));
@@ -155,7 +199,7 @@ export class AgentBudgetDatabaseAdapter {
    *
    * @param except - The negotiation being decided now, counted by the caller itself.
    */
-  private static async reservedCents(tx: Transaction, userId: string, except: string): Promise<number> {
+  private static async reservedCents(tx: typeof db | Transaction, userId: string, except: string): Promise<number> {
     return await this.openProposals(tx, userId, except) * ACCEPT_CENTS;
   }
 
@@ -208,6 +252,58 @@ export class AgentBudgetDatabaseAdapter {
     return waiting > INBOX_DAYS * reviewsPerDay;
   }
 
+  /** @returns How many introductions this owner took on since the start of today (UTC), across all their agents and from either side's yes. */
+  private static async agreementsToday(connection: typeof db | Transaction, userId: string, now: Date): Promise<number> {
+    const [{ n }] = await connection.select({ n: count() }).from(schema.agentSpend)
+      .where(and(eq(schema.agentSpend.userId, userId), gte(schema.agentSpend.createdAt, dayOf(now))));
+    return n;
+  }
+
+  /**
+   * The owner's engagement over the last {@link PACING_DAYS} days: answers
+   * (a yes or a pass on an introduction shown to them) and introductions that
+   * expired on them unanswered.
+   */
+  private static async engagement(connection: typeof db | Transaction, userId: string, now: Date): Promise<{ answered: number; expired: number }> {
+    const mine = sql`${schema.opportunities.actors} @> ${JSON.stringify([{ userId }])}::jsonb`;
+    const since = new Date(now.getTime() - PACING_DAYS * DAY_MS);
+    const agreed = sql`exists (select 1 from ${schema.opportunityEvents} a where a.opportunity_id = ${schema.opportunities.id} and a.type = 'agreed')`;
+    const [{ answered }] = await connection.select({ answered: count() }).from(schema.opportunityEvents)
+      .innerJoin(schema.opportunities, eq(schema.opportunities.id, schema.opportunityEvents.opportunityId))
+      .where(and(gte(schema.opportunityEvents.at, since), mine, or(
+        and(eq(schema.opportunityEvents.type, 'committed'), eq(schema.opportunityEvents.actorUserId, userId)),
+        and(eq(schema.opportunityEvents.type, 'declined'), agreed),
+      )));
+    const [{ expired }] = await connection.select({ expired: count() }).from(schema.opportunityEvents)
+      .innerJoin(schema.opportunities, eq(schema.opportunities.id, schema.opportunityEvents.opportunityId))
+      .where(and(gte(schema.opportunityEvents.at, since), mine, eq(schema.opportunityEvents.type, 'expired'), agreed,
+        sql`not exists (select 1 from ${schema.opportunityEvents} c where c.opportunity_id = ${schema.opportunities.id} and c.type = 'committed' and c.actor_user_id = ${userId})`));
+    return { answered, expired };
+  }
+
+  /** @returns What this owner's agent paces them by. */
+  private static async pacing(userId: string, agentId: string, waiting: number, now: Date): Promise<PacingSignals> {
+    const { answered, expired } = await this.engagement(db, userId, now);
+    const [user] = await db.select({ createdAt: schema.users.createdAt }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+    const daysOnIndex = user ? Math.max(0, Math.floor((now.getTime() - user.createdAt.getTime()) / DAY_MS)) : 0;
+    const monthlyCents = await this.monthlyCents(db, userId, agentId);
+    const balanceCents = Math.max(0, monthlyCents - await this.spentThisMonth(db, userId, agentId, now) - await this.reservedCents(db, userId, ''));
+    const suggestedPace = answered > 0
+      ? Math.min(PACING_CEILING, Math.ceil(answered / PACING_DAYS) + 1)
+      : expired > 0 ? 0 : null;
+    return {
+      ceiling: PACING_CEILING,
+      agreementsToday: await this.agreementsToday(db, userId, now),
+      balanceCents,
+      shownUnanswered: waiting,
+      answered,
+      expired,
+      days: PACING_DAYS,
+      daysOnIndex,
+      suggestedPace,
+    };
+  }
+
   /** @returns How many accepts this budget paid for since the start of today (UTC). */
   private static async acceptsToday(tx: Transaction, userId: string, agentId: string, now: Date): Promise<number> {
     const [{ n }] = await tx.select({ n: count() }).from(schema.agentSpend)
@@ -228,8 +324,13 @@ export class AgentBudgetDatabaseAdapter {
   static async canPropose(tx: Transaction, userId: string, agentId: string, opportunityId: string, now = clock()): Promise<boolean> {
     if (!await this.pays(tx, userId)) return true;
     await this.lock(tx, userId, agentId);
-    if (await this.openProposals(tx, userId, opportunityId, now) >= OPEN_PROPOSALS) return false;
-    if (await this.inboxFull(tx, userId, now)) return false;
+    if (pacingEnabled()) {
+      // Pacing: no slots and no inbox brake. A proposal still reserves its fee, and none go out once today's ceiling is reached.
+      if (await this.agreementsToday(tx, userId, now) >= PACING_CEILING) return false;
+    } else {
+      if (await this.openProposals(tx, userId, opportunityId, now) >= OPEN_PROPOSALS) return false;
+      if (await this.inboxFull(tx, userId, now)) return false;
+    }
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
     return committed + ACCEPT_CENTS <= monthlyCents;
@@ -272,8 +373,14 @@ export class AgentBudgetDatabaseAdapter {
     if (!await this.pays(tx, userId)) return true;
     await this.lock(tx, userId, agentId);
     // The owner's own day and inbox only; nothing about the proposer is read, so a refusal tells the counterpart nothing.
-    if (await this.acceptsToday(tx, userId, agentId, now) >= DAILY_ACCEPT_LIMIT) return false;
-    if (await this.inboxFull(tx, userId, now)) return false;
+    if (pacingEnabled()) {
+      // Pacing: the agent paces itself; code holds only the daily ceiling (both sides' agreements) and the balance.
+      await this.lock(tx, userId, PACING_LOCK);
+      if (await this.agreementsToday(tx, userId, now) >= PACING_CEILING) return false;
+    } else {
+      if (await this.acceptsToday(tx, userId, agentId, now) >= DAILY_ACCEPT_LIMIT) return false;
+      if (await this.inboxFull(tx, userId, now)) return false;
+    }
     const monthlyCents = await this.monthlyCents(tx, userId, agentId);
     const committed = await this.spentThisMonth(tx, userId, agentId, now) + await this.reservedCents(tx, userId, opportunityId);
     if (committed + ACCEPT_CENTS > monthlyCents) return false;
@@ -347,6 +454,7 @@ export class AgentBudgetDatabaseAdapter {
       openProposals,
       openProposalLimit: OPEN_PROPOSALS,
       intents: [...intents.values()],
+      ...(pacingEnabled() ? { pacing: await this.pacing(userId, agentId, waiting, now) } : {}),
     };
   }
 
