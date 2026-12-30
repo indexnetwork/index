@@ -171,6 +171,9 @@ export async function decidePace(model: Model, input: {
       })),
     }),
     answer: PACE,
+    // One reason per candidate: an owner with many waiting needs room for all of them.
+    maxTokens: 8192,
+    retries: 2,
     tags: { op: "pace", user: input.userId },
     ...(input.signal ? { signal: input.signal } : {}),
   });
