@@ -99,8 +99,6 @@ export type IntentDiscoverOutcome =
 
 /** One counterparty an agent picked to turn into an opportunity. */
 export interface CounterpartyPick {
-  /** Fixed ISO deadline shared by both agents. */
-  expiresAt?: string;
   intentId: string;
   networkId: string;
 }
@@ -691,7 +689,6 @@ export class IntentService {
       if (await isDormant(responder.userId) || await isProfileHeld(responder.userId)) continue;
       pairs.push({
         pairKey: pairKeyOf(pick.networkId, initiator.intentId, responder.intentId),
-        expiresAt: pick.expiresAt ? new Date(pick.expiresAt) : undefined,
         networkId: pick.networkId,
         intentA: initiator.intentId,
         intentB: responder.intentId,
@@ -739,7 +736,6 @@ export class IntentService {
     networkId: string,
     intentIds: [string, string] | { intentId: string; userId: string },
     context: string,
-    expiresAt?: string,
   ): Promise<OpenOpportunityOutcome> {
     if (!await this.adapter.isNetworkMember(networkId, userId)) return { kind: 'not_member' };
     const a = await negotiationDatabaseAdapter.seatedIntent(Array.isArray(intentIds) ? intentIds[0] : intentIds.intentId, networkId, { visible: true });
@@ -766,7 +762,6 @@ export class IntentService {
       evidence: [],
       detection: { source: 'introducer', createdBy: userId },
       introducer: { userId, context },
-      expiresAt: expiresAt ? new Date(expiresAt) : undefined,
     }], decideNegotiationOpening);
 
     const record = await negotiationDatabaseAdapter.findByPairKey(pairKey);

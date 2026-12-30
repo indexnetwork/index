@@ -154,7 +154,7 @@ export class OpportunityDatabaseAdapter {
         confidence: data.confidence,
         status: data.status ?? 'pending',
         updatedAt: new Date(),
-        expiresAt: creationDeadline(data.expiresAt),
+        expiresAt: creationDeadline(data.status ?? 'pending'),
         ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
       })
       .returning();
@@ -233,7 +233,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -391,7 +391,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -819,7 +819,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -904,7 +904,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();

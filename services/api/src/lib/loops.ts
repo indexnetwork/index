@@ -6,6 +6,8 @@ const LOOPS_API_URL = 'https://app.loops.so/api/v1';
 
 /** The sync is enabled only where LOOPS_API_KEY is set (e.g. production). */
 function loopsApiKey(): string | undefined {
+  // EMAIL_DISABLED turns Loops off too: a contact it learns of can be sent its emails.
+  if (process.env.EMAIL_DISABLED === 'true') return undefined;
   return process.env.LOOPS_API_KEY?.trim() || undefined;
 }
 

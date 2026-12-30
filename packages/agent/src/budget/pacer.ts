@@ -154,7 +154,7 @@ function situationOf(budget: AgentBudget, pacing: AgentPacing, now: Date): Recor
 }
 
 /** @returns Why code holds every turn now, or null when the pacer may decide. Only the balance and the ceiling. */
-function hardStop(budget: AgentBudget, pacing: AgentPacing): string | null {
+export function pacingStop(budget: AgentBudget, pacing: AgentPacing): string | null {
   if (pacing.balanceCents < budget.acceptCents) return "No balance left for discovery fees; nothing is sent until it is topped up.";
   if (pacing.agreementsToday >= pacing.ceiling) return `Today's safety ceiling of ${pacing.ceiling} introductions is reached.`;
   return null;
@@ -211,8 +211,8 @@ export function createPacer(options: PacerOptions, inner?: NegotiateHook): Pacer
       return { held: `The budget could not be read (${error instanceof Error ? error.message : String(error)}).` };
     }
     // A seat Index does not charge (budgets off, or nobody has claimed it) runs as it always did.
-    if (!budget?.enabled || !budget.pacing) return inner ? inner(input, next) : next();
-    const stop = hardStop(budget, budget.pacing);
+    if (!budget?.enabled) return inner ? inner(input, next) : next();
+    const stop = pacingStop(budget, budget.pacing);
     if (stop) return { held: stop };
 
     const result = inner ? await inner(input, next) : await next();
@@ -250,7 +250,7 @@ export function createPacer(options: PacerOptions, inner?: NegotiateHook): Pacer
     if (!items.length) return { accepted: 0, waiting: 0, dropped: 0 };
     let accepted = 0, dropped = 0;
     const budget = await options.readBudget(userId);
-    if (!budget?.enabled || !budget.pacing) {
+    if (!budget?.enabled) {
       // Index stopped charging this seat: everything waiting was only waiting for money, so it goes.
       for (const item of items) {
         await waiting.remove(userId, item.opportunityId);
@@ -258,7 +258,7 @@ export function createPacer(options: PacerOptions, inner?: NegotiateHook): Pacer
       }
       return { accepted, waiting: 0, dropped };
     }
-    if (hardStop(budget, budget.pacing)) return { accepted: 0, waiting: items.length, dropped: 0 };
+    if (pacingStop(budget, budget.pacing)) return { accepted: 0, waiting: items.length, dropped: 0 };
     const decision = await choose(options.model, budget, budget.pacing, now(),
       items.map((item) => ({ id: item.opportunityId, summary: item.summary, waitingSince: item.since })), signal);
     const byId = new Map(items.map((item) => [item.opportunityId, item]));

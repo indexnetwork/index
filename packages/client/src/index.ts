@@ -12,7 +12,6 @@ export type {
   CounterpartyPick,
   Index,
   IntentLifecycleWireStatus,
-  IntentSpend,
   IntentStatus,
   IntentSummary,
   Introduction,

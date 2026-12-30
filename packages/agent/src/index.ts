@@ -22,13 +22,8 @@ export { uuidFromKey } from "./ids.ts";
 export type { NegotiateHook, Runtime } from "./host.ts";
 
 export { answerWith, createModel, emitModelCall, logCall, onModelCall, streamFor, toPiModel } from "./model.ts";
-// The agent budget: pace a monthly budget and judge each accept against it.
-export { createBudgetGate, createBudgetPlanner, createSpendGate, isPaidTurn, memoryQueue, QUEUE_MORNINGS } from "./budget/gate.ts";
-export type { BudgetGateOptions, BudgetPlanner, QueuedTurn, QueueStore } from "./budget/gate.ts";
-export { pace, inboxFull, proposalsFull, verdictFor, FLOOR, STRETCH_BAR, CEILING, INBOX_DAYS } from "./budget/pace.ts";
-export type { Pace, Verdict } from "./budget/pace.ts";
-// The pacing model: the personal agent decides when an accept goes out, from the owner's engagement.
-export { createPacer, memoryWaiting, STARTING_MEMORY } from "./budget/pacer.ts";
+// Pacing: the personal agent decides when an accept goes out, from the owner's engagement.
+export { createPacer, memoryWaiting, pacingStop, STARTING_MEMORY } from "./budget/pacer.ts";
 export type { Pacer, PacerOptions, WaitingStore, WaitingTurn } from "./budget/pacer.ts";
 export { createDecide, decideWith } from "./decide.ts";
 export type { Decide, DecideClientOptions } from "./decide.ts";

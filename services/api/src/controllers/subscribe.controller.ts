@@ -29,6 +29,11 @@ export class SubscribeController {
       return Response.json({ error: 'Email is required' }, { status: 400 });
     }
 
+    if (process.env.EMAIL_DISABLED === 'true') {
+      logger.warn('EMAIL_DISABLED - subscription not forwarded to Loops', { type });
+      return Response.json({ success: true });
+    }
+
     logger.info('Processing subscription', { type });
 
     const res = await fetch(

@@ -2,7 +2,7 @@
  * The hosted negotiator's work, as pi-durable tasks.
  *
  * Each piece of work an owner is owed (a wake, a negotiator's turn, a
- * summary check, an introducer report, a morning, a queued spend) is one task
+ * summary check, an introducer report, a morning) is one task
  * with a stable key, so it exists at most once and survives a restart. A task
  * reads Index fresh every time it runs: a phase a deploy cut off runs again
  * from the top, and Index's own guards (`clientTurnId`, published decisions,
@@ -35,15 +35,13 @@ interface HostedState extends JsonObject {
   again: Record<string, boolean>;
   /** Stalls no wake has read yet: `user:opportunity` → the intent they stand on. */
   unread: Record<string, string>;
-  /** Owners with paid turns queued. */
-  queued: Record<string, boolean>;
 }
 
 export const HostedDoc = defineDoc<HostedState>({
   kind: 'index.hosted',
   version: 1,
   scope: 'session',
-  initial: () => ({ live: {}, again: {}, unread: {}, queued: {} }),
+  initial: () => ({ live: {}, again: {}, unread: {} }),
   checkpointWhen,
 });
 
@@ -57,18 +55,8 @@ export const CursorDoc = defineDocFamily<{ last: string }, null>({
   checkpointWhen: () => true,
 });
 
-/** An owner's paid turns waiting for their morning, and the last day they were spent. */
-export const QueueDoc = defineDocFamily<{ turns: Record<string, JsonObject>; spentOn: string }, null>({
-  family: true,
-  kind: 'index.hosted.queue',
-  version: 1,
-  scope: 'session',
-  initial: () => ({ turns: {}, spentOn: '' }),
-  checkpointWhen,
-});
-
 /**
- * Under pacing: an owner's accepts their agent decided on but left for later.
+ * An owner's accepts their agent decided on but left for later.
  * No count of mornings and no expiry: each one waits until the agent takes it
  * on, or its negotiation moves on.
  */
@@ -150,10 +138,6 @@ export interface HostedWork {
   runNegotiate(userId: string, intent: Intent, opportunityId: string, turnKey: string, signal: AbortSignal): Promise<NegotiateRun>;
   report(userId: string, intentId: string, opportunityId: string, signal: AbortSignal): Promise<void>;
   morning(userId: string, intent: Intent, since: string | null, signal: AbortSignal): Promise<void>;
-  /** Spend the owner's queued paid turns, at most once a UTC day. */
-  spend(userId: string): Promise<void>;
-  /** When queued paid turns go out without a morning brief: the next one, or null when the morning brief does it. */
-  nextSpendAt(now: number): number | null;
   onError(line: string): void;
   verbose(message: string, meta?: Record<string, unknown>): void;
 }
@@ -170,7 +154,6 @@ export interface NegotiateInput { userId: string; intentId: string; opportunityI
 export interface SettleInput { userId: string; intentId: string }
 export interface ReportInput { userId: string; intentId: string; opportunityId: string }
 export interface MorningInput { userId: string; intent: Intent; since: string | null }
-export interface SpendInput { userId: string }
 
 /** One task to make sure of. */
 export interface Ensure {
@@ -186,7 +169,6 @@ export const keys = {
   settle: (userId: string, intentId: string) => `settle:${userId}:${intentId}`,
   report: (userId: string, opportunityId: string) => `report:${userId}:${opportunityId}`,
   morning: (userId: string, intentId: string) => `morning:${userId}:${intentId}`,
-  spend: (userId: string) => `spend:${userId}`,
   unread: (userId: string, opportunityId: string) => `${userId}:${opportunityId}`,
   steer: (userId: string, intentId: string) => `${userId}:${intentId}`,
 };
@@ -472,46 +454,12 @@ export function hostedTasks(work: HostedWork, steer: Map<string, string[]>) {
     create: (tx) => tx.createTask(Morning, { userId, intent, since }, top),
   });
 
-  type SpendState = { phase: 'wait'; round: number } | { phase: 'spend'; round: number };
-  const waitAgain = (state: SpendState): SpendState => ({ phase: 'wait', round: state.round + 1 });
-  /** Queued paid turns, spent each morning when no morning brief does it. */
-  const Spend = defineTask<SpendInput, SpendState, null>({
-    name: 'index.hosted.spend',
-    version: 1,
-    initial: () => ({ phase: 'wait', round: 0 }),
-    phases: {
-      wait: async (task, runtime) => {
-        const at = work.nextSpendAt(runtime.now());
-        if (at === null) return finish(runtime, keys.spend(task.input.userId), waitAgain);
-        return runtime.sleepUntil(at, { phase: 'spend', round: task.state.checkpoint.round }, ctx);
-      },
-      spend: async (task, runtime) => {
-        const { userId } = task.input;
-        await guarded(runtime, 'Queued spend failed', () => work.spend(userId));
-        let left = false;
-        await runtime.commit(async (tx) => {
-          left = Object.keys((await tx.doc(QueueDoc, userId, null)).turns).length > 0;
-          return undefined;
-        }, ctx);
-        if (left) return runtime.commit((_tx, current) => ({ status: 'running' as const, checkpoint: waitAgain(current.state.checkpoint) }), ctx);
-        return finish(runtime, keys.spend(userId), waitAgain);
-      },
-    },
-    abort: (task, runtime) => aborted(runtime, keys.spend(task.input.userId)),
-  });
-
-  const spend = (userId: string): Ensure => ({
-    key: keys.spend(userId),
-    create: (tx) => tx.createTask(Spend, { userId }, top),
-  });
-
   return {
-    tasks: [Wake, Negotiate, Settle, Report, Morning, Spend],
+    tasks: [Wake, Negotiate, Settle, Report, Morning],
     wake,
     negotiate,
     settle,
     report,
     morning,
-    spend,
   };
 }

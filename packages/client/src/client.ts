@@ -94,8 +94,6 @@ export interface Counterparty {
 
 /** One counterparty an agent picked to turn into an opportunity. */
 export interface CounterpartyPick {
-  /** Fixed ISO deadline shared by both agents. */
-  expiresAt?: string;
   intentId: string;
   networkId: string;
 }
@@ -249,15 +247,6 @@ export interface Introduction {
   reports: { note: string; at: string }[];
 }
 
-/** One intent's spending record: its paid accepts over 30 days and what the humans did with them. */
-export interface IntentSpend {
-  intentId: string;
-  acceptsToday: number;
-  accepts: number;
-  humanAccepted: number;
-  humanRejected: number;
-}
-
 /** What one agent may spend for its owner, and what it spent. Cents are US cents; months and days are UTC. */
 export interface AgentBudget {
   /** Whether Index charges accepts and enforces the cap. */
@@ -267,26 +256,11 @@ export interface AgentBudget {
   monthlyCents: number;
   /** What one accept that settles a negotiation costs. */
   acceptCents: number;
-  /** How many accepts a day the agent paces toward. */
-  dailyAccepts: number;
   periodStart: string;
   periodEnd: string;
   spentCents: number;
-  spentTodayCents: number;
-  acceptsToday: number;
-  /** The owner's active, public intents: the goals today's budget is split across. */
-  activeIntents: number;
-  /** Agreed introductions waiting on this owner's own decision. Only ever the owner's own inbox. */
-  waiting?: number;
-  /** How many introductions this owner decides on a day, from their last 21 days; at least 1. */
-  reviewsPerDay?: number;
-  /** The owner's proposals standing now, each awaiting the counterpart's answer. */
-  openProposals?: number;
-  /** The most proposals Index lets stand at once; a proposal past it is refused. */
-  openProposalLimit?: number;
-  intents: IntentSpend[];
-  /** Present only when Index runs the pacing model: the agent paces its owner by these, and code enforces only the ceiling and the balance. */
-  pacing?: AgentPacing;
+  /** What the agent paces its owner by; code enforces only the ceiling and the balance. */
+  pacing: AgentPacing;
 }
 
 /** What an owner's agent paces them by. All of it is the owner's own; nothing about anyone else. */
@@ -639,7 +613,6 @@ export class IndexClient implements Index {
     networkId: string;
     intents: [string, string];
     context: string;
-    expiresAt?: string;
   }): Promise<{ opportunityId: string }> {
     return this.request("POST", "/opportunities", input);
   }
