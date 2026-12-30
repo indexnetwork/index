@@ -111,9 +111,12 @@ describe("you can help, by contact, on Home", () => {
     expect((screen.getByRole("button", { name: "send invite" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("skips a contact from the folded line: they leave with every pair of theirs, and undo brings them back", () => {
+  it("skips a contact from beside their name, once their line is open: they leave with every pair of theirs, and undo brings them back", () => {
     const skip = vi.fn((_id: string) => Promise.resolve({ ok: true as const }));
     render(<Section service={{ skip }} />);
+    // A folded line carries no skip.
+    expect(screen.queryByRole("button", { name: "skip Jonas Meyer" })).toBeNull();
+    open("Jonas Meyer");
     fireEvent.click(screen.getByRole("button", { name: "skip Jonas Meyer" }));
     expect(toast.text).toBe("skipped Jonas");
     expect(skip.mock.calls.map((call) => call[0])).toEqual(["jon-0", "jon-1"]);

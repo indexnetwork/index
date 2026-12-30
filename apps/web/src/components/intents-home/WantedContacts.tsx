@@ -28,16 +28,14 @@ function names(all: string[]): string {
  * you do, Index sends its own. Nothing goes to the people named. If the contact joins and meets one of
  * them, it shows as introduced by you.
  */
-export default function WantedContacts({ contacts, senderName, onInvited, onSkip, onSkipContact, skipWhenFolded = true }: {
-  /** Whether a folded line carries "skip", with another beside "send invite". Off on Introduce, where skip shows only on an open line, beside the name. */
-  skipWhenFolded?: boolean;
+export default function WantedContacts({ contacts, senderName, onInvited, onSkip, onSkipContact }: {
   contacts: WantedContact[];
   senderName?: string | null;
   /** "Send invite": Index emails the contact, naming the people in these pairs (or nobody), in your words where you rewrote them. */
   onInvited: (wanted: WantedContact, named: OpportunityProposal[], words: InviteWords) => void;
   /** "Skip" beside a person: that pair leaves. */
   onSkip: (pair: OpportunityProposal) => void;
-  /** "Skip" beside "send invite": you won't invite this contact, so they leave with all their pairs. */
+  /** "Skip" beside the name of an open line, never on a folded one: you won't invite this contact, so they leave with all their pairs. */
   onSkipContact: (wanted: WantedContact) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
@@ -69,7 +67,7 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
         });
         const pick = (pair: OpportunityProposal, on: boolean) => setPicks((all) => ({ ...all, [pair.id]: on }));
         return (
-          <div key={contact.id} className={`sv-hp${skipWhenFolded ? " sv-hp-c" : ""}${open ? " on roomy" : ""}`}>
+          <div key={contact.id} className={`sv-hp${open ? " on roomy" : ""}`}>
             <button
               type="button"
               className="sv-hp-line"
@@ -82,7 +80,7 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
                   <b>{contact.name}</b>
                   <span className="sv-notonindex" title="not on Index" aria-label="not on Index" role="img"><Ghost size={12} strokeWidth={2} aria-hidden /></span>
                   {wanted.invitedAt && <span className="sv-hp-ps"> · invited {since(wanted.invitedAt)}</span>}
-                  {open && !skipWhenFolded && (
+                  {open && (
                     <span className="sv-hp-ps"> · <span
                       role="button" tabIndex={0} className="sv-link" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`}
                       onClick={(event) => { event.stopPropagation(); onSkipContact(wanted); }}
@@ -103,7 +101,6 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
               </span>
               <span className="sv-hp-chev" aria-hidden="true">›</span>
             </button>
-            {!open && skipWhenFolded && <button type="button" className="sv-link sv-hp-skipc" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`} onClick={() => onSkipContact(wanted)}>skip</button>}
             {open && (
               <div className="sv-hp-open">
                 <div className="sv-wmsg" role="group" aria-label={`invite to ${name}`}>
@@ -141,7 +138,6 @@ export default function WantedContacts({ contacts, senderName, onInvited, onSkip
                     </button>
                   )}
                   <span className="sv-wsp" />
-                  {skipWhenFolded && <button type="button" className="sv-link" aria-label={`skip ${contact.name}`} title={`don't invite ${name}. they leave this list.`} onClick={() => onSkipContact(wanted)}>skip</button>}
                   <button
                     type="button"
                     className="sv-btn go"

@@ -627,7 +627,7 @@ function PairGroups({ proposals: every, wanted, senderName, onInvited, onSkipCon
       ))}
       {lines.map((line) => {
         if (line.kind === "contact") {
-          return <WantedContacts key={line.key} contacts={[line.wanted]} senderName={senderName} onInvited={onInvited} onSkip={onSkip} onSkipContact={onSkipContact} skipWhenFolded={false} />;
+          return <WantedContacts key={line.key} contacts={[line.wanted]} senderName={senderName} onInvited={onInvited} onSkip={onSkip} onSkipContact={onSkipContact} />;
         }
         const { key, pairs } = line;
         const open = key === openKey;
