@@ -544,6 +544,44 @@ export const mcpFeedback = pgTable('mcp_feedback', {
   createdAtIdx: index('mcp_feedback_created_at_idx').on(table.createdAt),
 }));
 
+/**
+ * Every pacing decision a personal agent made for its owner: take an accept on
+ * now, or let it wait. The reason and the signals the agent saw are kept, so a
+ * person (or Index) can check why. What came of it is read from the opportunity.
+ */
+export const personalAgentDecisions = pgTable('personal_agent_decisions', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  opportunityId: text('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
+  intentId: text('intent_id'),
+  /** `now` or `wait`. */
+  choice: text('choice').notNull(),
+  /** `agent` when the model decided; `code` when a hard rule held it (balance, ceiling) or Index stopped charging. */
+  decidedBy: text('decided_by').notNull(),
+  reason: text('reason').notNull(),
+  /** The owner's signals the decision was made on. */
+  seen: jsonb('seen').$type<Record<string, unknown>>(),
+  /** For `now`: whether Index took the accept. */
+  submitted: boolean('submitted'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  userCreatedIdx: index('personal_agent_decisions_user_created_idx').on(table.userId, table.createdAt),
+}));
+
+/** What a personal agent knows about its owner, one fact per row, each with where it came from. */
+export const personalAgentMemory = pgTable('personal_agent_memory', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  fact: text('fact').notNull(),
+  /** `index_default` for facts Index seeds. */
+  source: text('source').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  /** Set when the agent (or the owner) found it no longer applies. */
+  doneAt: timestamp('done_at', { withTimezone: true }),
+}, (table) => ({
+  userIdx: index('personal_agent_memory_user_idx').on(table.userId),
+}));
+
 export interface OpportunityDetection {
   source: 'opportunity_graph' | 'chat' | 'cron' | 'member_added' | 'introducer' | 'mutual_check';
   createdBy?: Id<'users'> | string;

@@ -7,7 +7,12 @@ import type { EmailKind } from './resend-webhook';
 const logger = log.lib.from("email/transport.helper");
 
 
-const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
+/** A hard off switch for every outgoing email, whatever else is configured: test deployments on copies of real data set it. */
+export function emailDisabled(): boolean {
+  return process.env.EMAIL_DISABLED === 'true';
+}
+
+const resend = !emailDisabled() && process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
 /** Resend tag values may only hold letters, numbers, underscores and dashes. */
 const TAG_VALUE = /^[A-Za-z0-9_-]{1,256}$/;
@@ -32,6 +37,10 @@ export const executeSendEmail = async (options: {
   /** Where replies go. Defaults to the team inbox, hello@index.network. */
   replyTo?: string;
 }) => {
+  if (emailDisabled()) {
+    logger.warn('EMAIL_DISABLED - email not sent', { kind: options.kind });
+    return { data: null, skipped: true, reason: 'email_disabled' };
+  }
   if (!process.env.RESEND_API_KEY || !resend || process.env.RESEND_API_KEY === 'DISABLED') {
     logger.warn('RESEND_API_KEY not configured or disabled - email not sent');
     return { data: null, skipped: true, reason: 'resend_not_configured' };
