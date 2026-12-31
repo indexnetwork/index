@@ -88,6 +88,16 @@ export interface NetworkDashboardTheme {
   y: number;
 }
 
+/** Asks nobody in the network has agreed to yet, named by who or what they still need. As of now. */
+export interface NetworkDashboardGap {
+  label: string;
+  /** Different people still waiting with an ask here. */
+  people: number;
+  /** Different other people whose own intents offer something close. */
+  offers: number;
+  medianWaitDays: number;
+}
+
 export interface NetworkDashboardFlow { a: number; b: number; agreed: number; opportunities: number }
 
 export interface NetworkDashboardData {
@@ -96,7 +106,7 @@ export interface NetworkDashboardData {
   range?: NetworkDashboardRange;
   live: NetworkDashboardLive;
   activity: NetworkDashboardActivity | null;
-  themes: { at: string; items: NetworkDashboardTheme[]; slices?: string[]; flows: NetworkDashboardFlow[] } | null;
+  themes: { at: string; items: NetworkDashboardTheme[]; slices?: string[]; flows: NetworkDashboardFlow[]; gaps?: NetworkDashboardGap[] } | null;
 }
 
 /** What the page asks for: a preset, or two days (YYYY-MM-DD) for a custom range. */
