@@ -262,6 +262,27 @@ function inboxMessage(message: {
   };
 }
 
+/** The agent's internal working records, which the owner's Index chat does not show. */
+const WORKING_RECORDS = new Set(['brief', 'decision', 'stall', 'resolution']);
+
+/**
+ * One intent chat as get_intent_conversation returns it: each entry read the
+ * way a run reads it, stamped with when it was written.
+ *
+ * @param messages - The agent DM slice for one intent, oldest first.
+ * @param since - ISO time; only entries written after it are kept.
+ * @param records - Keep the agent's internal working records too.
+ */
+function timedConversation(messages: Parameters<typeof inboxMessage>[0][], since: string | undefined, records: boolean) {
+  const after = since ? Date.parse(since) : null;
+  return messages.flatMap((message) => {
+    if (after !== null && message.createdAt.getTime() <= after) return [];
+    const [entry] = readConversation([inboxMessage(message)]);
+    if (!entry || (!records && WORKING_RECORDS.has(entry.kind))) return [];
+    return [{ ...entry, createdAt: message.createdAt.toISOString() }];
+  });
+}
+
 /**
  * Register the curated owner-only Index tool surface on a fresh MCP server.
  *
@@ -395,7 +416,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal, cha
   server.registerTool(
     'list_intents',
     {
-      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination. Read-only. Shows whether an intent already covers a goal from their context.' + LINK_HINT,
+      description: 'List the authenticated owner\'s intents with lifecycle, networks, waiting counts, and pagination. Read-only. waitingOpportunityCount (and totalWaitingOpportunities) counts the pending matches waiting on the owner\'s own answer: not ones they already accepted and that wait on the other side, and not ones with someone they already have a chat with. list_opportunities with statuses [pending] lists all pending ones, so it can show more. Shows whether an intent already covers a goal from their context.' + LINK_HINT,
       inputSchema: z.object({
         archived: z.boolean().optional(),
         query: z.string().optional(),
@@ -956,11 +977,15 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal, cha
   server.registerTool(
     'get_intent_conversation',
     {
-      description: 'Read owned intents’ chats: the agent’s notes, progress, and questions, and what the owner has already said. Pass intentId for one intent or opportunity:<UUID> for an identity-seat introduction; omit it to read intents and incoming introductions. Always returns a conversations list. questions are the ones still waiting for an answer, each with questionId, prompt, suggested options, and allowFreeText. Answers can be saved with principal_send_message using the questionId. This is the owner’s private chat. Never forward it to the other person.' + LINK_HINT,
-      inputSchema: z.object({ intentId: z.string().trim().min(1).optional() }).strict(),
+      description: 'Read owned intents’ chats: the agent’s notes, progress, and questions, and what the owner has already said. Pass intentId for one intent or opportunity:<UUID> for an identity-seat introduction; omit it to read intents and incoming introductions. Always returns a conversations list. Every conversation entry carries createdAt; pass since (ISO time) to get only entries after it, e.g. what arrived since your last brief. By default the chat reads as the owner sees it in Index: the agent’s internal working records (brief, decision, stall, resolution) are left out; pass records: true to include them. questions are the ones still waiting for an answer, whatever since says, each with questionId, prompt, suggested options, and allowFreeText. Answers can be saved with principal_send_message using the questionId. This is the owner’s private chat. Never forward it to the other person.' + LINK_HINT,
+      inputSchema: z.object({
+        intentId: z.string().trim().min(1).optional(),
+        since: z.string().datetime({ offset: true }).optional(),
+        records: z.boolean().optional(),
+      }).strict(),
       annotations: hints('Get intent conversation', true, false, false, true),
     },
-    ({ intentId }) => runTool('get_intent_conversation', principal, async () => {
+    ({ intentId, since, records }) => runTool('get_intent_conversation', principal, async () => {
       let intents: { id: string; label: string }[];
       if (intentId) {
         const resolved = await resolveConversationScope(intentId, principal);
@@ -979,7 +1004,7 @@ export function registerMcpTools(server: McpServer, principal: McpPrincipal, cha
         const read = await conversationService.intentConversations(principal.userId, intents.map((intent) => intent.id));
         const conversations = read.map((entry) => ({
           intentId: entry.intentId,
-          conversation: readConversation(entry.messages.map(inboxMessage)),
+          conversation: timedConversation(entry.messages, since, records === true),
           questions: entry.questions.map(questionView),
           url: opportunityFromScope(entry.intentId) ? appLink('o', opportunityFromScope(entry.intentId)!) : appLink('i', entry.intentId),
         }));
