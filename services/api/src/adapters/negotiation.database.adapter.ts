@@ -34,7 +34,6 @@ export type NegotiationOutcome = 'agreed' | 'declined' | 'closed';
  */
 export interface IntentCounterpartyPair {
   pairKey: string;
-  expiresAt?: Date;
   networkId: string;
   intentA: string;
   intentB: string | null;
@@ -409,7 +408,7 @@ export class NegotiationDatabaseAdapter {
           // Born negotiating. There is no pre-kickoff state any more: the row
           // exists because someone is opening it right now.
           status: decision.opportunityStatus,
-          expiresAt: creationDeadline(pair.expiresAt),
+          expiresAt: creationDeadline(decision.opportunityStatus),
           updatedAt: new Date(),
           metadata: { evidence: pair.evidence ?? [], ...(pair.introducer ? { introducer: pair.introducer } : {}) },
         } as never).returning();
@@ -1009,22 +1008,3 @@ export class NegotiationDatabaseAdapter {
 }
 
 export const negotiationDatabaseAdapter = new NegotiationDatabaseAdapter();
-
-/**
- * Owners with an opening still at turn zero and theirs to take: negotiations
- * their agent opened but held because no proposal slot was free. The refill
- * sweep reads this to give freed slots to them without waiting on an event.
- *
- * @returns Distinct owner ids.
- */
-export async function listOwnersWithHeldOpenings(): Promise<string[]> {
-  const rows = await db.selectDistinct({ userId: negotiations.awaitingUserId }).from(negotiations)
-    .innerJoin(opportunities, eq(opportunities.id, negotiations.opportunityId))
-    .where(and(
-      isNull(negotiations.settledAt),
-      eq(opportunities.status, 'negotiating'),
-      sql`${negotiations.awaitingUserId} is not null`,
-      sql`not exists (select 1 from ${negotiationTurns} t where t.negotiation_id = ${negotiations.id})`,
-    ));
-  return rows.flatMap((row) => row.userId ? [row.userId] : []);
-}

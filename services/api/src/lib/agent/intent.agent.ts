@@ -14,16 +14,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createRegistry, defineExtension, type JsonObject } from '@earendil-works/pi-durable';
 import * as Sentry from '@sentry/bun';
 
-import { closeInitiation, createBudgetPlanner, encodeActions, expireUnanswered, inboxFull, owedWork, runMorning, runNegotiate, runReport, runWake, type Decide, type BudgetPlanner, type Intent, type Model, type QueuedTurn, type QueueStore } from '@indexnetwork/agent';
+import { closeInitiation, createAcceptHandoff, decidePace, encodeActions, expireUnanswered, owedWork, pacingStop, runMorning, runNegotiate, runReport, runWake, STARTING_MEMORY, type Decide, type Intent, type Model, type NegotiateHook, type WaitingStore, type WaitingTurn } from '@indexnetwork/agent';
 
 import { AgentDatabaseAdapter } from '../../adapters/agent.database.adapter';
 import { AgentSessionDatabaseAdapter } from '../../adapters/agent-session.database.adapter';
-import { listOwnersWithHeldOpenings } from '../../adapters/negotiation.database.adapter';
 import { isDormant } from '../../adapters/dormancy.database.adapter';
 import { isProfileHeld } from '../../adapters/profile-hold.database.adapter';
 import { QuestionGroupsDatabaseAdapter } from '../../adapters/question-groups.database.adapter';
 import { createRedisClient } from '../../adapters/cache.adapter';
-import { budgetEnabled } from '../../services/agent-budget.service';
 import { intentService } from '../../services/intent.service';
 import { introducerService } from '../../services/introducer.service';
 import { log } from '../log';
@@ -32,7 +30,8 @@ import { ackPendingUserEvents, ackUserEvent, ensureUserEventGroup, readUserEvent
 import { HostedIndex } from './hosted.index';
 import { DurableStore } from './durable/store';
 import { sweepTasks, type Sweep } from './durable/sweeps';
-import { CursorDoc, ensure, forgetDead, HostedDoc, hostedTasks, keys, QueueDoc, RecoveredDoc, recoveryMark, wakeState, type Ensure, type HostedWork } from './durable/tasks';
+import { PersonalAgentPaceDatabaseAdapter, type DecisionRecord } from '../../adapters/personal-agent-pace.database.adapter';
+import { CursorDoc, ensure, forgetDead, hostedTasks, keys, RecoveredDoc, recoveryMark, WaitingDoc, wakeState, type Ensure, type HostedWork } from './durable/tasks';
 import { networkedIntentIds } from './morning.store';
 
 const logger = log.agent.from('IntentAgent');
@@ -45,12 +44,8 @@ const WAKE_BLOCK_MS = 2000;
 const QUESTION_TTL_HOURS = 72;
 /** How often unanswered questions are checked for their time running out. */
 const QUESTION_SWEEP_MS = 15 * 60_000;
-/** How often free proposal slots are handed to held openings. */
-const REFILL_SWEEP_MS = 10 * 60_000;
 /** Each released negotiation is a model run, so a backlog drains over several sweeps. */
 const QUESTION_SWEEP_INTENTS = 20;
-/** Queued paid turns go out at this UTC hour when no morning brief carries them. */
-const SPEND_HOUR_UTC = 8;
 
 /** @returns Whether Redis stream entry `a` comes after `b` (`ms-seq`, both parts numeric). */
 function after(a: string, b: string): boolean {
@@ -69,7 +64,7 @@ export interface IntentAgentOptions {
   databaseUrl: string;
   /** Which deployment owns the durable schema (`main`, `dev`, `local`). */
   environment: string;
-  /** Whether a morning brief runs; without one, queued paid turns go out at 08:00 UTC. */
+  /** Whether a morning brief runs. */
   morningBrief: boolean;
   /** More timed passes for this process's durable store to run, by name (the morning brief's tick). */
   sweeps?: Record<string, Sweep>;
@@ -97,14 +92,12 @@ export class IntentAgent {
   private readonly aside = new Set<string>();
   /** Owners whose owed work is being recovered, one at a time. */
   private recovery: Promise<void> = Promise.resolve();
-  /** Owners whose held openings are being matched to free proposal slots, one pass at a time. */
-  private readonly refilling = new Set<string>();
   private abort = new AbortController();
   private reader?: ReturnType<typeof createRedisClient>;
   private running = false;
 
-  /** Collects each owner's paid turns and spends them best-first each morning, when Index charges for them. */
-  private readonly planner?: BudgetPlanner;
+  /** The negotiator's accept goes to the owner's personal agent, which decides when it goes out. */
+  private readonly handoff: NegotiateHook;
 
   constructor(private readonly model: Model, private readonly decide: Decide | undefined, private readonly options: IntentAgentOptions) {
     const work: HostedWork = {
@@ -131,14 +124,7 @@ export class IntentAgent {
         runNegotiate(new HostedIndex(userId), opportunityId, intent, { ...this.runtime(signal), turnKey }),
       report: (userId, intentId, opportunityId, signal) => this.report(userId, intentId, opportunityId, signal),
       morning: (userId, intent, since, signal) => this.morning(userId, intent, since, signal),
-      spend: (userId) => this.spendQueued(userId),
-      nextSpendAt: (now) => {
-        if (this.options.morningBrief || !this.planner) return null;
-        const at = new Date(now);
-        at.setUTCHours(SPEND_HOUR_UTC, 0, 0, 0);
-        if (at.getTime() <= now) at.setUTCDate(at.getUTCDate() + 1);
-        return at.getTime();
-      },
+      pace: (userId, signal) => this.pace(userId, signal),
       onError: (line) => {
         const detail = line.includes(': ') ? line.slice(line.indexOf(': ') + 2) : line;
         logger.error(line, { error: detail });
@@ -149,7 +135,6 @@ export class IntentAgent {
     // Timed passes run as durable tasks too, so they run in this one process and pick up after a deploy.
     const sweeps = sweepTasks({
       questions: { everyMs: QUESTION_SWEEP_MS, run: () => this.expireQuestions() },
-      refill: { everyMs: REFILL_SWEEP_MS, run: () => this.refillAll() },
       ...options.sweeps,
     }, (line) => { work.onError(line); });
     const registry = createRegistry();
@@ -170,14 +155,15 @@ export class IntentAgent {
         if (started.length) logger.info('Sweeps scheduled', { sweeps: started });
       },
     });
-    if (budgetEnabled()) {
-      this.planner = createBudgetPlanner({
-        model,
-        queue: this.queue(),
-        readBudget: (userId) => new HostedIndex(userId).getBudget(),
-        log: (line) => { logger.verbose(line.trim()); },
-      });
-    }
+    const waiting = this.waitingStore();
+    this.handoff = createAcceptHandoff({
+      readBudget: (userId) => new HostedIndex(userId).getBudget(),
+      hand: (item) => this.store.commit(async (tx) => {
+        (await tx.doc(WaitingDoc, item.userId, null)).turns[item.opportunityId] = plain<JsonObject>(item);
+        await ensure(tx, [this.hosted.pace(item.userId)]);
+      }).then(() => undefined),
+      drop: (userId, opportunityId) => waiting.remove(userId, opportunityId),
+    });
   }
 
   /** Start reading every owner's event stream. */
@@ -211,72 +197,114 @@ export class IntentAgent {
   private async morning(userId: string, intent: Intent, since: string | null, signal: AbortSignal): Promise<void> {
     if (!await this.holdsSeat(userId)) return;
     const index = new HostedIndex(userId);
-    await this.spendQueued(userId);
     await runMorning(index, intent, {
       ...this.runtime(signal),
       ...(since ? { since } : {}),
       onNegotiate: (opportunityId) => this.enqueue([this.hosted.negotiate(userId, intent.id, opportunityId)]),
     });
-    // An accept the budget deferred left its turn untaken, and nothing else
-    // will move it: a new day's budget is the moment to try it again.
-    if (this.planner) {
-      const owed: Ensure[] = [];
-      for (const opportunityId of (await owedWork(index, intent)).negotiate) {
-        if (await this.planner.isQueued(userId, opportunityId)) continue;
-        owed.push(this.hosted.negotiate(userId, intent.id, opportunityId));
-      }
-      this.enqueue(owed);
+    // A turn held for the balance or the day's ceiling left its negotiation
+    // untaken, and nothing else will move it: a new day is the moment to try it
+    // again. An accept waiting on the personal agent is its to decide instead.
+    const waiting = this.waitingStore();
+    const owed: Ensure[] = [];
+    for (const opportunityId of (await owedWork(index, intent)).negotiate) {
+      if (await waiting.get(userId, opportunityId)) continue;
+      owed.push(this.hosted.negotiate(userId, intent.id, opportunityId));
     }
+    // A new day is room again: the personal agent looks at what waits.
+    this.enqueue([...owed, this.hosted.pace(userId)]);
+  }
+
+  /** The accepts waiting on each owner's personal agent, kept in the durable store so a deploy does not drop them. */
+  private waitingStore(): WaitingStore {
+    const store = () => this.store;
+    return {
+      list: (userId) => store().commit(async (tx) => plain<WaitingTurn[]>(Object.values((await tx.doc(WaitingDoc, userId, null)).turns))),
+      get: (userId, opportunityId) => store().commit(async (tx) => {
+        const turn = (await tx.doc(WaitingDoc, userId, null)).turns[opportunityId];
+        return turn ? plain<WaitingTurn>(turn) : undefined;
+      }),
+      put: (item) => store().commit(async (tx) => {
+        (await tx.doc(WaitingDoc, item.userId, null)).turns[item.opportunityId] = plain<JsonObject>(item);
+      }),
+      remove: (userId, opportunityId) => store().commit(async (tx) => {
+        delete (await tx.doc(WaitingDoc, userId, null)).turns[opportunityId];
+      }),
+    };
   }
 
   /**
-   * Spend the owner's queued paid turns, best first, once a UTC day: the
-   * first morning that day does it, and the rest find it done.
+   * The owner's personal agent: one look at every accept waiting on them,
+   * across all their intents. It decides what goes out now and what waits,
+   * and every decision is logged with its reason and what it saw. Code holds
+   * only the balance and the day's ceiling, before and after the model.
+   *
+   * @param userId - The owner.
    */
-  private async spendQueued(userId: string): Promise<void> {
-    if (!this.planner) return;
-    const today = new Date().toISOString().slice(0, 10);
-    const due = await this.store.commit(async (tx) => {
-      const queue = await tx.doc(QueueDoc, userId, null);
-      if (queue.spentOn === today || !Object.keys(queue.turns).length) return false;
-      queue.spentOn = today;
-      return true;
-    });
-    if (!due || !await this.holdsSeat(userId)) return;
+  private async pace(userId: string, signal: AbortSignal): Promise<void> {
+    if (!await this.holdsSeat(userId)) return;
+    const waiting = this.waitingStore();
+    const items = await waiting.list(userId);
+    if (!items.length) return;
     const index = new HostedIndex(userId);
-    const result = await this.planner.spend(userId, async (opportunityId, turn) => {
+    const submit = async (item: WaitingTurn): Promise<boolean> => {
+      // Off the list before it is sent: one Index refused, or whose negotiation moved on, is not retried.
+      await waiting.remove(userId, item.opportunityId);
       try {
-        await index.submitTurn(opportunityId, turn);
+        await index.submitTurn(item.opportunityId, item.turn);
         return true;
       } catch (error) {
-        logger.verbose('Queued turn not taken', { userId, opportunityId, error: error instanceof Error ? error.message : String(error) });
+        logger.verbose('Waiting accept not taken', { userId, opportunityId: item.opportunityId, error: error instanceof Error ? error.message : String(error) });
         return false;
       }
-    });
-    logger.verbose('Morning spend', { userId, ...result });
-  }
-
-  /** The planner's queue, kept in the durable store so a deploy does not drop paid turns. */
-  private queue(): QueueStore {
-    const store = () => this.store;
-    return {
-      list: (userId) => store().commit(async (tx) => plain<QueuedTurn[]>(Object.values((await tx.doc(QueueDoc, userId, null)).turns))),
-      get: (userId, opportunityId) => store().commit(async (tx) => {
-        const turn = (await tx.doc(QueueDoc, userId, null)).turns[opportunityId];
-        return turn ? plain<QueuedTurn>(turn) : undefined;
-      }),
-      put: (item) => store().commit(async (tx) => {
-        (await tx.doc(QueueDoc, item.userId, null)).turns[item.opportunityId] = plain<JsonObject>(item);
-        (await tx.doc(HostedDoc)).queued[item.userId] = true;
-        if (!this.options.morningBrief) await ensure(tx, [this.hosted.spend(item.userId)]);
-      }),
-      remove: (userId, opportunityId) => store().commit(async (tx) => {
-        const queue = await tx.doc(QueueDoc, userId, null);
-        delete queue.turns[opportunityId];
-        if (!Object.keys(queue.turns).length) delete (await tx.doc(HostedDoc)).queued[userId];
-      }),
-      owners: () => store().commit(async (tx) => Object.keys((await tx.doc(HostedDoc)).queued)),
     };
+    const row = (item: WaitingTurn, choice: 'now' | 'wait', decidedBy: 'agent' | 'code', reason: string, seen: Record<string, unknown> | null, submitted: boolean | null): DecisionRecord =>
+      ({ userId, opportunityId: item.opportunityId, intentId: item.intentId, choice, decidedBy, reason, seen, submitted });
+
+    const budget = await index.getBudget();
+    if (!budget.enabled) {
+      // Index stopped charging this seat: everything waiting was only waiting for money, so it goes.
+      const rows: DecisionRecord[] = [];
+      for (const item of items) rows.push(row(item, 'now', 'code', 'Index does not charge this seat, so there is nothing to pace.', null, await submit(item)));
+      await PersonalAgentPaceDatabaseAdapter.record(rows);
+      return;
+    }
+    const stop = pacingStop(budget, budget.pacing);
+    if (stop) {
+      logger.verbose('Personal agent held by a hard rule', { userId, waiting: items.length, reason: stop });
+      return;
+    }
+
+    let memory = await PersonalAgentPaceDatabaseAdapter.memory(userId);
+    if (!memory.length && budget.pacing.suggestedPace === null && await PersonalAgentPaceDatabaseAdapter.seedOnce(userId, STARTING_MEMORY)) {
+      memory = await PersonalAgentPaceDatabaseAdapter.memory(userId);
+    }
+    const history = await PersonalAgentPaceDatabaseAdapter.history(userId);
+    const { decisions, doneMemory, seen } = await decidePace(this.model, {
+      userId, budget, now: new Date(), memory, history, candidates: items, signal,
+    });
+    const byId = new Map(items.map((item) => [item.opportunityId, item]));
+    let room = Math.min(budget.pacing.ceiling - budget.pacing.agreementsToday, Math.floor(budget.pacing.balanceCents / budget.acceptCents));
+    const rows: DecisionRecord[] = [];
+    let sent = 0;
+    for (const decision of decisions) {
+      const item = byId.get(decision.opportunityId)!;
+      if (decision.choice === 'wait') {
+        rows.push(row(item, 'wait', 'agent', decision.reason, seen, null));
+      } else if (room <= 0) {
+        rows.push(row(item, 'wait', 'code', `The agent chose now (${decision.reason}), but no room was left under the balance or today's ceiling.`, seen, null));
+      } else {
+        const submitted = await submit(item);
+        if (submitted) {
+          room--;
+          sent++;
+        }
+        rows.push(row(item, 'now', 'agent', decision.reason, seen, submitted));
+      }
+    }
+    await PersonalAgentPaceDatabaseAdapter.record(rows);
+    await PersonalAgentPaceDatabaseAdapter.markDone(userId, doneMemory);
+    logger.info('Personal agent paced', { userId, waiting: items.length, now: decisions.filter((d) => d.choice === 'now').length, sent, doneMemory: doneMemory.length });
   }
 
   /** Make sure of these tasks, in the background: a failure is logged, and the next event or restart recovers. */
@@ -323,26 +351,6 @@ export class IntentAgent {
         logger.error('Question expiry failed', { userId, intentId, error: error instanceof Error ? error.message : String(error) });
       }
     }
-  }
-
-  /**
-   * Give every owner's free proposal slots to the openings their agent held.
-   * Slots free on events (a counterpart answers) and also with time (a
-   * proposal left unanswered stops holding one), and nothing fires an event
-   * for the second, so this runs as a sweep.
-   */
-  async refillAll(): Promise<void> {
-    if (!this.running || !this.planner) return;
-    const owners = await listOwnersWithHeldOpenings();
-    for (const userId of owners) {
-      if (!this.running) return;
-      try {
-        await this.refill(userId);
-      } catch (error) {
-        logger.error('Refill failed', { userId, error: error instanceof Error ? error.message : String(error) });
-      }
-    }
-    logger.info('Refill sweep done', { owners: owners.length });
   }
 
   /** Stop reading events and drop the reader. Tasks keep running until {@link close}. */
@@ -446,19 +454,19 @@ export class IntentAgent {
     const intentId = frame.data?.scopeId ?? frame.data?.intentId ?? (opportunityId ? negotiationScope(null, opportunityId) : undefined);
 
     const items: Ensure[] = [];
-    let refill = false;
     let welcome = false;
     let steer: string | undefined;
     switch (frame.type) {
       case 'negotiation.turn':
         if (intentId && opportunityId) items.push(this.hosted.negotiate(userId, intentId, opportunityId));
-        // A counterpart answering one of this owner's proposals frees its slot.
-        refill = true;
+        break;
+      case 'opportunity.status':
+        // An answer or an expiry opens room: the personal agent looks again at what waits. A new introduction (pending) only takes room.
+        if (status === 'accepted' || status === 'rejected' || status === 'expired') items.push(this.hosted.pace(userId));
         break;
       case 'negotiation.settled':
         // An introduced pair's talks ended: tell whoever introduced them how it went.
         if (intentId && opportunityId) items.push(this.hosted.report(userId, intentId, opportunityId));
-        refill = true;
         break;
       case 'principal.input':
         // An answer releases only the stalls its question asked about, which the
@@ -497,7 +505,6 @@ export class IntentAgent {
         this.steer.set(inbox, [...this.steer.get(inbox) ?? [], steer]);
       }
     }
-    if (refill) void this.refill(userId).catch((error: unknown) => { logger.error('Refill failed', { userId, error: error instanceof Error ? error.message : String(error) }); });
     if (welcome) void this.welcomeBack(userId).catch((error: unknown) => { logger.error('Welcome back failed', { userId, error: error instanceof Error ? error.message : String(error) }); });
   }
 
@@ -575,56 +582,10 @@ export class IntentAgent {
     return {
       model: this.model,
       ...(this.decide ? { decide: this.decide } : {}),
-      ...(this.planner ? { negotiate: this.planner.hook } : {}),
+      negotiate: this.handoff,
       signal,
       log: (line: string) => { logger.verbose(line.trim()); },
     };
-  }
-
-  /**
-   * Open as many held negotiations as this owner has free proposal slots.
-   * Index lets only so many proposals stand at once, so a wake that opens
-   * more people than that leaves the rest at turn zero; without this they
-   * would wait for the next morning, even after every counterpart answered.
-   *
-   * The newest intent goes first, so one the owner just wrote is what the
-   * free slots go to, and slots are shared across intents in turn.
-   *
-   * @param userId - The owner.
-   */
-  private async refill(userId: string): Promise<void> {
-    if (!this.running || !this.planner || this.refilling.has(userId)) return;
-    this.refilling.add(userId);
-    try {
-      if (!await this.holdsSeat(userId)) return;
-      const index = new HostedIndex(userId);
-      const budget = await index.getBudget();
-      if (!budget.enabled || inboxFull(budget) || budget.openProposalLimit === undefined) return;
-      const free = budget.openProposalLimit - (budget.openProposals ?? 0);
-      if (free <= 0) return;
-      const byIntent = new Map<string, { opportunityId: string; createdAt: string }[]>();
-      for (const negotiation of await index.listNegotiations()) {
-        if (negotiation.settledAt || negotiation.turnCount > 0 || negotiation.awaitingUserId !== userId) continue;
-        const intentId = negotiationScope(negotiation.intentId, negotiation.opportunityId);
-        const list = byIntent.get(intentId) ?? [];
-        list.push({ opportunityId: negotiation.opportunityId, createdAt: negotiation.createdAt });
-        byIntent.set(intentId, list);
-      }
-      const queues = [...byIntent.entries()]
-        .map(([intentId, list]) => ({ intentId, list: list.sort((a, b) => a.createdAt.localeCompare(b.createdAt)) }))
-        .sort((a, b) => b.list[b.list.length - 1].createdAt.localeCompare(a.list[a.list.length - 1].createdAt));
-      const picked: { intentId: string; opportunityId: string }[] = [];
-      while (picked.length < free && queues.some((queue) => queue.list.length)) {
-        for (const queue of queues) {
-          const next = queue.list.shift();
-          if (next && picked.length < free) picked.push({ intentId: queue.intentId, opportunityId: next.opportunityId });
-        }
-      }
-      if (picked.length) logger.info('Refilling proposal slots', { userId, free, opening: picked.length });
-      this.enqueue(picked.map(({ intentId, opportunityId }) => this.hosted.negotiate(userId, intentId, opportunityId)));
-    } finally {
-      this.refilling.delete(userId);
-    }
   }
 
   /**
@@ -633,10 +594,10 @@ export class IntentAgent {
    * an open negotiation.
    *
    * Work already run today on the same negotiation state, by a restart or by
-   * its own event, is skipped: it ended held (a full inbox, the slot cap, the budget), and
+   * its own event, is skipped: it ended held (the balance, the day's ceiling), and
    * running it again would pay the model for the same answer. Whatever moves
-   * it (a turn, an answer, a freed slot, the next day's budget) reaches it
-   * through its own event or sweep.
+   * it (a turn, an answer, the next day) reaches it
+   * through its own event or the morning.
    *
    * @param userId - The owner.
    * @param fresh - Take everything up, whatever an earlier restart did.
@@ -663,6 +624,8 @@ export class IntentAgent {
         marks[item.key] = recoveryMark(now, wakeState(negotiations));
       }
       for (const opportunityId of owed.negotiate) {
+        // An accept waiting on the personal agent is not owed a run: it is the personal agent's to decide.
+        if (await this.waitingStore().get(userId, opportunityId)) continue;
         const item = this.hosted.negotiate(userId, intentId, opportunityId);
         items.push(item);
         marks[item.key] = recoveryMark(now, `${turns.get(opportunityId) ?? ''}`);

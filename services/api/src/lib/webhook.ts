@@ -72,6 +72,8 @@ export async function postWebhook(options: {
   subscriptionId: string;
   body: string;
 }): Promise<Response> {
+  // A test deployment running on a copy of real data must never wake anyone's outside agent.
+  if (process.env.OUTBOUND_WEBHOOKS_DISABLED === 'true') return new Response(null, { status: 204 });
   await assertPublicHttpsUrl(options.url);
   const timestamp = Math.floor(Date.now() / 1000);
   const authHeaders: Record<string, string> = options.signatureFormat === 'stripe'

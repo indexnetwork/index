@@ -68,7 +68,7 @@ export async function applyOpportunityEvent(
     status: admission.projection.status,
     updatedAt: new Date(),
     // Negotiation time must not eat into the people's window to answer.
-    ...(introduced ? { expiresAt: introductionDeadline(opportunities.expiresAt) } : {}),
+    ...(introduced ? { expiresAt: introductionDeadline() } : {}),
   }).where(eq(opportunities.id, opportunityId));
   // The introducer's emails follow a yes. Kicked a moment later: the caller's transaction commits first.
   kickIntroducer('emails', 2_000);

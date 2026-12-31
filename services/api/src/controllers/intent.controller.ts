@@ -1,4 +1,3 @@
-import { expirationInput } from '../lib/opportunity/expiration-input';
 import { z } from 'zod';
 
 import { AuthGuard, type AuthenticatedUser } from '../guards/auth.guard';
@@ -61,7 +60,6 @@ const DiscoverSchema = z.object({
 }).strict();
 const CreateOpportunitiesSchema = z.object({
   counterparties: z.array(z.object({
-    expiresAt: expirationInput.optional(),
     intentId: z.string().uuid('intentId must be a UUID'),
     networkId: z.string().uuid('networkId must be a UUID'),
   }).strict()).min(1, 'counterparties is required').max(CREATE_OPPORTUNITIES_LIMIT),

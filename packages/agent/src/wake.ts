@@ -14,14 +14,6 @@ const SEARCH_QUERIES = 5;
 /** How many counterparties one call may open, matching what Index accepts. */
 const OPEN_LIMIT = 30;
 
-/**
- * The fewest negotiations an intent is given by its own discovery. The screen
- * may judge everyone a mismatch, but an intent that reaches no one learns
- * nothing: the strongest of those it skipped are reached anyway, so every
- * intent explores at least this many people when the community has them.
- */
-export const MIN_NEGOTIATIONS = 5;
-
 /** What a paused opportunity is, and the one reason to resume it. */
 const PAUSED_PROMPT = "An opportunity marked paused is still in talks, but nobody has the turn: its last round ended on a decline or a full round. Resume it with resume_negotiation only when your principal's unanswered message bears on that pair: a new fact, a changed or widened requirement, an instruction about this person. Its brief carries what is new, and its negotiator takes the first turn of a new round. A message that changes nothing about the pair is not a reason to try again: leave it paused.";
 
@@ -133,15 +125,13 @@ export function unansweredPrincipalMessage(conversation: ConversationEntry[]): {
  * Discover along each query and open each intent that does not already share
  * a negotiation with this one. A negotiation on some other pair does not
  * count. A person holding several matching intents keeps one seat, at their
- * strongest. Discovery that is not a since-catch-up tops an intent up to
- * {@link MIN_NEGOTIATIONS} with the strongest candidates the screen skipped,
- * never with one it found to be the owner's own duplicate account.
+ * strongest. Only the people the screen reaches are opened.
  *
  * @param client - Index for this owner.
  * @param intent - The intent to open from.
  * @param queries - Each direction to discover separately.
  * @param since - When set, only people whose intent arrived after this ISO time.
- * @param keep - When set, only the people it reaches are opened; a skip may be let back in, a duplicate never.
+ * @param keep - When set, only the people it reaches are opened.
  * @returns How many distinct people were found, how many were picked, and the opportunities opened.
  */
 export async function reach(
@@ -150,7 +140,6 @@ export async function reach(
   queries: string[],
   since?: string,
   keep?: (candidate: Counterparty) => Promise<Screen>,
-  expiresAt?: string,
 ): Promise<{ found: number; picked: number; opened: string[] }> {
   // Each angle asks for as many as one call may open, so a single query is
   // never the reason only a handful are reached.
@@ -169,16 +158,9 @@ export async function reach(
     .sort((left, right) => right.score - left.score)
     .slice(0, OPEN_LIMIT);
   const screened: Screen[] = keep ? await Promise.all(ranked.map(keep)) : ranked.map(() => "reach");
-  // Ranked is strongest first, so the skipped ones let back in are the strongest skipped.
-  let shortfall = since ? 0 : MIN_NEGOTIATIONS - negotiations.length - screened.filter((screen) => screen === "reach").length;
-  for (let i = 0; i < ranked.length && shortfall > 0; i++) {
-    if (screened[i] !== "skip") continue;
-    screened[i] = "reach";
-    shortfall--;
-  }
   const picks: CounterpartyPick[] = ranked
     .filter((_, i) => screened[i] === "reach")
-    .map((counterparty) => ({ intentId: counterparty.intentId, networkId: counterparty.networkId, ...(expiresAt ? { expiresAt } : {}) }));
+    .map((counterparty) => ({ intentId: counterparty.intentId, networkId: counterparty.networkId }));
   if (!picks.length) return { found: found.size, picked: 0, opened: [] };
 
   const created = await client.createOpportunities(intent.id, picks);
@@ -535,7 +517,6 @@ export async function wake(input: WakeInput): Promise<WakeResult> {
         type: "object",
         additionalProperties: false,
         properties: {
-          expiresAt: { type: "string", description: "Choose a future ISO 8601 deadline for the opportunities created by this call, based on the intent timing. Both agents see this same fixed deadline; turns do not extend it. Once the agents agree, the people always get at least 72 more hours." },
           plan: { type: "string", minLength: 1 },
           queries: {
             type: "array",
@@ -544,9 +525,9 @@ export async function wake(input: WakeInput): Promise<WakeResult> {
             items: { type: "string", minLength: 1 },
           },
         },
-        required: ["plan", "queries", "expiresAt"],
+        required: ["plan", "queries"],
       },
-      run: async ({ plan, queries, expiresAt }: { plan: string; queries: string[]; expiresAt: string }) => {
+      run: async ({ plan, queries }: { plan: string; queries: string[] }) => {
         // The call itself is the loading line. The plan follows once people
         // are found. A failure is kept for the caller, same as the counted write.
         try {
@@ -562,7 +543,7 @@ export async function wake(input: WakeInput): Promise<WakeResult> {
           }
         };
         discovered = true;
-        const { found, picked, opened } = await reach(client, intent, queries, undefined, (candidate) => screens(screen, candidate), expiresAt);
+        const { found, picked, opened } = await reach(client, intent, queries, undefined, (candidate) => screens(screen, candidate));
         await report(found, opened.length);
         if (!picked) {
           return found

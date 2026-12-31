@@ -1,6 +1,6 @@
 import { IndexClient } from "@indexnetwork/client";
 
-import { createBudgetGate, createModel } from "../src/index.ts";
+import { createModel } from "../src/index.ts";
 
 import { startRunner } from "./runner.ts";
 
@@ -16,8 +16,7 @@ console.log(`${stamp()} waking on events only. Ctrl-C to stop.`);
 const runner = startRunner({
   client,
   model,
-  // Every accept is paid for from the owner's agent budget, so each one is paced and judged first.
-  negotiate: createBudgetGate({ model, readBudget: () => client.getBudget(), log: (line) => { console.log(`${stamp()} ${line}`); } }),
+  // An outside negotiator accepts on its own judgement; Index holds only the balance and the daily ceiling.
   log: (line) => { console.log(`${stamp()} ${line}`); },
   onError: (error) => { console.error(`${stamp()} error: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); },
 });
