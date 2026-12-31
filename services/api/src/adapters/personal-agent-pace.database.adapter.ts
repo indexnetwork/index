@@ -71,9 +71,14 @@ export class PersonalAgentPaceDatabaseAdapter {
       .where(and(eq(schema.personalAgentMemory.userId, userId), inArray(schema.personalAgentMemory.id, ids), isNull(schema.personalAgentMemory.doneAt)));
   }
 
-  /** @returns The owner's latest decisions, newest first, each with its opportunity's status now. */
+  /**
+   * @returns The owner's latest decision on each opportunity, each with its
+   * opportunity's status now: the ones that went out first, newest first, then
+   * the ones still waiting. One row per opportunity, so a long list of holds
+   * never pushes out what came of the introductions that went out.
+   */
   static async history(userId: string): Promise<PastDecisionRecord[]> {
-    const rows = await db.select({
+    const rows = await db.selectDistinctOn([schema.personalAgentDecisions.opportunityId], {
       opportunityId: schema.personalAgentDecisions.opportunityId,
       choice: schema.personalAgentDecisions.choice,
       reason: schema.personalAgentDecisions.reason,
@@ -82,20 +87,41 @@ export class PersonalAgentPaceDatabaseAdapter {
     }).from(schema.personalAgentDecisions)
       .leftJoin(schema.opportunities, eq(schema.opportunities.id, schema.personalAgentDecisions.opportunityId))
       .where(and(eq(schema.personalAgentDecisions.userId, userId), eq(schema.personalAgentDecisions.decidedBy, 'agent')))
-      .orderBy(desc(schema.personalAgentDecisions.createdAt))
-      .limit(HISTORY);
-    return rows.map((row) => ({
-      opportunityId: row.opportunityId,
-      choice: row.choice === 'now' ? 'now' : 'wait',
-      reason: row.reason,
-      at: row.at.toISOString(),
-      outcome: row.outcome ?? null,
-    }));
+      .orderBy(schema.personalAgentDecisions.opportunityId, desc(schema.personalAgentDecisions.createdAt));
+    return rows
+      .sort((a, b) => Number(b.choice === 'now') - Number(a.choice === 'now') || b.at.getTime() - a.at.getTime())
+      .slice(0, HISTORY)
+      .map((row) => ({
+        opportunityId: row.opportunityId,
+        choice: row.choice === 'now' ? 'now' : 'wait',
+        reason: row.reason,
+        at: row.at.toISOString(),
+        outcome: row.outcome ?? null,
+      }));
   }
 
-  /** Log decisions. */
+  /**
+   * Log decisions that change something: the agent holding an opportunity it
+   * already held is not logged again, so each wake adds only what moved.
+   */
   static async record(rows: DecisionRecord[]): Promise<void> {
-    if (!rows.length) return;
-    await db.insert(schema.personalAgentDecisions).values(rows);
+    const holds = rows.filter((row) => row.choice === 'wait' && row.decidedBy === 'agent');
+    let held = new Set<string>();
+    if (holds.length) {
+      const latest = await db.selectDistinctOn([schema.personalAgentDecisions.opportunityId], {
+        opportunityId: schema.personalAgentDecisions.opportunityId,
+        choice: schema.personalAgentDecisions.choice,
+        decidedBy: schema.personalAgentDecisions.decidedBy,
+      }).from(schema.personalAgentDecisions)
+        .where(and(
+          eq(schema.personalAgentDecisions.userId, holds[0].userId),
+          inArray(schema.personalAgentDecisions.opportunityId, holds.map((row) => row.opportunityId)),
+        ))
+        .orderBy(schema.personalAgentDecisions.opportunityId, desc(schema.personalAgentDecisions.createdAt));
+      held = new Set(latest.filter((row) => row.choice === 'wait' && row.decidedBy === 'agent').map((row) => row.opportunityId));
+    }
+    const changed = rows.filter((row) => !(row.choice === 'wait' && row.decidedBy === 'agent' && held.has(row.opportunityId)));
+    if (!changed.length) return;
+    await db.insert(schema.personalAgentDecisions).values(changed);
   }
 }

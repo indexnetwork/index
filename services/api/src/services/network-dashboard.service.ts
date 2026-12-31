@@ -18,6 +18,9 @@ const THEMES_TTL_MS = 60_000;
 /** A theme needs at least this many different people behind it, so it never points at anyone. */
 const THEME_MIN_PEOPLE = 5;
 const MAX_THEMES = 12;
+/** Gaps are finer than themes, so their labels can say whom to invite. */
+const MAX_GAP_GROUPS = 24;
+const MAX_GAPS = 8;
 
 /** One theme, read as a market: people looking on one side, people the agents found on the other. Counts cover the period picked. */
 export interface DashboardTheme {
@@ -48,6 +51,20 @@ export interface DashboardTheme {
   y: number;
 }
 
+/**
+ * A gap: asks nobody in the network has agreed to yet, close together in
+ * meaning, named by who or what they still need. Always as of now.
+ */
+export interface DashboardGap {
+  label: string;
+  /** Different people with an ask here that no agent has agreed to yet. */
+  people: number;
+  /** Different other people whose own intents offer something close to it. */
+  offers: number;
+  /** Median days those asks have waited. */
+  medianWaitDays: number;
+}
+
 /** What the viewer asked for: a preset, or two days; in their time zone. */
 export interface DashboardRangeQuery {
   preset: DashboardPreset;
@@ -69,6 +86,8 @@ export interface NetworkDashboard {
     slices: string[];
     /** Negotiations between themes (indexes into items) in the period; a ≤ b. */
     flows: Array<{ a: number; b: number; agreed: number; opportunities: number }>;
+    /** What people still look for that nobody here has given them, biggest first. */
+    gaps: DashboardGap[];
   } | null;
 }
 
@@ -80,11 +99,17 @@ interface Cluster {
   members: Array<{ id: string; userId: string; createdAt: number; matched: boolean }>;
 }
 
+/** Themes and gaps, both built from the same read of live intents. */
+interface Grouping {
+  themes: Cluster[];
+  gaps: DashboardGap[];
+}
+
 type Entry<T> = { at: number; value: Promise<T> };
 const caches = {
   live: new Map<string, Entry<DashboardLiveRow & { at: string }>>(),
   activity: new Map<string, Entry<DashboardActivityRow & { at: string }>>(),
-  clusters: new Map<string, Entry<Cluster[]>>(),
+  clusters: new Map<string, Entry<Grouping>>(),
   themes: new Map<string, Entry<NonNullable<NetworkDashboard['themes']>>>(),
 };
 
@@ -183,12 +208,65 @@ function project(points: number[][]): Array<{ x: number; y: number }> {
 
 let labeler: NetworkThemeLabeler | null = null;
 
-async function buildClusters(networkId: string): Promise<Cluster[]> {
+async function buildGrouping(networkId: string): Promise<Grouping> {
   const rows: DashboardThemeIntent[] = await networkDashboardDatabaseAdapter.themeIntents(networkId);
+  const vectors = rows.map((r) => normalize(r.vector));
+  const [themes, gaps] = await Promise.all([buildClusters(rows, vectors), buildGaps(rows, vectors)]);
+  return { themes, gaps };
+}
+
+/** The asks nearest a centre, at most one per person: what the labeler reads. */
+function sampleAsks(members: Array<{ r: DashboardThemeIntent; i: number }>, vectors: number[][], centroid: number[]): string[] {
+  const seen = new Set<string>();
+  return members
+    .map(({ r, i }) => ({ r, sim: dot(vectors[i], centroid) }))
+    .sort((a, b) => b.sim - a.sim)
+    .filter(({ r }) => (seen.has(r.userId) ? false : (seen.add(r.userId), true)))
+    .slice(0, 10)
+    .map(({ r }) => r.text);
+}
+
+/**
+ * Asks no agent has agreed to yet, grouped finely and named by whom they need.
+ * Offers count other people whose offering intents sit at least as close to the
+ * group's centre as its typical ask does.
+ */
+async function buildGaps(rows: DashboardThemeIntent[], vectors: number[][]): Promise<DashboardGap[]> {
+  const asks = rows.map((r, i) => ({ r, i })).filter(({ r }) => !r.offering && !r.matched);
+  if (new Set(asks.map(({ r }) => r.userId)).size < THEME_MIN_PEOPLE * 2) return [];
+  const k = Math.max(3, Math.min(MAX_GAP_GROUPS, Math.round(Math.sqrt(asks.length / 2))));
+  const { assign, centroids } = kmeans(asks.map(({ i }) => vectors[i]), k);
+  const offerers = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.offering);
+  const now = Date.now();
+
+  const groups = centroids.map((centroid, j) => {
+    const members = asks.filter((_, a) => assign[a] === j);
+    const askers = new Set(members.map(({ r }) => r.userId));
+    const sims = members.map(({ i }) => dot(vectors[i], centroid)).sort((a, b) => a - b);
+    const near = sims[Math.floor(sims.length / 2)] ?? 1;
+    const offers = new Set(offerers.filter(({ r, i }) => !askers.has(r.userId) && dot(vectors[i], centroid) >= near).map(({ r }) => r.userId)).size;
+    const ages = members.map(({ r }) => (now - r.createdAt.getTime()) / DAY);
+    return { centroid, members, people: askers.size, offers, medianWaitDays: Math.round(median(ages) ?? 0) };
+  })
+    .filter((g) => g.people >= THEME_MIN_PEOPLE)
+    // The biggest unanswered need first; among equals, the one nobody here offers.
+    .sort((a, b) => b.people - a.people || a.offers - b.offers)
+    .slice(0, MAX_GAPS + 4);
+  if (groups.length === 0) return [];
+
+  labeler ??= new NetworkThemeLabeler();
+  const labels = await labeler.invoke({ groups: groups.map((g) => sampleAsks(g.members, vectors, g.centroid)), kind: 'gap' });
+  if (!labels) throw new Error('Gap labeling failed');
+  return groups
+    .map((g, j) => ({ label: labels[j] ?? '', people: g.people, offers: g.offers, medianWaitDays: g.medianWaitDays }))
+    .filter((g) => g.label)
+    .slice(0, MAX_GAPS);
+}
+
+async function buildClusters(rows: DashboardThemeIntent[], vectors: number[][]): Promise<Cluster[]> {
   const people = new Set(rows.map((r) => r.userId)).size;
   if (rows.length < THEME_MIN_PEOPLE * 2 || people < THEME_MIN_PEOPLE * 2) return [];
 
-  const vectors = rows.map((r) => normalize(r.vector));
   const k = Math.max(3, Math.min(MAX_THEMES, Math.round(Math.sqrt(rows.length / 3))));
   const { assign, centroids } = kmeans(vectors, k);
 
@@ -199,15 +277,7 @@ async function buildClusters(networkId: string): Promise<Cluster[]> {
   if (groups.length === 0) return [];
 
   // The labeler reads the asks nearest each centre, at most one per person.
-  const samples = groups.map((g) => {
-    const seen = new Set<string>();
-    return g.members
-      .map(({ r, i }) => ({ r, sim: dot(vectors[i], g.centroid) }))
-      .sort((a, b) => b.sim - a.sim)
-      .filter(({ r }) => (seen.has(r.userId) ? false : (seen.add(r.userId), true)))
-      .slice(0, 10)
-      .map(({ r }) => r.text);
-  });
+  const samples = groups.map((g) => sampleAsks(g.members, vectors, g.centroid));
   labeler ??= new NetworkThemeLabeler();
   const labels = await labeler.invoke({ groups: samples });
   if (!labels) throw new Error('Theme labeling failed');
@@ -228,11 +298,11 @@ const median = (values: number[]): number | null => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-async function buildThemes(networkId: string, clusters: Cluster[], r: DashboardRange): Promise<NonNullable<NetworkDashboard['themes']>> {
+async function buildThemes(networkId: string, { themes: clusters, gaps }: Grouping, r: DashboardRange): Promise<NonNullable<NetworkDashboard['themes']>> {
   const at = new Date().toISOString();
   const span = r.to.getTime() - r.from.getTime();
   const slices = Array.from({ length: 8 }, (_, i) => new Date(r.from.getTime() + (span * i) / 8).toISOString());
-  if (clusters.length === 0) return { at, items: [], slices, flows: [] };
+  if (clusters.length === 0) return { at, items: [], slices, flows: [], gaps };
   const market = await networkDashboardDatabaseAdapter.themeMarket(
     networkId,
     clusters.flatMap((c, th) => c.members.map((m) => ({ id: m.id, th }))),
@@ -299,6 +369,7 @@ async function buildThemes(networkId: string, clusters: Cluster[], r: DashboardR
     items: items.map((item) => item.theme),
     slices,
     flows: [...flows.values()].map((f) => ({ ...f, agreed: Math.round(f.agreed), opportunities: Math.round(f.opportunities) })).filter((f) => f.agreed > 0),
+    gaps,
   };
 }
 
@@ -398,7 +469,7 @@ export class NetworkDashboardService {
       ...(await networkDashboardDatabaseAdapter.activity(networkId, range)),
       at: new Date().toISOString(),
     }));
-    const clusters = cached(caches.clusters, networkId, CLUSTERS_TTL_MS, () => buildClusters(networkId));
+    const clusters = cached(caches.clusters, networkId, CLUSTERS_TTL_MS, () => buildGrouping(networkId));
     const themes = cached(caches.themes, key, Math.max(ttl, THEMES_TTL_MS), async () => buildThemes(networkId, await clusters, range));
 
     const soft = <T>(p: Promise<T>, what: string, waitMs: number): Promise<T | null> =>
