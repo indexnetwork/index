@@ -464,10 +464,6 @@ export class IntentAgent {
         // An answer or an expiry opens room: the personal agent looks again at what waits. A new introduction (pending) only takes room.
         if (status === 'accepted' || status === 'rejected' || status === 'expired') items.push(this.hosted.pace(userId));
         break;
-      case 'pace.wake':
-        // Only a pacing simulation sends this: its new day is room again.
-        if (process.env.PACING_SIMULATION === 'true') items.push(this.hosted.pace(userId));
-        break;
       case 'negotiation.settled':
         // An introduced pair's talks ended: tell whoever introduced them how it went.
         if (intentId && opportunityId) items.push(this.hosted.report(userId, intentId, opportunityId));

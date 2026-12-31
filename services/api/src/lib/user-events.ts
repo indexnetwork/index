@@ -44,8 +44,6 @@ import { log } from './log';
 export type UserEventType =
   | 'opportunity.new'
   | 'opportunity.status'
-  /** Simulation only (PACING_SIMULATION): a new simulated day, so the personal agent looks again. */
-  | 'pace.wake'
   | 'introduction.status'
   | 'introduction.report'
   | 'question.pending'
