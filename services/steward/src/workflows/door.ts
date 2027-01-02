@@ -20,6 +20,7 @@ export function matchRefs(matches: TrialMatchResult['matches']): Array<{ intentI
 
 /**
  * Decide one pending join request: let in, waitlist, or quietly block.
+ * Someone with no intro is waitlisted without a trial match.
  * A plain async function rather than a Mastra workflow: the steward's API key
  * and the handler's abort signal would otherwise travel through workflow
  * state, which Mastra persists. Replays are harmless: a request that is no
@@ -48,6 +49,12 @@ export async function door(reg: Registration, applicantId: string, signal: Abort
     reason = verdict.why;
     line = 'Kept someone out: looked like spam.';
     how = 'Quietly blocked at the door: looked like spam';
+  } else if (!applicant.bio?.trim()) {
+    // Other people's agents read the intro to decide whether meeting makes sense: none, no way in yet.
+    decision = 'waitlist';
+    reason = 'No intro yet';
+    line = 'Waitlisted someone: no intro yet.';
+    how = 'Waitlisted at the door: no intro yet';
   } else {
     try {
       trial = await client.trialMatch(applicantId, {}, signal);

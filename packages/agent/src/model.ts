@@ -266,7 +266,7 @@ export async function answerWith<T>(model: Model, input: { instructions?: string
     if (message.stopReason === "aborted") throw input.signal?.reason ?? new Error("The request was cancelled.");
     const call = message.content.find((part) => part.type === "toolCall" && part.name === input.answer.name);
     if (call?.type === "toolCall") return call.arguments as T;
-    last = message.stopReason === "error" ? new Error(message.errorMessage ?? "The model call failed.") : new Error(`The model answered without ${input.answer.name}.`);
+    last = message.stopReason === "error" ? new Error(message.errorMessage ?? "The model call failed.") : new Error(`The model answered without ${input.answer.name}: ${message.content.map((part) => part.type === "text" ? part.text : part.type === "toolCall" ? `[${part.name}]` : "").join(" ").trim().slice(0, 300) || "(empty)"}`);
   }
   throw last;
 }

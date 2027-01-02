@@ -7,7 +7,8 @@ import { exactLivePoolWhere } from './poolquery.shared';
 
 import { creationDeadline, opportunityExpiration } from './opportunity-expiration';
 
-const effectiveExpiration = opportunityExpiration(opportunities.status, opportunities.expiresAt);
+/** Built per query: whether agents negotiate under a deadline depends on the pacing switch. */
+const effectiveExpiration = () => opportunityExpiration(opportunities.status, opportunities.expiresAt);
 const EXPIRE_BATCH = 500;
 
 /** Aligned with the protocol's `PriorOpportunity`; adapters do not import the protocol. */
@@ -23,7 +24,7 @@ async function attachCommittedActorIds(rows: OpportunityRow[]): Promise<Opportun
   const ids = rows.map((row) => row.id);
   const [commits, deadlines] = await Promise.all([
     committedActorIdsByOpportunity(ids),
-    db.select({ id: opportunities.id, at: effectiveExpiration }).from(opportunities).where(inArray(opportunities.id, ids)),
+    db.select({ id: opportunities.id, at: effectiveExpiration() }).from(opportunities).where(inArray(opportunities.id, ids)),
   ]);
   const expirationById = new Map(deadlines.map((row) => [row.id, row.at ? new Date(row.at) : null]));
   return rows.map((row) => ({ ...row, committedActorIds: commits.get(row.id) ?? [], effectiveExpiresAt: expirationById.get(row.id) ?? null }));
@@ -153,7 +154,7 @@ export class OpportunityDatabaseAdapter {
         confidence: data.confidence,
         status: data.status ?? 'pending',
         updatedAt: new Date(),
-        expiresAt: creationDeadline(data.expiresAt),
+        expiresAt: creationDeadline(data.status ?? 'pending'),
         ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
       })
       .returning();
@@ -232,7 +233,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -390,7 +391,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -818,7 +819,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -903,7 +904,7 @@ export class OpportunityDatabaseAdapter {
           confidence: data.confidence,
           status: data.status ?? 'pending',
           updatedAt: new Date(),
-          expiresAt: creationDeadline(data.expiresAt),
+          expiresAt: creationDeadline(data.status ?? 'pending'),
           ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
         })
         .returning();
@@ -1125,7 +1126,7 @@ export class OpportunityDatabaseAdapter {
       .from(opportunities)
       .where(and(
         notInArray(opportunities.status, ['accepted', 'rejected', 'expired']),
-        sql`${effectiveExpiration} <= now()`,
+        sql`${effectiveExpiration()} <= now()`,
       ))
       .limit(EXPIRE_BATCH);
     const expiredIds: string[] = [];

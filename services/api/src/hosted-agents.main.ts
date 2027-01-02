@@ -22,13 +22,12 @@ const stopModelCalls = recordModelCalls();
 const apiKey = process.env.OPENROUTER_API_KEY!;
 const morningDisabled = process.env.DISABLE_MORNING_BRIEF === 'true';
 if (morningDisabled) logger.info('Morning brief disabled (DISABLE_MORNING_BRIEF)');
-// With no morning brief, queued paid turns go out at 08:00 UTC from their own durable task.
 const intentAgent: IntentAgent = new IntentAgent(createModel({ apiKey, headers }), createDecide({ apiKey, headers }), {
   // pi connects to the direct endpoint of this host itself; a pooler would break its session lock.
   databaseUrl: process.env.DATABASE_URL!,
   environment: process.env.RAILWAY_ENVIRONMENT_NAME || 'local',
   morningBrief: !morningDisabled,
-  // The morning tick is a durable sweep beside the agent's own (questions, refill).
+  // The morning tick is a durable sweep beside the agent's own (questions).
   sweeps: morningDisabled ? {} : {
     morning: morningSweep({ wake: (userId, intent, since) => intentAgent.morningWake(userId, intent, since) }),
   },

@@ -1,29 +1,27 @@
-import { pct, type NetworkDashboardTheme } from "@/lib/network-dashboard";
+import { fmtCount, type NetworkDashboardGap } from "@/lib/network-dashboard";
 import { Card } from "./NetworkDashboardKit";
 
-/**
- * The network read as a market for opportunities: each theme is a market with
- * people looking on one side and people the agents reached agreement with on
- * the other. Stages keep one name across the page: negotiations started,
- * agents agreed, at least one yes, both said yes.
- */
+// ─── gaps ────────────────────────────────────────────────────
 
-// ─── unmet demand ────────────────────────────────────────────
+const people = (n: number) => `${fmtCount(n)} ${n === 1 ? "person" : "people"}`;
+const offered = (n: number) => (n === 0 ? "nobody here offers it" : `${people(n)} here ${n === 1 ? "offers" : "offer"} it`);
+const waited = (d: number) => (d < 1 ? "since today" : d === 1 ? "for a day" : `for ${d} days`);
 
-export function UnmetDemand({ themes }: { themes: NetworkDashboardTheme[] }) {
-  const rows = [...themes].filter((t) => t.waiting > 0).sort((a, b) => b.waiting / b.intents - a.waiting / a.intents || b.waiting - a.waiting).slice(0, 6);
+/** What people still look for that nobody here has given them: whom to invite next. */
+export function Gaps({ gaps }: { gaps: NetworkDashboardGap[] }) {
+  const max = Math.max(1, ...gaps.map((g) => g.people));
   return (
-    <Card title="unmet demand" note="intents whose agents haven't agreed with anyone yet" full>
-      {rows.length === 0 ? <p className="nd-empty">every intent has found at least one agreement.</p> : (
-        <ul className="nd-bars">
-          {rows.map((t) => (
-            <li key={t.label} title={`${t.waiting} of ${t.intents} waiting, median ${t.medianWaitDays ?? 0} days, longest ${t.oldestWaitDays ?? 0} days`}>
-              <span className="nd-bars-l">{t.label}</span>
-              <span className="nd-bars-track"><span className="nd-bar" style={{ width: `${pct(t.waiting, t.intents)}%` }} /></span>
-              <span className="nd-bars-n">{t.waiting} · {t.medianWaitDays ?? 0}d</span>
+    <Card title="still looking for" note="what people asked for that no one here has agreed to yet. invite people who fit." full>
+      {gaps.length === 0 ? <p className="nd-empty">no gaps: every group of asks has found someone here.</p> : (
+        <ul className="nd-gaps">
+          {gaps.map((g) => (
+            <li key={g.label}>
+              <span className="nd-gaps-l">{g.label}</span>
+              <span className="nd-bars-track"><span className="nd-bar" style={{ width: `${(g.people / max) * 100}%` }} /></span>
+              <span className="nd-gaps-n"><b>{people(g.people)}</b> waiting {waited(g.medianWaitDays)}</span>
+              <span className={g.offers === 0 ? "nd-gaps-o nd-gaps-o--none" : "nd-gaps-o"}>{offered(g.offers)}</span>
             </li>
           ))}
-          <li className="nd-legend">bar: share waiting · number: waiting · median days</li>
         </ul>
       )}
     </Card>

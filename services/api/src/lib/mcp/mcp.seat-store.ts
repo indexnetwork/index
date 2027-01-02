@@ -1,4 +1,4 @@
-import { inboxFull, proposalsFull } from '@indexnetwork/agent';
+import { pacingStop } from '@indexnetwork/agent';
 import type { PrincipalMessage } from '@indexnetwork/client';
 import { eq } from 'drizzle-orm';
 
@@ -188,11 +188,11 @@ export function questionsFor(messages: readonly PrincipalMessage[], opportunityI
 }
 
 /**
- * Why a new proposal can't go out for this seat right now — every proposal
- * slot is taken or the owner's inbox is full — or null when it can. Openings
+ * Why a new proposal can't go out for this seat right now — no balance left,
+ * or today's safety ceiling reached — or null when it can. Openings
  * (negotiations with no turn yet) wait until then, so nobody is woken for them.
  */
 export async function openingsHeld(userId: string, agentId: string): Promise<string | null> {
   const budget = await agentBudgetService.status(userId, agentId);
-  return proposalsFull(budget) ?? inboxFull(budget);
+  return budget.enabled ? pacingStop(budget, budget.pacing) : null;
 }

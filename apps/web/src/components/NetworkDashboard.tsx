@@ -5,7 +5,7 @@ import { BUCKET_WORD, bucketLabel, DEFAULT_RANGE, DASHBOARD_PRESET_SET, fmtAgo, 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Placeholder } from "@/components/ui/Placeholder";
 import { Card, useTip } from "./NetworkDashboardKit";
-import { UnmetDemand } from "./NetworkDashboardMarket";
+import { Gaps } from "./NetworkDashboardMarket";
 import { RangePicker } from "./NetworkDashboardRange";
 import "./NetworkDashboard.css";
 
@@ -121,11 +121,11 @@ export default function NetworkDashboard({ networkId, load, sharing }: {
         {themes ? <ThemeBars themes={themes.items} /> : <Placeholder.Window rows={3} label="grouping intents into themes" />}
       </Card>
 
-      {themes && themes.items.length > 0 && <UnmetDemand themes={themes.items} />}
+      {themes?.gaps && <Gaps gaps={themes.gaps} />}
 
       {activity && <Activity activity={activity} phrase={phrase} bucket={bucket} />}
 
-      <p className="nd-foot">counts only, never names. a theme shows when at least five people are behind it. members and live intents are as of the last update; everything else covers the period picked. numbers update every hour.</p>
+      <p className="nd-foot">counts only, never names. a theme or gap shows when at least five people are behind it. members and live intents are as of the last update; everything else covers the period picked. numbers update every hour.</p>
     </div>
   );
 }
