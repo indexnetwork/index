@@ -8,9 +8,9 @@ export class OnboardingService {
     const user = await userDatabaseAdapter.findById(userId);
     if (!user) throw new Error('User not found');
 
-    const hasIdentity = Boolean(user.name?.trim() || user.intro?.trim());
-    if (!hasIdentity) {
-      throw new Error('Profile must include a name or intro before confirmation');
+    // Other people's agents read the intro to decide whether meeting makes sense.
+    if (!user.intro?.trim()) {
+      throw new Error('Profile must include an intro before confirmation');
     }
 
     const onboarding = user.onboarding ?? {};

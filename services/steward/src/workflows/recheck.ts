@@ -89,6 +89,8 @@ export async function recheckWorkflow(reg: Registration, scope: RecheckScope, si
 
 async function recheckOne(reg: Registration, client: IndexClient, person: JoinRequest, full: boolean, signal: AbortSignal): Promise<void> {
   const userId = person.userId;
+  // No intro yet: not let in. Left unmarked, so the people who join meanwhile are screened once they write one.
+  if (!person.bio?.trim()) return;
   const since = full ? undefined : await lastCheckedAt(reg.networkId, userId);
   let trial: TrialMatchResult;
   try {
