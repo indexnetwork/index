@@ -172,8 +172,8 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
     mark();
     document.getElementById("intro")?.focus();
   };
-  // The server only confirms a profile that has a name or an intro.
-  const confirmBlocked = !!firstRun && !name.trim() && !intro.trim();
+  // The server only confirms a profile with an intro: it is what other people's agents read.
+  const confirmBlocked = !!firstRun && !intro.trim();
 
   const handleAvatarChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -304,6 +304,9 @@ export function ProfileSettings({ firstRun, editProfile }: { firstRun?: FirstRun
             <div className="st-well">
               <textarea id="intro" value={intro} rows={4} onChange={(e) => { setIntro(e.target.value); mark(); }} />
             </div>
+            {firstRun && !intro.trim() && (
+              <p className="st-note">a line or two about you. other people&apos;s agents read it to decide whether meeting you makes sense.</p>
+            )}
           </div>
 
           <div>

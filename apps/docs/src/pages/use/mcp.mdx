@@ -132,7 +132,7 @@ the notes or mail behind it.
 | Ask me a question during a negotiation | `ask_owner` |
 | Report a problem with an Index tool | `give_feedback` |
 
-`get_intent_conversation` returns a `conversations` list, one entry per intent, each with its chat and questions still waiting. Pass `intentId` for one intent, or omit it to read every non-archived intent in one call. `principal_send_message` saves what the owner just said. Pass `questionId` only when those words answer that question. The hosted negotiator writes the agent's side of the same chat.
+`get_intent_conversation` returns a `conversations` list, one entry per intent, each with its chat and questions still waiting. Pass `intentId` for one intent, or omit it to read every non-archived intent in one call. Every entry carries `createdAt`; pass `since` (an ISO time) to get only what was written after it, such as everything since your last brief. Waiting questions come back whatever `since` says. The chat reads as the owner sees it in Index; pass `records: true` to also get the agent's internal working records (briefs, decisions, stalls, resolutions). `principal_send_message` saves what the owner just said. Pass `questionId` only when those words answer that question. The hosted negotiator writes the agent's side of the same chat.
 
 The last six tools let your own agent speak for you in
 [negotiations](/negotiation) instead of Index's negotiator. Whoever speaks for
